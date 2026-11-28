@@ -1,0 +1,145 @@
+{
+ "pieces": [
+  {
+   "piece": "decode-chat",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.992,
+   "busy_w": 44.2,
+   "busy_samples": 118
+  },
+  {
+   "piece": "decode-code",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 44.3,
+   "busy_samples": 238
+  },
+  {
+   "piece": "decode-file_edit",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 44.7,
+   "busy_samples": 164
+  },
+  {
+   "piece": "decode-json",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 44.2,
+   "busy_samples": 94
+  },
+  {
+   "piece": "decode-math",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.994,
+   "busy_w": 44.7,
+   "busy_samples": 157
+  },
+  {
+   "piece": "decode-prose",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 44.3,
+   "busy_samples": 224
+  },
+  {
+   "piece": "decode-reasoning",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 43.5,
+   "busy_samples": 267
+  },
+  {
+   "piece": "decode-summarization",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 45.3,
+   "busy_samples": 64
+  },
+  {
+   "piece": "prefill-2000",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.909,
+   "busy_w": 50.7,
+   "busy_samples": 11
+  },
+  {
+   "piece": "prefill-8000",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 52.4,
+   "busy_samples": 28
+  },
+  {
+   "piece": "prefill-16000",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.961,
+   "busy_w": 52.1,
+   "busy_samples": 51
+  },
+  {
+   "piece": "prefill-32000",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.989,
+   "busy_w": 54.2,
+   "busy_samples": 92
+  },
+  {
+   "piece": "prefill-64000",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.995,
+   "busy_w": 53.3,
+   "busy_samples": 188
+  },
+  {
+   "piece": "concurrency-1",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 43.7,
+   "busy_samples": 352
+  },
+  {
+   "piece": "concurrency-2",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 1.0,
+   "busy_w": 47.7,
+   "busy_samples": 233
+  },
+  {
+   "piece": "concurrency-3",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.995,
+   "busy_w": 46.8,
+   "busy_samples": 199
+  },
+  {
+   "piece": "concurrency-4",
+   "try": 1,
+   "exit": 0,
+   "p0_share": 0.994,
+   "busy_w": 45.7,
+   "busy_samples": 179
+  }
+ ],
+ "kept_min_p0_share": 0.909,
+ "kept_busy_w_range": [
+  43.5,
+  54.2
+ ]
+}

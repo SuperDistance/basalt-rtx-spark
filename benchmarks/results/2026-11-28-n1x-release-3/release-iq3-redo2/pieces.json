@@ -1,0 +1,82 @@
+[
+ {
+  "piece": "prefill-32000",
+  "try": 1,
+  "exit": 0,
+  "start": 1795860831.077564,
+  "end": 1795860933.684957,
+  "busy_samples": 100,
+  "p0_share": 0.86,
+  "busy_w": 57.5,
+  "file": "prefill-32000.try1.json",
+  "kept": true
+ },
+ {
+  "piece": "prefill-32000",
+  "try": 2,
+  "exit": 0,
+  "start": 1795861070.552907,
+  "end": 1795861170.2311144,
+  "busy_samples": 97,
+  "p0_share": 0.814,
+  "busy_w": 59.1,
+  "file": "prefill-32000.try2.json"
+ },
+ {
+  "piece": "prefill-32000",
+  "try": 3,
+  "exit": 0,
+  "start": 1795861307.0663252,
+  "end": 1795861406.6542115,
+  "busy_samples": 98,
+  "p0_share": 0.847,
+  "busy_w": 58.7,
+  "file": "prefill-32000.try3.json"
+ },
+ {
+  "piece": "prefill-64000",
+  "try": 1,
+  "exit": 0,
+  "start": 1795861543.5619996,
+  "end": 1795861740.4078865,
+  "busy_samples": 194,
+  "p0_share": 0.737,
+  "busy_w": 57.6,
+  "file": "prefill-64000.try1.json"
+ },
+ {
+  "piece": "prefill-64000",
+  "try": 2,
+  "exit": 0,
+  "start": 1795861877.25904,
+  "end": 1795862072.895078,
+  "busy_samples": 193,
+  "p0_share": 0.85,
+  "busy_w": 57.8,
+  "file": "prefill-64000.try2.json",
+  "kept": true
+ },
+ {
+  "piece": "prefill-64000",
+  "try": 3,
+  "exit": 0,
+  "start": 1795862209.7698662,
+  "end": 1795862405.4379864,
+  "busy_samples": 193,
+  "p0_share": 0.829,
+  "busy_w": 58.0,
+  "file": "prefill-64000.try3.json"
+ },
+ {
+  "piece": "concurrency-1",
+  "try": 1,
+  "exit": 0,
+  "start": 1795862542.323684,
+  "end": 1795862738.4659855,
+  "busy_samples": 194,
+  "p0_share": 1.0,
+  "busy_w": 53.2,
+  "file": "concurrency-1.try1.json",
+  "kept": true
+ }
+]

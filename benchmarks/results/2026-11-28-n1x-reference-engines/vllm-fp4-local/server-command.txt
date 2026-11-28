@@ -1,0 +1,1 @@
+%LOCALAPPDATA%\RTX-Spark-Benchmark\vllm-rtx-spark\.venv\Scripts\vllm.exe serve %LOCALAPPDATA%\RTX-Spark-Benchmark\models\nvidia-Qwen3.8-Flash-Next-FP4-Local --config %LOCALAPPDATA%\RTX-Spark-Benchmark\vllm-rtx-spark\configs\qwen3.8-flash-next\gpu-96gb-draft-kv-bf16.yaml --port 8090 --served-model-name flash-next

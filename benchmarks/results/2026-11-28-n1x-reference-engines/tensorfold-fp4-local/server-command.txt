@@ -1,0 +1,1 @@
+<TensorFold>\zig-out\native\bin\tensorfold-native.exe serve %LOCALAPPDATA%\RTX-Spark-Benchmark\models\nvidia-Qwen3.8-Flash-Next-FP4-Local --name flash-next --parallel 4 --context 196608 --port 8090
