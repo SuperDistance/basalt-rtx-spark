@@ -14,6 +14,11 @@ bool fits(uint64_t complement, const AutoInputs& in) {
 }
 }  // namespace
 
+uint64_t desktop_room(uint64_t ram_total) {
+    constexpr uint64_t kMin = 2ull << 30, kMax = 8ull << 30;
+    return (std::min)(kMax, (std::max)(kMin, ram_total / 6));
+}
+
 const char* auto_affinity_name(AutoAffinity a) {
     return a == AutoAffinity::All ? "all" : a == AutoAffinity::Auto ? "auto" : "p-cores";
 }
@@ -59,7 +64,14 @@ AutoPlan choose_auto(const AutoInputs& in) {
         const uint64_t floor =
             in.floor_bytes + basalt::core::file_cache_keep(in.ram_available, in.floor_bytes, false, complement, in.file_cache);
         const uint64_t room = in.ram_available > floor ? in.ram_available - floor : 0;
-        p.resident_bytes = (std::min)(room, complement + extra);
+        // The experts no GPU holds take the room they need. The optional copies beside them (lent slots, swap places)
+        // leave the desktop a share of the RAM the OS sees - on a unified-memory machine that is already net of the GPU's
+        // carve-out, so the share follows the machine's size and its GPU split: a sixth of it, 2 to 8 GiB, or the floor
+        // when larger.  Without it they took every byte above the floor, and other programs then ran into the RAM guard.
+        const uint64_t need = (std::min)(room, complement);
+        const uint64_t keep = (std::max)(floor, desktop_room(in.ram_total));
+        const uint64_t extra_room = in.ram_available > keep + need ? in.ram_available - keep - need : 0;
+        p.resident_bytes = (std::min)(room, need + (std::min)(extra, extra_room));
         p.resident_gb = (double) p.resident_bytes / kGiB;
     }
 

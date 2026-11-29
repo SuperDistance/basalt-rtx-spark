@@ -60,6 +60,9 @@ struct AutoPlan {
     AutoSource pool_workers_src = AutoSource::Auto;
 };
 
+/// The RAM the optional copies leave free for the rest of the machine: a sixth of `ram_total`, 2 to 8 GiB.
+uint64_t desktop_room(uint64_t ram_total);
+
 /// The pool size used when no worker count is given.
 int auto_pool_workers(const AutoInputs& in, AutoAffinity affinity);
 

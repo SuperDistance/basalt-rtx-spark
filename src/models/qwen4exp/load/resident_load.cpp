@@ -96,6 +96,8 @@ int resident_load(Context& context) {
         std::vector<std::pair<int32_t, int32_t>> gpu_only = peer_only;
         gpu_only.insert(gpu_only.end(), stage_held.begin(), stage_held.end());
         const auto& rank = stages.empty() ? profile : profile_all;
+        // no budget given: the start-up pick bounds the lend region's optional copies (see choose_auto)
+        if (o.resident_budget == 0) src.set_lend_cap(auto_resident_bytes);
         bool resident_ok = src.plan_cache_complement(*context.reads, xcache, err, o.resident_pin, gpu_only, lend_from,
                                                      resident_headroom, o.resident_budget, &rank);
         std::string whole_err;

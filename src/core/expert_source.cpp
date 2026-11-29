@@ -642,6 +642,13 @@ bool FileExpertSource::plan_cache_complement(
         offsets.swap(ranked);
         bytes = at;
         lend_from_slot = -1;
+    } else if (!what_fits && lend_cap_auto_ > 0 && lend_from_slot >= 0 && lend_from_slot < n_slots) {
+        // no budget: the start-up pick (set_lend_cap) bounds the lendable slots' copies, which are optional - a lent
+        // slot whose expert has no copy is read from the file.  The experts no GPU holds and the free places keep
+        // their RAM whatever the pick.
+        lend_cap = std::max(lend_cap_auto_, bytes + spare_bytes);
+        basalt::log::info("basalt", "FileExpertSource: the lend region's copies stop at %.2f GiB of RAM in all "
+                             "(the start-up pick; --resident-budget-gib sets it)", (double) lend_cap / 1073741824.0);
     }
 
     const bool lend = lend_from_slot >= 0 && lend_from_slot < n_slots;
