@@ -8,7 +8,8 @@
       "parallel": 4,
       "max-context": 262144,
       "slot-full-context": true,
-      "gpu": "0"
+      "gpu": "0",
+      "vision": "dynamic"
     }
   ],
   "engine": { "spec": 8 },

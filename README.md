@@ -37,6 +37,7 @@ speed with four concurrent requests, and no request freezing while a cold prompt
 - **Faster, same output.** Every engine change is checked to give the same greedy text as before, one request at a
   time and batched.
 - **Drop-in API.** OpenAI- and Anthropic-compatible endpoints, so chat apps and coding agents connect unchanged.
+  Image input is on: send images the way those APIs do.
 
 ## Quick start
 
