@@ -65,8 +65,9 @@ prints `weights loaded`; open `http://127.0.0.1:8080/` for its web UI and live s
 | Anthropic API (`/v1/messages`) | base URL `http://127.0.0.1:8080`, model `flash-next` |
 
 That covers most chat front ends, IDE assistants and coding agents that let you set a base URL. Thinking, tool calls
-and structured output (JSON schema) work as in Basalt; images and documents with its `--vision` option
-([running](running.md)).
+and structured output (JSON schema) work as in Basalt. Image input is on: the release config sets `"vision": "dynamic"`,
+which encodes images inside the engine and borrows expert-cache slots only while it reads one (about 0.9 GiB of RAM for
+the encoder; [running](running.md)). Set it to `"off"` to give that RAM back.
 
 ## Hardware
 
