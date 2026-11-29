@@ -1,0 +1,140 @@
+{
+  "schema": 2,
+  "betterbench_version": "0.6.1",
+  "corpus_version": "1.0",
+  "config": {
+    "temperature": 0.7,
+    "top_p": 0.95,
+    "top_k": 20,
+    "seed": null,
+    "greedy": false,
+    "warmup": 3,
+    "runs_per_category": 20,
+    "unique_nonce": true,
+    "run_single_stream": false,
+    "concurrency_levels": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "concurrency_requests": 48,
+    "run_concurrency": false,
+    "run_prefill": true,
+    "prefill_depths": [
+      8000
+    ],
+    "prefill_runs": 8,
+    "prefill_warmup": 2,
+    "prefill_max_tokens": 16,
+    "prefill_ctx_margin": 256,
+    "max_model_len": 196608,
+    "weights": {
+      "code": 0.3,
+      "reasoning": 0.2,
+      "prose": 0.15,
+      "json": 0.15,
+      "file_edit": 0.1,
+      "summarization": 0.1
+    },
+    "conf": 0.95,
+    "target_mde_pct": 1.0,
+    "ab_max_pairs": 200,
+    "ab_min_pairs": 12,
+    "timeout_s": 600.0
+  },
+  "env": {
+    "timestamp": "2026-11-28T03:30:41-0800",
+    "host": "RTX Spark N1X",
+    "os": "Windows-11-10.0.28000-SP0",
+    "python": "3.13.18",
+    "endpoint": "http://127.0.0.1:8090/v1",
+    "model": "flash-next",
+    "gpu": {
+      "vendor": "nvidia",
+      "nvidia_smi": [
+        "NVIDIA RTX Spark N1X (6144-core Blackwell RTX GPU), 621.24, 481 MHz, 50.48, 0.67 W",
+        "NVIDIA NPU, 621.24, [N/A], 52.70, 0.00 W"
+      ]
+    },
+    "categories": [],
+    "notes": {
+      "engine": "TensorFold 1.3.7 (b3366549), native Windows Arm64 build, sm_121",
+      "quant": "NVIDIA FP4-Local (b9ce18a6)",
+      "hardware": "RTX Spark N1X, 96 GB GPU split",
+      "context": "196608 (four 262,144-token streams need 31.58 GiB, the CUDA budget leaves 24.66 GiB)",
+      "build": "fn_int4.cu instantiated by kernel address (nvcc 13.5 + MSVC reject its explicit instantiations); NVCC --use-local-env",
+      "piece": "prefill-8000 try=1"
+    },
+    "corpus_hash": "44136fa355b3678a",
+    "max_model_len": 196608
+  },
+  "prefill": [
+    {
+      "target_depth": 8000,
+      "prompt_tokens": [
+        5897,
+        5916,
+        5983,
+        5886,
+        5917,
+        5967,
+        5949,
+        6025
+      ],
+      "ttft_ms": [
+        2845.8024999999907,
+        2864.139299999806,
+        2926.0561000046437,
+        2892.514900006063,
+        2918.5911000022315,
+        2973.2780999984243,
+        3027.6650000014342,
+        3055.3523000053247
+      ],
+      "pp_tps": [
+        2072.1747204874614,
+        2065.5419937153197,
+        2044.7318149472612,
+        2034.9074087700162,
+        2027.3480584503516,
+        2006.875845217157,
+        1964.8805267416249,
+        1971.949355885899
+      ],
+      "tokens_per_update": [
+        3.2,
+        3.2,
+        4.0,
+        4.0,
+        3.2,
+        3.2,
+        4.0,
+        3.2
+      ],
+      "cached_tokens": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "batched_runs": 8
+    }
+  ],
+  "sample_gate": {
+    "rule": "n * min(pct, 100-pct) / 100 >= 5",
+    "under_sampled": [
+      {
+        "section": "prefill",
+        "key": 8000,
+        "metric": "pp_p99",
+        "n": 8,
+        "need": 500
+      }
+    ]
+  }
+}
