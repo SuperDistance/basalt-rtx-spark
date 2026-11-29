@@ -143,9 +143,51 @@ int main() {
         in.ram_available = 52 * G;                  // 46 beside the 6 GiB floor: the bare 40 fits, 65 does not
         AutoPlan p = choose_auto(in);
         CHECK(!p.peer_exclusive);                   // the peer's experts keep their RAM copy
-        CHECK(p.resident_bytes == 46 * G);          // the optional copies take what is left
+        CHECK(p.resident_bytes == 44 * G);          // the optional copies leave the desktop 8 GiB (128 / 6, at most 8)
         in.extra_full = 0;
         CHECK(choose_auto(in).resident_bytes == 40 * G);
+    }
+    // The desktop's share: a sixth of the RAM the OS sees, 2 to 8 GiB.
+    {
+        CHECK(desktop_room(0) == 2 * G);
+        CHECK(desktop_room(6 * G) == 2 * G);
+        CHECK(desktop_room(48 * G) == 8 * G);
+        CHECK(desktop_room(36 * G) == 6 * G);
+        CHECK(desktop_room(512 * G) == 8 * G);
+    }
+    // Every expert on the GPU (an N1X with a large GPU split): only optional copies are left, and they stop at the
+    // desktop's share instead of filling the RAM to the floor.
+    {
+        AutoInputs in;
+        in.ram_total = 48 * G;                      // 128 GB machine, 80 GiB to the GPU
+        in.ram_available = 18 * G;
+        in.worker_cores = 14;
+        in.complement_full = 0;
+        in.extra_full = 23 * G;                     // the lend region and the swap places
+        in.floor_bytes = 2 * G;
+        AutoPlan p = choose_auto(in);
+        CHECK(p.resident_bytes == 10 * G);          // 18 - the 8 GiB share; before: 16 (18 - the 2 GiB floor)
+        in.ram_total = 24 * G;                      // a 64 GB machine with 40 GiB to the GPU: a 4 GiB share
+        in.ram_available = 12 * G;
+        CHECK(choose_auto(in).resident_bytes == 8 * G);
+        in.ram_available = 3 * G;                   // less than the share: no optional copy
+        CHECK(choose_auto(in).resident_bytes == 0);
+    }
+    // The experts no GPU holds are never cut for the desktop's share (a 32 GB machine, 16 GiB to the GPU).
+    {
+        AutoInputs in;
+        in.ram_total = 16 * G;
+        in.ram_available = 12 * G;
+        in.worker_cores = 7;
+        in.complement_full = 9 * G;
+        in.extra_full = 4 * G;
+        in.floor_bytes = 2 * G;
+        AutoPlan p = choose_auto(in);
+        CHECK(p.resident_bytes == 12 * G - desktop_room(16 * G));   // the 9 GiB, then copies up to the 2.67 GiB share
+        in.complement_full = 20 * G;                // more than the room: the room, whatever the share
+        const uint64_t small = choose_auto(in).resident_bytes;
+        in.ram_total = 512 * G;
+        CHECK(small > 0 && small < in.complement_full && choose_auto(in).resident_bytes == small);
     }
     // Experts on the file: the copy leaves the floor free whatever is left to the file.
     {

@@ -333,6 +333,10 @@ public:
     // place joins the free ones (`spare_release`) once it is resident on the GPU: no host copy, no exchange buffer.
     // Call between verify windows (the pool reads the offsets during one).
     void set_spares(int64_t n) { spares_want_ = n; }
+    /// With no RAM budget (`budget_bytes` 0), the most the copy may reach once the prompt path's lend region is added
+    /// (before plan_cache_complement; 0: as far as the RAM allows).  It never cuts the experts no GPU holds or the free
+    /// places: only the optional copies of lendable slots stop at it.
+    void set_lend_cap(uint64_t bytes) { lend_cap_auto_ = bytes; }
     int64_t spares_free() const { return (int64_t) spare_free_.size(); }
     /// A free place for `layer`'s blob (its host address; `off` its offset), or nullptr.
     uint8_t* spare_take(int64_t layer, uint64_t& off);
@@ -489,6 +493,7 @@ private:
     platform::MappedFile file_pin_view_;  ///< separate virtual view of the same file pages for CUDA registration
     const uint8_t* file_device_alias(int64_t layer, int64_t expert) const;
     int64_t spares_want_ = 0;
+    uint64_t lend_cap_auto_ = 0;   ///< set_lend_cap
     std::vector<std::pair<uint64_t, uint64_t>> spare_free_;   // (offset, bytes) of free places
     std::atomic<int64_t> file_reads_{0};
     int64_t reads_ = 0;
