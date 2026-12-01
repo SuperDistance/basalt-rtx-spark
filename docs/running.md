@@ -120,6 +120,8 @@ basalt status            # loaded, parked or unloaded, and what the park freed
 
 On an RTX Spark N1X, where the GPU's share and the RAM are one memory, parking is the way to free both: `--idle-sleep`
 is Linux only, and the experts do not fit in the RAM Windows sees, so there is no keep-in-RAM sleep to fall back on.
+Measured there with Flash-Next UD-IQ3_XXS, 4 slots of 262,144 tokens, vision on: a park freed 54.0 GiB of VRAM and
+9.2 GiB of RAM (available RAM went from 1.9 to 11.5 GB), and unpark loaded the model again in 47 to 49 s.
 
 ### For a coding agent
 
@@ -130,7 +132,7 @@ A local Basalt server runs at http://127.0.0.1:8080 (model flash-next). It holds
 - Before a job that needs that memory (a big build, a game, another model, a GPU benchmark), park it:
   basalt park        (or: curl -s -X POST http://127.0.0.1:8080/v1/park -H "Content-Type: application/json" -d "{}")
   It waits for running requests, then prints how much VRAM and RAM it freed.
-- When the job is done, unpark it: basalt unpark   (or POST /v1/unpark the same way). Loading takes about 1-2 minutes.
+- When the job is done, unpark it: basalt unpark   (or POST /v1/unpark the same way). Loading takes about a minute.
 - Check with: basalt status   (or GET /v1/status: "park": {"parked": true/false}).
 - While parked, requests to the server fail with HTTP 503 until you unpark. Never park while you yourself are
   waiting on an answer from this server.
