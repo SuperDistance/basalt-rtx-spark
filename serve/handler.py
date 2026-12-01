@@ -355,6 +355,7 @@ def make_handler(target: Service | Router):
                 self._json(200, {"status": "ok", "max_context": shown.engine.max_context, "model": shown.model,
                                  "images": shown.vision is not None, "api_key": bool(svc.api_key),
                                  "loaded": shown.loaded(), "loading": shown.loading, "service": "basalt",
+                                 "parked": shown.parked is not None,
                                  "percent": load.get("percent") if load else None, "swap": router.swap_status()})
             elif path == "/status":
                 if not self._authorized():                  # it shows the last answer's tail
@@ -430,6 +431,28 @@ def make_handler(target: Service | Router):
                     self._json(404, responses_error_body("this server keeps no responses (stateless); send the "
                                                          "whole conversation to POST /v1/responses", code="not_found"))
                     return
+                if path in ("/v1/park", "/v1/unpark"):
+                    if not self._own_page("the model can be parked or unparked"):
+                        return
+                    target = router.shown() if req.get("model") is None else router.service_for(req["model"])
+                    if target is None:
+                        self._json(404, {"error": {"message": "model not found"}})
+                        return
+                    self.svc = target
+                    if path == "/v1/park":
+                        wait = req.get("wait_s")
+                        if wait is not None and (isinstance(wait, bool) or not isinstance(wait, (int, float)) or wait < 0):
+                            raise ValueError("wait_s: seconds to wait for running requests (0 or more)")
+                        wake = req.get("wake_on_request", False)
+                        if not isinstance(wake, bool):
+                            raise ValueError("wake_on_request: true or false")
+                        out = target.park(wait, wake)
+                        self._json(501 if out["status"] == "unsupported" else 200, {**out, "park": target.park_state()})
+                    else:
+                        self._take_turn()                # another model's turn: this load waits for it
+                        out = target.unpark()
+                        self._json(200, {**out, **target.v1_status()})
+                    return
                 if path in ("/v1/load", "/v1/unload"):
                     if not self._own_page("the model can be loaded or unloaded"):
                         return
@@ -442,6 +465,10 @@ def make_handler(target: Service | Router):
                         result = target.unload()
                         if result == "busy":
                             raise ModelBusy("a request is running or queued")
+                    elif target.parked is not None:      # a load ends a park
+                        self._take_turn()
+                        target.unpark()
+                        result = "loaded"
                     elif target.loading:                 # a load in progress: wait for it like any request
                         self._take_turn()
                         target.load()

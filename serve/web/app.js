@@ -93,7 +93,7 @@ function stateWord(live, name) {
 }
 // one chip in the Speed footer, only when something is cached; the rest is its tooltip
 function cacheChip(conv, live) {
-  if (["unloaded", "asleep", "loading"].includes(live.state) || !conv || !num(conv.parked) || conv.parked < 1) return "";
+  if (["unloaded", "asleep", "loading", "parked", "parking"].includes(live.state) || !conv || !num(conv.parked) || conv.parked < 1) return "";
   const tip = [`${conv.parked} conversations cached, ${gib(conv.bytes)} GiB`, num(conv.evictions) ? `${conv.evictions} evicted to make room` : "",
     num(conv.restored) ? `last restore: ${fmt(conv.restored)} tokens${num(conv.restored_ms) ? ` in ${Math.round(conv.restored_ms)} ms` : ""}` : ""].filter(Boolean).join("\n");
   return `<span class="cc" title="${esc(tip)}">${conv.parked} chat${conv.parked === 1 ? "" : "s"} cached · ${gib(conv.bytes)} GiB</span>`;
