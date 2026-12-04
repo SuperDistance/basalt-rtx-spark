@@ -63,7 +63,8 @@ struct AutoPlan {
 /// The RAM the optional copies leave free for the rest of the machine: a sixth of `ram_total`, 2 to 8 GiB.
 uint64_t desktop_room(uint64_t ram_total);
 
-/// The pool size used when no worker count is given.
+/// The pool size used when no worker count is given (kernels::cpu::auto_pool_workers, the rule both the tier's default and
+/// this plan apply).
 int auto_pool_workers(const AutoInputs& in, AutoAffinity affinity);
 
 AutoPlan choose_auto(const AutoInputs& in);

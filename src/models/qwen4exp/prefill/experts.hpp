@@ -25,6 +25,7 @@ struct Prefill::Run::Chunk::Experts {
     Experts(Chunk& chunk, int64_t l) : chunk(chunk), l(l) {}
     bool execute();
     bool fused();
+    bool fp4_fused();
     bool finish();
     void wait_issued(size_t k) { chunk.wait_issued(k); }
     void give_back(size_t upto) { chunk.give_back(upto); }
@@ -67,7 +68,6 @@ struct Prefill::Run::Chunk::Experts {
     decltype(Chunk::lay0)& lay0 = chunk.lay0;
     decltype(Chunk::stream_all)& stream_all = chunk.stream_all;
     decltype(Chunk::ppc)& ppc = chunk.ppc;
-    decltype(Chunk::peer_fp4)& peer_fp4 = chunk.peer_fp4;
     decltype(Chunk::seq)& seq = chunk.seq;
     decltype(Chunk::seq_start)& seq_start = chunk.seq_start;
     decltype(Chunk::consumed)& consumed = chunk.consumed;
@@ -104,6 +104,9 @@ struct Prefill::Run::Chunk::Experts {
     const bool fp4_l = nvfp4_l && (T >= FP4_MIN_TOKENS || w16_l);
     const bool fused_nat = chunk.native_fused_layer(l);
     const bool fused_l = (use_mmq && stream_all && !lay.native && fused::enabled()) || fused_nat;
+    // GPU-grouped host-sync-free flat NVFP4 path: eliminates per-layer cudaStreamSynchronize and CPU scatter.
+    const bool fp4_fused_l = fp4_l && stream_all && !fused_l && !ppc &&
+                             fp4_fused_layout((size_t) m.T, m.src != nullptr);
     bool peer_now = false;                // multi-GPU: the peer computed rows of this layer (MMQ path only)
     // CPU share: this layer's CPU experts (rows [T * K - rows_cpu, T * K) of Dm) run on a thread that
     // reads on_cpu, so the future (which waits for the thread) is declared after it
@@ -172,7 +175,6 @@ struct Prefill::Run::Chunk::Experts::Group {
     decltype(Experts::lay0)& lay0 = experts.lay0;
     decltype(Experts::stream_all)& stream_all = experts.stream_all;
     decltype(Experts::ppc)& ppc = experts.ppc;
-    decltype(Experts::peer_fp4)& peer_fp4 = experts.peer_fp4;
     decltype(Experts::seq)& seq = experts.seq;
     decltype(Experts::seq_start)& seq_start = experts.seq_start;
     decltype(Experts::consumed)& consumed = experts.consumed;

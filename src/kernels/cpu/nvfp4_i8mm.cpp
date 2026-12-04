@@ -14,7 +14,14 @@
 #define UNUSED(...) (void)(__VA_ARGS__)
 static inline float fp16_to_float(ggml_half value) { return basalt::platform::f16_bits_to_f32(value); }
 #define GGML_CPU_FP16_TO_FP32 fp16_to_float
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"   // the row dot is ggml_cpu_dots_neon.c's; only the scale is used here
+#endif
 #include "ggml/ggml_nvfp4_neon.inc"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 #undef GGML_CPU_FP16_TO_FP32
 #undef UNUSED
 

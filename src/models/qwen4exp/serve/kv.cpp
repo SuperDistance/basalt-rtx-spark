@@ -1,4 +1,5 @@
 // src/models/qwen4exp/serve/kv.cpp - kv operations.
+#include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "qfn_state.hpp"

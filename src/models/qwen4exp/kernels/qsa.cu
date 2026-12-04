@@ -40,6 +40,7 @@
 //    Every comparison still passed at any sane tolerance, the spare key landing 0.4 f32 ulp away; only a
 //    BIT-EXACT assertion plus a full-precision probe of the intermediate found it.  That is the strongest
 //    argument in this file for keeping both.
+#include "basalt/core/device_copy.hpp"
 #include "basalt/models/qwen4exp/kernels/qsa.hpp"
 #include "basalt/core/device_memory.hpp"
 

@@ -139,13 +139,12 @@ public:
     /// and the prompt tokens they cover into `tokens`, and stops counting.  False when counting was not started.
     bool route_hist_take(std::vector<uint32_t>& out, int64_t& tokens);
 
-    /// multi-GPU: the experts the peer GPU holds are computed THERE for every prompt chunk.  Allocates the peer's buffers for chunks of up to init's `chunk` tokens: the routed-only
-    /// chunks, and the streamed ones up to a fixed size on the FP4 experts (the same bits as this GPU's), with the rows
-    /// crossing through host memory.
-    bool set_peer(core::PeerExperts* peer, bool streamed_share, std::string& err);
+    /// multi-GPU: the experts the peer GPU holds are computed THERE for every routed-only prompt chunk up to a fixed size,
+    /// with the rows crossing through host memory.  Allocates the peer's buffers for those chunks.
+    bool set_peer(core::PeerExperts* peer, std::string& err);
     /// The bytes `set_peer` takes on the peer card for chunks of up to `chunk` tokens (0: no peer share); the peer tier
     /// leaves them free when it sizes itself.
-    static uint64_t peer_bytes(int64_t chunk, bool streamed_share);
+    static uint64_t peer_bytes(int64_t chunk);
     /// --peer-exclusive: experts only `peer` holds have no host copy; the prompt path copies them from its memory
     /// through host staging into the ring.  Independent of set_peer.
     void set_ring_peer(core::PeerExperts* peer);
@@ -177,6 +176,11 @@ public:
     /// length and first position.  No device work is added; the MoE layers' routing readback keeps the host in step
     /// with the GPU.  Not called under a layer split.
     std::function<void(int64_t layers_done, int64_t n_layers, int64_t T, int64_t pos0)> on_layer;
+
+    /// Called on the host before each layer of a chunk, after `on_layer`, with the prefill stream (a cudaStream_t).
+    /// A prompt read beside decoding slots parks here: it synchronizes the stream and waits while the slots run a
+    /// window with the GPU to themselves.  Not called under a layer split.
+    std::function<void(void* stream)> layer_gate;
 
     /// Layer split: called by every stage when it has read a chunk, with the position reached, while its own state
     /// is still at that chunk's end (its stream synchronized; the last stage calls it just before `on_chunk`).  An

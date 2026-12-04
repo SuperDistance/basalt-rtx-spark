@@ -1,5 +1,6 @@
 // src/models/qwen4exp/serve/probe_peer.cpp - the peer path `PROBE rates` measures: dec_moe_parity's host-rung rings on a
 // small synthetic expert set on the peer card, so no tier's residency or cache is read or written.
+#include "basalt/core/device_copy.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/program/probe_rates.hpp"

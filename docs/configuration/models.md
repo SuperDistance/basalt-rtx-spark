@@ -1,15 +1,16 @@
 # Models and the router
 
-Several models share one server, and a request's `model` field picks which one runs. By default, a swap unloads the previous model. A model entry with `"park-on-swap": true` can stay in memory while another model runs.
+Several models share one server. A request's `model` field picks one, and one is loaded at a time. A swap ends one engine process
+and starts the next, or parks it ([in RAM](#parking-models-in-ram), or with [`park-on-swap`](#park-a-model-on-swap)).
 
 ```json
 {
   "version": 2,
   "engine": { "conversation-cache-disk-mib": 32768, "idle-sleep": 300, "vram-reserve-mib": 500 },
   "models": [
-    { "alias": "Flash-Next", "model": "flash-next.basalt", "gpu": "auto", "kv": "int8", "max-context": 262144, "parallel": 4,
-      "slot-full-context": true, "vision": "dynamic" },
-    { "alias": "DeepSeek", "model": "deepseek.basalt", "gpu": "auto", "max-context": 1048576, "vision": "dynamic" }
+    { "alias": "Flash-Next", "model": "flash-next.basalt", "gpu": "all", "gpu-mode": "peer", "kv": "int8", "max-context": 262144, "parallel": 4,
+      "vision": "dynamic" },
+    { "alias": "DeepSeek", "model": "deepseek.basalt", "gpu": "all", "gpu-mode": "peer", "max-context": 1048576, "vision": "dynamic" }
   ],
   "server": { "host": "127.0.0.1", "port": 8080 }
 }
@@ -18,8 +19,8 @@ Several models share one server, and a request's `model` field picks which one r
 - `models`: each entry has a `model` (relative to the file) and an optional `alias`, the name the API reports.
 - `engine`: applies to every model that takes it. An entry's own value wins.
 - `server`: shared by the whole server: `host`, `port`, `allowed-host`, `cors-origin`, `image-url-host`, `image-dir`,
-  `image-remote-only`, `max-payload-mib`, `lazy`, `open`, `debug`, `request-lines`.
-- An entry takes engine flags and these server options: `gpu`, `vision`, `parallel`, `slot-full-context`, `idle-sleep`,
+  `image-remote-only`, `max-payload-mib`, `model-cache-mib`, `lazy`, `open`, `debug`, `request-lines`.
+- An entry takes engine flags and these server options: `gpu`, `vision`, `parallel`, `kv-pool`, `idle-sleep`,
   `idle-unload`, `park-on-swap`, `min-free-vram-mib`, `fit-max-tokens`, `grammar`, `video-max-tokens`, the reasoning settings and the sampling
   defaults.
 - `version` is `2`. A file in the old shape (no `models`) is refused.
@@ -40,8 +41,9 @@ directory, stop the start too.
 
 ## Requests and turns
 
-A request's `model` is the alias or the file's name on every API. Any other name is a 404. `/v1/models` shows `loaded`, `loading`,
-`unloaded` or `failed`.
+A request's `model` is the alias or the file's name on every API. Any other name is a 404, and so is no name at all while several
+models are configured. With one model configured, a request may leave `model` out or send it as null and that model answers.
+`/v1/models` shows `loaded`, `loading`, `unloaded` or `failed`.
 
 Clients wait through a swap; they do not get a 503 for it. A streamed response sends keep-alive comments every 10 s while it waits.
 
@@ -64,8 +66,30 @@ Clients wait through a swap; they do not get a 503 for it. A streamed response s
 `POST /v1/load` with `{"model": NAME}` swaps ahead of a request. `/health` and `/metrics` show the swap's progress. The console prints
 `[server] swap: Flash-Next -> DeepSeek, 2 waiting`.
 
-### Park a model on swap
+## Parking models in RAM
+
+`model-cache-mib` (server section or command line, off by default) keeps a model the router switches away from in RAM. Its engine is
+put to sleep as `idle-sleep` does it: the VRAM is freed, the process, its RAM copy of the experts and its conversations stay, and the
+driver holds the rest of its GPU state in RAM. Its next turn wakes it, a RAM-to-VRAM copy in place of a load from the SSD, with the
+same state it had. A swap pays for the model it parks (the driver copies its GPU state to RAM) and for the one it wakes (the copy
+back), so parking gains most for a model that loads slowly, such as one with many experts to read, and little for one a fast drive
+loads in seconds. The budget counts what each parked model holds in RAM (its process and the GPU state the driver moved), not the
+size of its file.
+
+- A swap parks the model it leaves when its state fits: within the budget, with 8 GiB of RAM still free once the state is held (as
+  for `idle-sleep`), and above the floor, which is the highest `ram-reserve-mib` of any model plus 1 GiB. Otherwise that model is
+  ended as without the setting, and the console says why (`not parked: ...`).
+- Parked models over the budget end least recently used first. A model that alone holds more than the budget is never parked.
+- While models are parked, the server checks the available RAM every 2 s; under the floor it ends the least recently used one
+  (`unparked ...`). The engines' own RAM guard then never has to act for the parked ones.
+- Ending a parked model drops the conversations it held only in RAM; those on disk (`conversation-cache-disk-mib`) stay. A parked
+  model that is stopped with the server writes its disk conversations as an engine does at exit.
+- Parked RAM is not free for the loaded model: engines size their RAM tiers from what is free when they load.
+- It needs two or more models. Windows (and any machine whose driver cannot suspend a process) refuses the setting at the start
+  (`idle-sleep` only warns there). The start prints `parking`; `/v1/models` shows `parked_mib` for each model when it is on.
+
+## Park a model on swap
 
 Set `"park-on-swap": true` on the model to keep. The Windows path for single-GPU Qwen3.8-27B moves its device weights into system RAM and keeps the process, sessions and CUDA scratch buffers. A request or `POST /v1/load` restores the weights at their original CUDA addresses. `/v1/models` includes `parked_weights_bytes` while the model is parked, and the model picker shows **Parked**.
 
-Basalt unloads the model if parking is unavailable. If another model fails to load while a model is parked, Basalt can release parked models and retry. `idle-unload` still controls when an idle model's memory is reclaimed.
+Basalt unloads the model if parking is unavailable. If another model fails to load while a model is parked, Basalt can release parked models and retry. `idle-unload` still controls when an idle model's memory is reclaimed. Where `model-cache-mib` is on, its cache parks the model instead.

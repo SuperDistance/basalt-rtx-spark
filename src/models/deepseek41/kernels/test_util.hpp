@@ -1,6 +1,7 @@
 // Shared helpers of the DeepSeek-V4.1 kernel parity tests: error statistics, raw dumps, timing.
 #pragma once
 
+#include "basalt/core/device_copy.hpp"
 #include "basalt/log.hpp"
 #include "basalt/core/device_memory.hpp"
 #include <cuda_fp16.h>

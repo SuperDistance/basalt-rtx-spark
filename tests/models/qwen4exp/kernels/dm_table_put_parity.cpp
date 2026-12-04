@@ -14,6 +14,7 @@
 // burst; the kernels do not wait for it.
 #include "basalt/models/qwen4exp/kernels/dec_moe.hpp"
 #include "basalt/core/device_memory.hpp"
+#include "basalt/core/device_copy.hpp"
 
 #include <cuda_runtime.h>
 

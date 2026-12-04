@@ -1,6 +1,7 @@
 // Sparse MQA parity: sparse_mqa against a double-precision CPU reference at the real geometry (64 heads x 512, up to
 // 128 window rows and 512 selected rows, with the sink and the inverse RoPE), the packed cache rows bit for bit against
 // fp32 rows of their values, and the token's independence of the call's width. Prints microbench lines.
+#include "basalt/core/device_copy.hpp"
 #include "basalt/models/deepseek41/attn.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/models/deepseek41/attn_index.hpp"

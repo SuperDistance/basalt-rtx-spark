@@ -47,6 +47,11 @@ class LoadPlan;
 
 namespace detail {
 
+/// Space for one resident expert, including padding before the next registration boundary.
+inline uint64_t cache_complement_stride(uint64_t bytes, uint64_t alignment) {
+    return bytes + (alignment - bytes % alignment) % alignment;
+}
+
 /// Sentinel used by the pure complement planner for a blob that remains in the mmap fallback.
 inline constexpr uint64_t kNoCacheComplement = ~uint64_t{0};
 
@@ -270,7 +275,7 @@ public:
         LoadPlan& reads, const ExpertCache& cache, std::string& err, bool pin = true,
         const std::vector<std::pair<int32_t, int32_t>>& additional_gpu_pairs = {}, int64_t lend_from_slot = -1,
         uint64_t headroom_bytes = 8ull << 30, uint64_t budget_bytes = 0,
-        const std::vector<std::pair<int32_t, int32_t>>* rank = nullptr);
+        const std::vector<std::pair<int32_t, int32_t>>* rank = nullptr, bool allow_empty = false);
     bool finish_complement(bool unbuffered, std::string& err);
     /// Register read-only model pages for GPU staging without allocating a second host copy.
     /// Call before capture or between requests. The return value is the number of bytes registered.

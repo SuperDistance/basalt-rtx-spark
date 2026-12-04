@@ -1,4 +1,5 @@
 // src/models/qwen4exp/serve/prompt.cpp - prompt operations for the persistent engine.
+#include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/core/ram_load.hpp"
@@ -15,6 +16,8 @@ bool prompt_scratch_device() {
 
 // The smallest chunk a bare `auto` read shrinks to so that it reads no expert from the file.
 constexpr int64_t kShrunkChunkMin = 8192;
+// The ring depth of a read laid out for an idle card: deeper than any chunk needs, so the layout takes its own.
+constexpr int kFullRing = 1 << 20;
 }  // namespace
 
 int64_t QfnRuntime::part_slots(const PfPart& p, int64_t c) {
@@ -169,6 +172,20 @@ bool QfnRequest::refill_one(PfPart& p, std::string& e) {
     return refill_issue(p, e) && refill_wait(p, e);
 }
 
+// the memory a read beside the decoding slots holds its buffers in, given back: Prefill exposes no wait for the
+// prompt path's streams of its own, and another stream (a draft layer's K/V work during the read) may still read
+// rows from the region
+void QfnRequest::free_own(PfPart& p) {
+    if (p.own == nullptr) return;
+    const basalt::core::OnDevice on(p.dev);
+    (void) cudaDeviceSynchronize();
+    (void) cudaFree(p.own);
+    p.own = nullptr;
+    p.own_bytes = 0;
+    p.own_now = false;
+    p.first_now = -1;   // laid out again at the next loan
+}
+
 // with several stages every stage's copies go out first (each card on its own link), then each is waited
 // for - the same copies into the same slots, so the same cache; one stage: refill_one exactly.
 bool QfnRequest::refill(std::string& e) {
@@ -197,12 +214,16 @@ bool QfnRequest::refill(std::string& e) {
 // participant's own cache, and marking only that participant's own layers
 // `chunk` > 0: that chunk (a split read's), its first one `head` tokens (0: none)
 bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t head) {
+    // whether the slots decode while this part is read: it decides the layout, and read_part() reads the part alone
+    // when it is false.  On a layer split the read is always exclusive so the windows wait and the loan sizes as on
+    // an idle engine.
+    beside_ = runtime_.batch_on() && runtime_.stages.empty() &&
+              (tokens > runtime_.kReadAlone || resumed_chunk > 0);
     if (runtime_.pf_parts.empty()) return true;                     // its own buffers: nothing to lend
     // the ring depth this read's layout uses; every size computed below (and the layout) follows it, and
     // the full depth is restored on the way out for the sizing done elsewhere
-    const bool beside = runtime_.batch_on() && (tokens > runtime_.kReadAlone || resumed_chunk > 0);
-    basalt::prefill::Prefill::set_ring_depth(beside ? runtime_.kRingDecoding : 1 << 20);
-    struct RingReset { ~RingReset() { basalt::prefill::Prefill::set_ring_depth(1 << 20); } } ring_reset;
+    basalt::prefill::Prefill::set_ring_depth(beside_ ? runtime_.kRingDecoding : kFullRing);
+    struct RingReset { ~RingReset() { basalt::prefill::Prefill::set_ring_depth(kFullRing); } } ring_reset;
     // what this segment needs, capped by the configured chunk: a request lends only what its own
     // prompt needs, so a large chunk costs a short prompt nothing
     // A bare `auto` reads a prompt in equal chunks of at most this many tokens: past a few thousand tokens
@@ -216,10 +237,10 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
     // from the file, while the slots decode).  A read that runs alone, on an idle engine or while the slots wait
     // for it, lends as an idle engine does and may refill lent slots from the file: a chunk cut to the RAM copies
     // (few when RAM is short or the KV has taken the cache's tail) would stream the experts again every few
-    // hundred tokens, and the waiting slots would wait for all of it.  The chunk shrinks to the loan, but not
-    // below the smallest chunk the prompt path runs.
+    // hundred tokens, and the waiting slots would wait for all of it.  A loan under kBesideChunkFloor is not worth
+    // sharing the card for: the part reads alone, below.
     int64_t loan_lim = std::numeric_limits<int64_t>::max();
-    if (beside) {
+    if (beside_) {
         loan_lim = runtime_.kLendCapDecoding;
         // the RAM-backed slots are the cache's last ones: those still live after the KV took its share
         if (runtime_.src.complement_ready())
@@ -227,12 +248,19 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
                                                                          (runtime_.xcache.full_slots() - runtime_.xcache.slots())));
     }
     if (loan_lim != std::numeric_limits<int64_t>::max() && !runtime_.pf_parts.empty() && runtime_.pf_parts[0].first >= 0) {
-        const int64_t lc = std::max<int64_t>(256, engine_local::biggest_chunk(cap, [&](int64_t t) {
-            return runtime_.part_slots(runtime_.pf_parts[0], t) <= loan_lim;
-        }));
-        cap = std::min(cap, lc);
+        // the loan must hold a chunk worth sharing the card: one under the floor streams a chunk's experts again for
+        // fewer tokens than the slots' windows cost, so the part reads alone then, in the full ring, and they wait
+        beside_ = runtime_.part_slots(runtime_.pf_parts[0], runtime_.kBesideChunkFloor) <= loan_lim;
+        if (beside_) {
+            const int64_t lc = std::max<int64_t>(256, engine_local::biggest_chunk(cap, [&](int64_t t) {
+                return runtime_.part_slots(runtime_.pf_parts[0], t) <= loan_lim;
+            }));
+            cap = std::min(cap, lc);
+        } else {
+            basalt::prefill::Prefill::set_ring_depth(kFullRing);
+        }
     }
-    auto [want_full, head_tok] = serve_loans::one_card_chunks(tokens, cap, !beside && runtime_.stages.empty(),
+    auto [want_full, head_tok] = serve_loans::one_card_chunks(tokens, cap, !beside_ && runtime_.stages.empty(),
                                                            runtime_.o.prefill_auto_fit);
     // a chunk the read must have: a split read's, or the one the read this continues had (if it fits)
     const int64_t fixed_chunk = chunk > 0 ? chunk : (resumed_chunk > 0 && resumed_chunk <= cap) ? resumed_chunk : 0;
@@ -251,7 +279,7 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
     // (~380 experts the read then reads over the RAM link, and the refill copies back after it, ~11 ms): it lends
     // with the ring a read beside decoding slots has.  The ring is a staging buffer: the same bytes, the same results.
     bool loan_reads_in_place = false;
-    if (!beside && runtime_.pf_parts.size() == 1 && runtime_.pf_parts[0].first >= 0 && runtime_.pf_parts[0].sp != nullptr) {
+    if (!beside_ && runtime_.pf_parts.size() == 1 && runtime_.pf_parts[0].first >= 0 && runtime_.pf_parts[0].sp != nullptr) {
         PfPart& p = runtime_.pf_parts[0];
         basalt::prefill::Prefill::set_ring_depth(runtime_.kRingDecoding);
         const int32_t first = std::max<int32_t>(p.first, (int32_t) (p.cache->slots() - runtime_.part_slots(p, want)));
@@ -293,7 +321,7 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
                 const uint64_t loan_bytes = runtime_.part_bytes(p, first);
                 uint64_t need = basalt::prefill::Prefill::bytes_needed(runtime_.g, *p.ses, want);
                 // Other slots may grow KV during the overlapped read. Leave room for their remaining decode.
-                const uint64_t kv = beside ? runtime_.prompt_decode_kv() : 0;
+                const uint64_t kv = beside_ ? runtime_.prompt_decode_kv() : 0;
                 const int64_t room = runtime_.prompt_scratch_room() - (int64_t) kv;
                 bool fits = need <= loan_bytes && (int64_t) need <= room;
                 bool reduced_ring = false;
@@ -326,6 +354,7 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
                     }
                 }
                 if (fits) {
+                    free_own(p);   // a beside read's own region of an earlier part goes back first
                     void* arena = nullptr;
                     if (cudaMalloc(&arena, need) == cudaSuccess) {
                         runtime_.owned_prompt.reset(arena);
@@ -385,9 +414,82 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
         ov_copied = false;
         return true;
     }
+    // `--exp beside_loan=1`: a read beside the decoding slots lends cache slots even when the card has room for its
+    // buffers of its own, so the two ways are measured on one binary
+    static const bool keep_loan = basalt::core::exp_flag("beside_loan", 0) == 1;
     for (PfPart& p : runtime_.pf_parts) {
         if (p.first < 0) continue;
         const int32_t first = std::max<int32_t>(p.first, (int32_t) (p.cache->slots() - runtime_.part_slots(p, want)));
+        // A read beside the decoding slots lends nothing when the card has room for its buffers of its own: its
+        // layout then sits outside the cache, so no expert leaves its slot and every window computes it where it
+        // lies.  (The loan's guard, `move_routed_below`, needs the adaptive tier's usage table, which does not exist
+        // when every expert is resident - the same case in which the card has room.)  One prompt path only: with
+        // stages the read is exclusive and lends as idle.
+        if (!keep_loan && beside_ && runtime_.pf_parts.size() == 1) {
+            const basalt::core::OnDevice on_own(p.dev);
+            // the exact bytes of this chunk's layout at the ring depth set above (`part_slots` rounds them to slots)
+            const uint64_t need = basalt::prefill::Prefill::bytes_needed(runtime_.g, *p.ses, want);
+            size_t free_b = 0, total_b = 0;        // the free memory the fit test read; 0 when it did not read it
+            bool mem_read = false;
+            const uint64_t reserve = (uint64_t) std::max<int64_t>(0, runtime_.o.vram_reserve_mib) << 20;
+            // the headroom the slots' cells and any other allocation need while the read runs
+            const uint64_t own_floor = reserve + runtime_.kOwnHeadroom;
+            // a bigger region than the part holds: the held one goes back first, so its bytes count as free below
+            // (the prompt path is idle inside `lend`, and `relayout` needs nothing of an earlier layout)
+            if (p.own != nullptr && p.own_bytes < need) free_own(p);
+            if (p.own_bytes < need) {
+                void* ptr = nullptr;
+                mem_read = basalt::core::device_mem_info(&free_b, &total_b) == cudaSuccess;
+                if (!mem_read) (void) cudaGetLastError();   // a refused read of the free memory: this code's own error
+                const bool room = mem_read && own_buffers_fit((uint64_t) free_b, own_floor, need);
+                bool kept = false;
+                if (room) {
+                    kept = cudaMalloc(&ptr, (size_t) need) == cudaSuccess;
+                    if (!kept) (void) cudaGetLastError();   // a refused malloc: this code's own error
+                }
+                if (kept) {
+                    p.own = ptr;
+                    p.own_bytes = need;
+                    basalt::log::info("basalt batch", "a read beside the decoding slots keeps its buffers in %.2f "
+                                         "GiB of memory of its own and lends no cache slot",
+                                      (double) need / 1073741824.0);
+                }
+            }
+            if (p.own != nullptr) {   // the region holds this chunk: the layout sits on it
+                // the adaptive tier's copies in flight land before the read starts, as on the loan path
+                if (runtime_.ba_job) { runtime_.ba_thr.join(); runtime_.ba_job = false; }
+                if (!runtime_.xq_drain()) { e = "an adaptive refill failed"; return false; }
+                // an earlier part of this prompt was read alone with a loan out: it goes back, table and all
+                if (!p.lent.empty()) {
+                    if (!refill_one(p, e)) return false;
+                    runtime_.res_upload();
+                }
+                if (!p.own_now || want != p.sp->chunk() || p.sp->ring_depth() != ring_now) {
+                    if (!p.sp->relayout(want, p.own, need, e)) {
+                        // the layout did not bind on the region: the read lends cache slots below
+                        basalt::log::warn("basalt batch", "a read beside the decoding slots cannot lay its buffers "
+                                             "out in memory of its own (%s): lending cache slots", e.c_str());
+                        free_own(p);
+                        e.clear();
+                    } else {
+                        p.own_now = true;
+                        p.first_now = -1;   // no cache layout: the next loan from the cache always relayouts
+                    }
+                }
+                if (p.own_now) {
+                    p.lent_chunk = 0;
+                    continue;   // nothing is lent: no table entry moves, nothing to upload, no slot to move out
+                }
+            }
+            // the card has no room for the buffers, or their layout did not bind: the read lends cache slots below
+            // the line below carries the sizes: a refused read of the free memory shows 0.00 and must leave no error
+            if (!mem_read && basalt::core::device_mem_info(&free_b, &total_b) != cudaSuccess) (void) cudaGetLastError();
+            basalt::log::info("basalt batch", "a read beside the decoding slots lends cache slots for a part of "
+                                 "%lld tokens (chunk %lld): its buffers need %.2f GiB, %.2f GiB is free and %.2f GiB "
+                                 "of it stays free",
+                              (long long) tokens, (long long) want, (double) need / 1073741824.0,
+                              (double) free_b / 1073741824.0, (double) own_floor / 1073741824.0);
+        }
         std::vector<serve_loans::LentEntry> again;   // taken again: their slots hold no expert
         if (!p.lent.empty()) {
             if (reuse(p))
@@ -407,7 +509,7 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
             if (!refill_one(p, e)) return false;
         }
         const basalt::core::OnDevice on(p.dev);
-        if (beside && &p == &runtime_.pf_parts[0] && p.lent.empty()) {
+        if (beside_ && &p == &runtime_.pf_parts[0] && p.lent.empty()) {
             if (runtime_.ba_job) { runtime_.ba_thr.join(); runtime_.ba_job = false; }   // no adaptive copy lands in a slot it moves
             if (!runtime_.xq_drain()) { e = "an adaptive refill failed"; return false; }
             if (!runtime_.move_routed_below(first, "prompt loan", e, &again)) return false;
@@ -415,6 +517,7 @@ bool QfnRequest::lend(int64_t tokens, std::string& e, int64_t chunk, int64_t hea
         }
         if (want != p.sp->chunk() || first != p.first_now || p.sp->ring_depth() != ring_now) {
             if (!p.sp->relayout(want, p.cache->device_slot(first), runtime_.part_bytes(p, first), e)) return false;
+            free_own(p);   // the layout has left its own memory
             p.first_now = first;
         }
         for (int64_t l = p.lb; l < p.le; ++l)              // this participant's layers only
@@ -737,8 +840,8 @@ int QfnRuntime::init_prompt() {
         return 1;
     }
     if (peer.valid() && o.peer_exclusive) sp.set_ring_peer(&peer);
-    if (peer.valid() && !o.no_peer_prefill) {
-        if (!sp.set_peer(&peer, peer_streamed_share, err)) {
+    if (peer.valid()) {
+        if (!sp.set_peer(&peer, err)) {   // the routed-only chunks' rows, up to kPeerSlowRows
             basalt::log::warn("basalt serve", "%s - the prompt path stays on the primary GPU", err.c_str());
             err.clear();
         }
@@ -776,7 +879,7 @@ int QfnRuntime::init_prompt() {
         size_t fb0 = 0, tb0 = 0;
         basalt::core::device_mem_info(&fb0, &tb0);
         uint8_t *w_at = nullptr, *s_at = nullptr, *b_at = nullptr;
-        // (a read of the longest prompt the start priced must fit; a longer one checks its own fit)
+        // (a read of the longest prompt the start sizes the regions for must fit; a longer one checks its own fit)
         bool ok = split_chunk_max >= 1024 &&
                   split_region(st, std::min<int64_t>(o.max_context, kSplitRefCells), split_chunk_max, st.lo, st.hi,
                                w_at, s_at, b_at);

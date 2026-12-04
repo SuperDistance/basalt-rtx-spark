@@ -9,10 +9,13 @@
 #include <memory>
 #include <string>
 
+namespace basalt::core {
+class ExpertTier;
+}
+
 namespace basalt::models::deepseek41 {
 
 class DsModel;
-class ExpertTier;
 
 class LayerOps {
 public:
@@ -57,7 +60,7 @@ public:
     virtual bool open_batch(int max_tokens, std::string& err) { (void) max_tokens; (void) err; return true; }
     virtual void close_batch() {}
     /// The expert tier (VRAM slots and the pinned RAM copy), opened on first use; null when this implementation has none.
-    virtual ExpertTier* expert_tier(std::string& err) { (void) err; return nullptr; }
+    virtual core::ExpertTier* expert_tier(std::string& err) { (void) err; return nullptr; }
     /// Backs the per-position state (the compressed caches) for positions below `positions`; the layer calls need it
     /// before they reach those positions.
     virtual bool ensure_positions(int64_t positions, std::string& err) {
@@ -109,7 +112,9 @@ public:
     virtual bool graph_capable() const { return false; }
 };
 
-/// Ops built from the kernel groups' entry points (ops_kernels.cpp).
-std::unique_ptr<LayerOps> make_kernel_ops(const DsModel& model, std::string& err);
+/// Ops built from the kernel groups' entry points (ops_kernels.cpp). With gpu-mode split, `card` says which card's layers
+/// the ops run: it owns their rings, caches and workspaces on its device and opens that card's expert tier. Default 0:
+/// every layer, the way a single card runs them.
+std::unique_ptr<LayerOps> make_kernel_ops(const DsModel& model, std::string& err, int card = 0);
 
 }  // namespace basalt::models::deepseek41

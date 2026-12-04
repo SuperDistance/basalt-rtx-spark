@@ -1,6 +1,7 @@
 // src/models/deepseek41/dspark_parity.cpp - parity of the DSpark drafter's kernels against plain CPU references, at the
 // drafter's geometry (5120 -> 2304 -> 5120 MXFP4 experts, 512-wide latents, a 129280-row rank-256 Markov table), with
 // a microbench line for the expert kernels; and a drafter that keeps some experts computes what the whole one does on them.
+#include "basalt/core/device_copy.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/models/deepseek41/kernels.hpp"

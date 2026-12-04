@@ -42,7 +42,7 @@ hf download jesdga/Qwen3.8-Flash-Next-Basalt Qwen3.8-FN-UD-IQ3_XXS.basalt --loca
 {
   "version": 2,
   "models": [{ "model": "models/Qwen3.8-FN-UD-IQ3_XXS.basalt", "alias": "flash-next", "kv": "int8", "parallel": 4,
-               "max-context": 262144, "slot-full-context": true, "gpu": "0" }],
+               "max-context": 262144, "gpu": "0" }],
   "engine": { "spec": 8 },
   "server": { "port": 8080 }
 }
