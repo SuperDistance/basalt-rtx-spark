@@ -24,7 +24,7 @@
 #include "basalt/models/qwen4exp/decode/session.hpp"
 #include "basalt/models/qwen4exp/kernels/qsa_seg.hpp"
 #include "basalt/kernels/sampler.hpp"
-#include "basalt/models/qwen4exp/kernels/draft_draw.hpp"
+#include "basalt/kernels/draft_draw.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
 
 #include <cuda_runtime.h>

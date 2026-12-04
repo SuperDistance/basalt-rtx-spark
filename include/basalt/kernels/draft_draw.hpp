@@ -1,4 +1,4 @@
-// include/basalt/models/qwen4exp/kernels/draft_draw.hpp - a drawn MTP draft's parameters (speculative sampling).
+// include/basalt/kernels/draft_draw.hpp - a drawn MTP draft's parameters (speculative sampling).
 #pragma once
 
 #include <cstdint>

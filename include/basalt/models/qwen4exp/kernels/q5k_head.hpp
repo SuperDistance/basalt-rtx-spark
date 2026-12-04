@@ -3,7 +3,7 @@
 // did, and a block reads the columns' activations once into shared memory for all its rows instead of once per row.
 #pragma once
 
-#include "basalt/models/qwen4exp/kernels/draft_draw.hpp"
+#include "basalt/kernels/draft_draw.hpp"
 
 #include <cstddef>
 #include <cstdint>

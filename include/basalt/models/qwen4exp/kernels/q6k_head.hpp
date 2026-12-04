@@ -4,7 +4,7 @@
 // next row's weights while it computes this one.
 #pragma once
 
-#include "basalt/models/qwen4exp/kernels/draft_draw.hpp"
+#include "basalt/kernels/draft_draw.hpp"
 
 #include <cstddef>
 #include <cstdint>

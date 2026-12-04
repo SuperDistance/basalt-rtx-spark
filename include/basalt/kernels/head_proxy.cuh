@@ -7,7 +7,7 @@
 
 #include "basalt/kernels/dp4a.hpp"
 #include "basalt/kernels/pdl.hpp"
-#include "basalt/models/qwen4exp/kernels/draft_draw.hpp"
+#include "basalt/kernels/draft_draw.hpp"
 #include "../../../src/kernels/cuda/philox.cuh"
 
 #include <cuda_fp16.h>

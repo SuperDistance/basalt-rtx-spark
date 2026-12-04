@@ -4,7 +4,7 @@
 // bytes each; every value is the Q8_0 row's.
 #pragma once
 
-#include "basalt/models/qwen4exp/kernels/draft_draw.hpp"
+#include "basalt/kernels/draft_draw.hpp"
 
 #include <cstddef>
 #include <cstdint>
