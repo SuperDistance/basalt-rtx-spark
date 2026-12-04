@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   label:
+    if: github.repository == 'jesdga95/basalt'   # upstream's own repository chores; forks skip them
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

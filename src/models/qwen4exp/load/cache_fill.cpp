@@ -49,7 +49,6 @@ int cache_fill(Context& context) {
     auto card_room = [&](int dev, int cur) -> uint64_t {
         size_t pfree = 0, ptotal = 0;
         if (cudaSetDevice(dev) != cudaSuccess || basalt::core::device_mem_info(&pfree, &ptotal) != cudaSuccess) return 0;
-        const uint64_t tiers = (uint64_t) std::count(o.peer_devices.begin(), o.peer_devices.end(), dev);
         const uint64_t reserve = ((uint64_t) std::max(o.peer_reserve_mib, 128) << 20) +
                                  (dev == o.peer_device ? peer_prompt_bytes() : 0) +
                                  basalt::core::PeerExperts::device_overhead_bytes(g.n_embd, g.n_ff) +

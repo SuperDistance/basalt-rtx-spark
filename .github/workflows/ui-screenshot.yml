@@ -16,9 +16,11 @@ permissions: {}
 jobs:
   check:
     # A comment counts only on a pull request, and only from its author (a screenshot posted after the fact).
+    # upstream's own repository chores; forks skip them
     if: >-
-      github.event_name == 'pull_request_target'
-      || (github.event.issue.pull_request && github.event.comment.user.login == github.event.issue.user.login)
+      github.repository == 'jesdga95/basalt'
+      && (github.event_name == 'pull_request_target'
+      || (github.event.issue.pull_request && github.event.comment.user.login == github.event.issue.user.login))
     # At the job, so a skipped run (someone else's comment) does not cancel a check in progress.
     concurrency:
       group: ui-screenshot-${{ github.event.pull_request.number || github.event.issue.number }}

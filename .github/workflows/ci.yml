@@ -142,7 +142,7 @@ jobs:
         shell: cmd
         run: |
           call tools\port\env-win-arm64.cmd "%RUNNER_TEMP%\cuda" || exit /b 1
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBUILD_TESTING=ON || exit /b 1
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DBASALT_MODELS=qwen4exp;qwen35" -DCMAKE_CUDA_ARCHITECTURES=121 -DBUILD_TESTING=ON || exit /b 1
           cmake --build build --parallel 2 --target basalt gpu_select_test context_policy_test tier_policy_test || exit /b 1
           ctest --test-dir build -L cpu -R "^(gpu_select_test|context_policy_test|tier_policy_test)$" --no-tests=error --output-on-failure
 

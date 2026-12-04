@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   sync:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'jesdga95/basalt' && github.ref == 'refs/heads/main'   # upstream's own repository chores; forks skip them
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

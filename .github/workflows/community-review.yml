@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   decide:
-    if: github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'main'
+    if: github.repository == 'jesdga95/basalt' && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'main'   # upstream's own repository chores; forks skip them
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
