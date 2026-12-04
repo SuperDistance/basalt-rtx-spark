@@ -641,6 +641,7 @@ class Service:
                 slots = self.slot_stats()
                 if slots["active"] == 0 and slots["queue_depth"] == 0 and not self.loading:
                     vram_before, ram_before = self._memory_now()
+                    waited = time.time() - t0              # for the running requests, not the unload after it
                     result = self.unload()
                     if result in ("unloaded", "not loaded"):
                         break
@@ -668,7 +669,7 @@ class Service:
                 return max(0, sign * (before - after)) if before is not None and after is not None else None
 
             self.parked = {"since": int(time.time()), "wake_on_request": bool(wake_on_request),
-                           "waited_s": round(time.time() - t0, 1),
+                           "waited_s": round(waited, 1), "unload_s": round(time.time() - t0 - waited, 1),
                            "freed_vram_mib": freed(vram_before, vram_after, 1),
                            "freed_ram_mib": freed(ram_before, ram_after, -1),
                            "was_loaded": result == "unloaded"}

@@ -107,7 +107,7 @@ basalt status            # loaded, parked or unloaded, and what the park freed
 
 | Call | Body | Answer |
 | --- | --- | --- |
-| `POST /v1/park` | `wait_s` (seconds to wait for running requests, default 600), `wake_on_request` (default false), `model` | `status: "parked"`, `freed_vram_mib`, `freed_ram_mib`, `waited_s`; 409 if requests still run after `wait_s` |
+| `POST /v1/park` | `wait_s` (seconds to wait for running requests, default 600), `wake_on_request` (default false), `model` | `status: "parked"`, `freed_vram_mib`, `freed_ram_mib`, `waited_s` (for running requests), `unload_s`; 409 if requests still run after `wait_s` |
 | `POST /v1/unpark` | `model` | `status: "loaded"`, `load_s`, `was_parked`, and the `/v1/status` fields |
 
 - **While it waits:** a park lets running requests finish. New requests get a 503 from the moment it starts, so it can
