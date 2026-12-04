@@ -3,11 +3,32 @@
 #include "qfn_request.hpp"
 #include "../../../program/serve/prompt_window.hpp"
 
+#include <cstdlib>
+
 namespace basalt::models::qwen4exp::serve {
 
 namespace {
 // Beside a prompt read the windows leave the GPU to the read for this many times their own length between them.
 constexpr double kBesideIdle = 2.0;
+// A window beside the read that takes longer than this has waited for the read's kernels: deep in a long prompt each
+// prompt kernel's blocks run long, and a window's kernels get the SMs only as those blocks end. From then on the read
+// parks at its next layer and the window runs with the GPU to itself (the same kernels on independent state, so the
+// output is unchanged), for up to kGatedShareMs of windows per park.
+constexpr double kGateAfterMs = 500.0;
+constexpr double kGatedShareMs = 150.0;
+// Neither side waits for the other without a bound: a read that has not parked this long after the windows asked is
+// left reading (the window then runs beside it), and a parked read goes on when the windows keep the GPU this long.
+// Three misses in one read end the parking for it.
+constexpr double kParkAskMaxMs = 3000.0;
+constexpr double kParkHoldMaxMs = 2000.0;
+// BASALT_BESIDE_GATE_MS overrides kGateAfterMs: 0 parks the read for every window, a negative value never does
+double gate_after_ms() {
+    static const double ms = [] {
+        const char* e = std::getenv("BASALT_BESIDE_GATE_MS");
+        return e != nullptr && *e != '\0' ? std::atof(e) : kGateAfterMs;
+    }();
+    return ms;
+}
 }  // namespace
 
 bool QfnRequest::read_part(int64_t a0, int64_t b0, std::string& e) {
@@ -34,7 +55,14 @@ bool QfnRequest::read_part(int64_t a0, int64_t b0, std::string& e) {
             std::condition_variable cv;
             std::function<void()> job;
             bool job_done = false, fin = false;
+            bool gate_parked = false;       // the read waits at a layer boundary, its stream drained
         } mail;
+        std::atomic<bool> gate_want{false};   // the windows want the GPU to themselves at the read's next layer
+        std::atomic<uint64_t> gate_ask{0};    // which ask that is (a read that waited out an ask skips the rest of it)
+        std::atomic<int> gate_stage{0};       // where the read is: 0 reading, 1 draining its stream, 2 parked
+        int64_t gate_lapsed = 0;              // parks the windows held past kParkHoldMaxMs (read side, under mail.mu)
+        cudaEvent_t gate_ev = nullptr;
+        (void) cudaEventCreateWithFlags(&gate_ev, cudaEventDisableTiming);
         std::atomic<bool> abort_read{false};
         bool ok = false;
         std::string terr;
@@ -67,6 +95,39 @@ bool QfnRequest::read_part(int64_t a0, int64_t b0, std::string& e) {
             return r;
         };
         runtime_.sp.should_stop = [&] { return abort_read.load() || (orig_stop && orig_stop()); };
+        runtime_.sp.layer_gate = [&, skip_ask = (uint64_t) 0](void* stream) mutable {
+            if (!gate_want.load(std::memory_order_acquire)) return;
+            const uint64_t ask = gate_ask.load(std::memory_order_acquire);
+            if (ask == skip_ask) return;
+            // the read's queued kernels end first (polled: an ask the windows give up on lets the read go on)
+            gate_stage.store(1, std::memory_order_release);
+            bool drained = gate_ev == nullptr || cudaEventRecord(gate_ev, (cudaStream_t) stream) != cudaSuccess;
+            if (drained) (void) cudaStreamSynchronize((cudaStream_t) stream);
+            while (!drained) {
+                if (cudaEventQuery(gate_ev) != cudaErrorNotReady) { drained = true; break; }
+                if (!gate_want.load(std::memory_order_acquire)) break;
+                std::this_thread::sleep_for(std::chrono::microseconds(100));
+            }
+            std::unique_lock<std::mutex> lk(mail.mu);
+            if (!drained || !gate_want.load(std::memory_order_acquire)) { gate_stage.store(0); return; }
+            mail.gate_parked = true;
+            gate_stage.store(2, std::memory_order_release);
+            mail.cv.notify_all();
+            if (!mail.cv.wait_for(lk, std::chrono::microseconds((int64_t) (kParkHoldMaxMs * 1000.0)),
+                                  [&] { return !gate_want.load(std::memory_order_acquire); })) {
+                ++gate_lapsed;
+                skip_ask = ask;
+            }
+            mail.gate_parked = false;
+            gate_stage.store(0, std::memory_order_release);
+        };
+        auto release_gate = [&] {
+            {
+                std::lock_guard<std::mutex> lk(mail.mu);
+                gate_want.store(false, std::memory_order_release);
+            }
+            mail.cv.notify_all();
+        };
         runtime_.ov_active = true;
         std::thread th([&] {
             const basalt::core::OnDevice on(0);
@@ -80,7 +141,11 @@ bool QfnRequest::read_part(int64_t a0, int64_t b0, std::string& e) {
             mail.cv.notify_all();
         });
         bool fatal = false;
-        int64_t ov_jobs = 0, ov_wins = 0;
+        bool gated = false;                  // windows wait for the read to park (see kGateAfterMs)
+        bool gate_pass = false;              // the read did not park in time: this window runs beside it
+        int64_t gate_misses = 0;
+        int64_t ov_jobs = 0, ov_wins = 0, gated_wins = 0, gates = 0;
+        double gate_wait_ms = 0, gate_wait_max = 0;
         Clock::time_point next_win = Clock::now();   // the next window: after kBesideIdle of the last one's length
         double ov_job_ms = 0, ov_job_max = 0, ov_win_ms = 0, ov_win_max = 0;
         for (;;) {
@@ -119,19 +184,75 @@ bool QfnRequest::read_part(int64_t a0, int64_t b0, std::string& e) {
             if (!fatal && runtime_.batch_on() && Clock::now() < next_win) {   // the read has the GPU meanwhile
                 std::unique_lock<std::mutex> lk(mail.mu);
                 mail.cv.wait_until(lk, next_win, [&] { return mail.fin || (mail.job && !mail.job_done); });
+            } else if (!fatal && runtime_.batch_on() && gated && !gate_pass) {
+                // ask the read to park at its next layer; a chunk job or the read's end comes first if it is sooner
+                const auto tg = Clock::now();
+                gate_ask.fetch_add(1, std::memory_order_acq_rel);
+                gate_want.store(true, std::memory_order_release);
+                bool parked = false, answered = false;
+                {
+                    std::unique_lock<std::mutex> lk(mail.mu);
+                    answered = mail.cv.wait_for(lk, std::chrono::microseconds((int64_t) (kParkAskMaxMs * 1000.0)), [&] {
+                        return mail.gate_parked || mail.fin || (mail.job && !mail.job_done);
+                    });
+                    parked = mail.gate_parked;
+                }
+                if (!parked) {   // a chunk job first (then ask again), the read's end, or a read that did not park
+                    const int st = gate_stage.load(std::memory_order_acquire);
+                    release_gate();
+                    if (!answered) {
+                        gate_pass = true;
+                        ++gate_misses;
+                        basalt::log::warn("basalt batch", "the prompt read did not park within %.0f ms (it was %s): "
+                                          "the window runs beside it%s", kParkAskMaxMs,
+                                          st == 1 ? "draining its stream" : st == 2 ? "parking" : "inside a layer",
+                                          gate_misses >= 3 ? ", and the read no longer parks" : "");
+                        if (gate_misses >= 3) gated = false;
+                    }
+                    continue;
+                }
+                const double gw = std::chrono::duration<double, std::milli>(Clock::now() - tg).count();
+                ++gates; gate_wait_ms += gw; gate_wait_max = std::max(gate_wait_max, gw);
+                const auto tw = Clock::now();
+                double solo = 0;
+                do {
+                    const auto t1 = Clock::now();
+                    if (!runtime_.next_batch_window()) { fatal = true; abort_read.store(true); break; }
+                    const double wm = std::chrono::duration<double, std::milli>(Clock::now() - t1).count();
+                    ++ov_wins; ++gated_wins; ov_win_ms += wm; ov_win_max = std::max(ov_win_max, wm);
+                    solo = std::chrono::duration<double, std::milli>(Clock::now() - tw).count();
+                } while (runtime_.batch_on() && solo < kGatedShareMs);
+                release_gate();
+                next_win = Clock::now() + std::chrono::microseconds((int64_t) (solo * 1000.0 * kBesideIdle));
             } else if (!fatal && runtime_.batch_on()) {
+                gate_pass = false;
                 const auto tw = Clock::now();
                 if (!runtime_.next_batch_window()) { fatal = true; abort_read.store(true); }
                 const double wm = std::chrono::duration<double, std::milli>(Clock::now() - tw).count();
                 ++ov_wins; ov_win_ms += wm; ov_win_max = std::max(ov_win_max, wm);
-                next_win = Clock::now() + std::chrono::microseconds((int64_t) (wm * 1000.0 * kBesideIdle));
+                if (gate_after_ms() >= 0 && wm > gate_after_ms() && !gated && gate_misses < 3) {
+                    gated = true;
+                    basalt::log::info("basalt batch", "a window beside the prompt read took %.0f ms: the read now parks at "
+                                         "a layer boundary for the slots' windows", wm);
+                }
+                // (gated: the next window asks for the GPU right away; the read keeps it until its next layer)
+                next_win = Clock::now() + std::chrono::microseconds((int64_t) (gated ? 0 : wm * 1000.0 * kBesideIdle));
             } else {
                 std::unique_lock<std::mutex> lk(mail.mu);
                 mail.cv.wait_for(lk, std::chrono::milliseconds(2), [&] { return mail.fin || (mail.job && !mail.job_done); });
             }
         }
+        release_gate();                      // (a fatal window or a stopped slot leaves no read waiting)
         th.join();
         runtime_.ov_active = false;
+        runtime_.sp.layer_gate = nullptr;
+        if (gate_ev != nullptr) (void) cudaEventDestroy(gate_ev);
+        if (gates > 0 || gate_misses > 0)
+            basalt::log::info("basalt batch", "the read parked %lld times for %lld windows, %.0f ms avg (%.0f ms max) "
+                                 "from asking to parked; %lld asks not met in %.0f ms, %lld parks held past %.0f ms",
+                         (long long) gates, (long long) gated_wins, gates ? gate_wait_ms / (double) gates : 0.0,
+                         gate_wait_max, (long long) gate_misses, kParkAskMaxMs, (long long) gate_lapsed,
+                         kParkHoldMaxMs);
         basalt::log::info("basalt batch", "overlapped prompt read: %lld windows (%.1f ms avg, %.0f ms max) beside "
                              "%lld chunk jobs run between windows (%.1f ms avg, %.0f ms max)",
                      (long long) ov_wins, ov_wins ? ov_win_ms / (double) ov_wins : 0.0, ov_win_max,

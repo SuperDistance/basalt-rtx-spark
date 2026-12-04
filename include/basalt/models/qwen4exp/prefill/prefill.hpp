@@ -177,6 +177,11 @@ public:
     /// with the GPU.  Not called under a layer split.
     std::function<void(int64_t layers_done, int64_t n_layers, int64_t T, int64_t pos0)> on_layer;
 
+    /// Called on the host before each layer of a chunk, after `on_layer`, with the prefill stream (a cudaStream_t).
+    /// A prompt read beside decoding slots parks here: it synchronizes the stream and waits while the slots run a
+    /// window with the GPU to themselves.  Not called under a layer split.
+    std::function<void(void* stream)> layer_gate;
+
     /// Layer split: called by every stage when it has read a chunk, with the position reached, while its own state
     /// is still at that chunk's end (its stream synchronized; the last stage calls it just before `on_chunk`).  An
     /// earlier stage is a chunk or more ahead of the last one by the time `on_chunk` runs, so this is where a

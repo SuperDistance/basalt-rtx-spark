@@ -26,6 +26,7 @@ void QfnSlotSession::reset() {
     acc_ = 0.6;
     since_draft_ = 0;
     n_dr_ = 0;
+    drawn_ = false;
 }
 
 int QfnSlotSession::batch_rows() const { return std::min(basalt::kernels::kVerifyMaxT, rt_.ver.max_t()); }
@@ -121,11 +122,15 @@ Result QfnSlotSession::draft_begin(int32_t anchor, int64_t pos, int n) {
     return draft_batch(&self, &anchor, &pos, &n, 1);
 }
 
-// The next windows' drafts of the slots that go on, one slot at a time on its own draft K/V, beside the last window's
-// commit.  When not every slot can verify drafts (the window holds as many rows as slots), the slots likeliest to use
-// them draft and the others only advance their draft K/V.
-Result QfnSlotSession::draft_batch(basalt::model::ModelSession* const* peers, const int32_t* anchors, const int64_t* pos, const int*, int count) {
+// The next windows' drafts of the slots that go on, beside the last window's commit: the drafting slots in one pass
+// of the draft layer when their window rows fit one catch-up forward, a slot left alone on its own draft K/V.  A
+// sampled slot draws its drafts from the draft head (the window verifies them against the kept proposal).  When not
+// every slot can verify drafts (the window holds as many rows as slots), the slots likeliest to use them draft and the
+// others only advance their draft K/V.
+Result QfnSlotSession::draft_batch(basalt::model::ModelSession* const* peers, const int32_t* anchors, const int64_t* pos,
+                                   const int*, int count) {
     constexpr int MR = basalt::kernels::kVerifyMaxT;
+    constexpr int Q = basalt::kernels::kDraftDrawQ;
     QfnRuntime& rt = rt_;
     if (!rt.batch_spec) return {Status::NotImplemented, "qwen4exp: the slots draft nothing"};
     if (count < 1 || count > MR) return {Status::Error, "qwen4exp: drafts for more slots than a window holds"};
@@ -145,26 +150,91 @@ Result QfnSlotSession::draft_batch(basalt::model::ModelSession* const* peers, co
     const float* Rw = rt.mtp.keep_rows(rt.ver.final_R_all(), rt.win_rows, err);
     if (Rw == nullptr) return {Status::Error, err};
     const int64_t HCN = (int64_t) rt.g.hc * rt.g.n_embd;
+    // each slot's window picks, the driver's anchor (a grammar redraw) at its last kept row
+    int32_t picks[MR][MR] = {};
     for (int ci = 0; ci < count; ++ci) {
         QfnSlotSession& s = *ss[ord[ci]];
+        for (int r = 0; r < s.rows_; ++r) picks[ci][r] = rt.win_out[s.r0_ + r];
+        if (anchors != nullptr && s.kept_ > 0 && s.kept_ <= MR) picks[ci][s.kept_ - 1] = anchors[ord[ci]];
+    }
+    // a slot gets about its share of the next window's rows: drafts past it cost the drafter's GPU time and are cut
+    rt.mtp.set_step_cap(count > 1 ? (batch_rows() + count - 1) / count : 0);
+    rt.mtp.set_draw(basalt::kernels::DraftDraw{});   // the one-sequence drafts below keep the argmax pick
+    // the drafting slots in one pass (stores in place), in groups of up to kDraftRowsMax slots whose window rows fit one
+    // catch-up forward; a slot left alone drafts on its own below
+    int done = 0;
+    while (rt.mtp.seg_on() && done < nfull) {
+        int nb = 0, rows_g = 0;
+        while (done + nb < nfull && nb < (int) basalt::core::MtpDrafter::kDraftRowsMax &&
+               rows_g + ss[ord[done + nb]]->rows_ <= rt.mtp.batch_rows_max())
+            rows_g += ss[ord[done + nb++]]->rows_;
+        if (nb < 2) break;
+        int ids[MR], r0[MR], Tn[MR], an[MR], nd[MR];
+        int64_t pn[MR];
+        float th[MR];
+        const int32_t* tk[MR];
+        int32_t* dr[MR];
+        float* pb[MR];
+        basalt::kernels::DraftDraw dd[MR] = {};
+        int32_t* qi[MR] = {};
+        float* qp[MR] = {};
+        for (int k = 0; k < nb; ++k) {
+            const int ci = done + k;
+            QfnSlotSession& s = *ss[ord[ci]];
+            const auto& sl = rt.bs[(size_t) s.b_];
+            // speculative sampling: a sampled slot (narrow list, no penalties or grammar) draws its drafts
+            const basalt::kernels::SamplerParams* ssp = rt.ver.slot_sampling(s.b_);
+            const bool draw = ssp != nullptr && !ssp->greedy && ssp->temperature > 0.0f && ssp->draw_drafts &&
+                              sl.pen_n == 0 && (sl.guard == nullptr || !sl.guard->on()) && rt.mtp.can_draw() &&
+                              basalt::kernels::sampler_list_len(ssp->top_k, (int) rt.n_vocab) <= basalt::kernels::kSamplerNarrowMax;
+            if (draw) {
+                dd[k].on = 1; dd[k].temperature = ssp->temperature; dd[k].top_k = ssp->top_k;
+                dd[k].top_p = ssp->top_p; dd[k].seed = ssp->seed;
+                s.qids_.resize((size_t) basalt::spec::DraftPolicy::kMaxT * Q);
+                s.qp_.resize((size_t) basalt::spec::DraftPolicy::kMaxT * Q);
+                qi[k] = s.qids_.data();
+                qp[k] = s.qp_.data();
+            }
+            s.drawn_ = draw;
+            ids[k] = s.b_; r0[k] = s.r0_; Tn[k] = s.rows_; an[k] = s.kept_ - 1; pn[k] = s.pos0_;
+            th[k] = s.cum_.th(); tk[k] = picks[ci]; dr[k] = s.dr_; pb[k] = s.dp_;
+        }
+        rt.mtp.set_draw_rows(dd, nb);
+        if (!rt.mtp.draft_batch(nb, ids, Rw, r0, Tn, tk, pn, an, th, dr, pb, nd, err, qi, qp)) {
+            rt.mtp.set_step_cap(0);
+            return {Status::Error, err};
+        }
+        for (int k = 0; k < nb; ++k) {
+            QfnSlotSession& s = *ss[ord[done + k]];
+            s.n_dr_ = nd[k];
+            s.since_draft_ = 0;
+        }
+        done += nb;
+    }
+    for (int ci = done; ci < count; ++ci) {
+        QfnSlotSession& s = *ss[ord[ci]];
         const float* rows = Rw + (size_t) s.r0_ * HCN;
-        int32_t picks[MR] = {};
-        for (int r = 0; r < s.rows_; ++r) picks[r] = rt.win_out[s.r0_ + r];
-        if (anchors != nullptr && s.kept_ > 0 && s.kept_ <= MR) picks[s.kept_ - 1] = anchors[ord[ci]];
         rt.mtp.set_ple_session(rt.bslot_ss[0][(size_t) s.b_].get());
         s.n_dr_ = 0;
+        s.drawn_ = false;   // a one-sequence draft keeps the argmax pick
         if (ci < nfull) {
             rt.mtp.set_cum_th(s.cum_.th());
             int nd = 0;
-            if (!rt.mtp.draft_seq(s.b_, rows, s.rows_, picks, s.pos0_, s.kept_ - 1, s.dr_, err, s.dp_, &nd))
+            if (!rt.mtp.draft_seq(s.b_, rows, s.rows_, picks[ci], s.pos0_, s.kept_ - 1, s.dr_, err, s.dp_, &nd)) {
+                rt.mtp.set_step_cap(0);
                 return {Status::Error, err};
+            }
             s.n_dr_ = nd;
             s.since_draft_ = 0;
         } else {
             ++s.since_draft_;
-            if (!rt.mtp.defer_rows(s.b_, rows, picks, s.kept_, s.pos0_, err)) return {Status::Error, err};
+            if (!rt.mtp.defer_rows(s.b_, rows, picks[ci], s.kept_, s.pos0_, err)) {
+                rt.mtp.set_step_cap(0);
+                return {Status::Error, err};
+            }
         }
     }
+    rt.mtp.set_step_cap(0);
     rt.mtp.set_ple_session(rt.rsp);
     if (!rt.mtp.idle(err)) return {Status::Error, err};   // (the kept rows are copied)
     rt.bt_draft += std::chrono::duration<double, std::milli>(Clock::now() - d0).count();
