@@ -149,8 +149,6 @@ What does not pass:
 - `ds41_router_parity`, `ds41_dspark_parity`, `gqa_attn_parity` (Windows): they compare against hashes frozen from inputs made by
   libstdc++'s `std::normal_distribution`, which MSVC's draws differently. A limit of the tests, not of the kernels.
 - `gdn_head_split_parity` (Windows): every bitwise check passes; the maximum relative error on MSVC's inputs is slightly over the bound.
-- `file_expert_repin_test` (Windows): fails in the Windows-only path that pins host memory mapped through the virtual-memory API
-  ("pinned before its reads"). Not investigated.
 - `ds41_attn_index_parity` (Windows): not investigated.
 - `kv_arena_test` can fail when other GPU tests run beside it (`ctest -j`): it reads free memory while they allocate. Alone it passes.
 
