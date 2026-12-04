@@ -89,6 +89,55 @@ After the given seconds without requests, the engine frees its VRAM (the driver 
 RAM copy of the experts stay (a dense model has no cache to give back first: the driver moves all its GPU state, both cards' on two cards). The next request wakes it in seconds. Linux only. The server stays awake when the GPU state would not fit in
 free RAM with 8 GiB to spare. `--idle-unload` ends the process instead.
 
+## Park: give the memory back on demand
+
+Parking ends the engine, so the model's VRAM, its pinned RAM and the vision encoder go back to the machine, while the
+server keeps listening on its port. Use it before a game, a build or another model needs the memory, and unpark when
+you are done:
+
+```
+basalt park              # waits for running requests (up to 600 s), then frees the memory
+basalt unpark            # loads the model again and prints how long it took
+basalt status            # loaded, parked or unloaded, and what the park freed
+```
+
+`--port`, `--host` and `--model` pick the server and model (8080 and the shown model by default), and `--api-key` (or
+`BASALT_API_KEY`) is the server's key. Over HTTP the same calls are `POST /v1/park`, `POST /v1/unpark` and
+`GET /v1/status`, with `Content-Type: application/json`:
+
+| Call | Body | Answer |
+| --- | --- | --- |
+| `POST /v1/park` | `wait_s` (seconds to wait for running requests, default 600), `wake_on_request` (default false), `model` | `status: "parked"`, `freed_vram_mib`, `freed_ram_mib`, `waited_s` (for running requests), `unload_s`; 409 if requests still run after `wait_s` |
+| `POST /v1/unpark` | `model` | `status: "loaded"`, `load_s`, `was_parked`, and the `/v1/status` fields |
+
+- **While it waits:** a park lets running requests finish. New requests get a 503 from the moment it starts, so it can
+  finish under steady traffic.
+- **While parked:** requests get a 503 that names `/v1/unpark`, so nothing loads the model behind your back. With
+  `wake_on_request: true` (`--wake-on-request`) the next request loads it instead and waits for the load.
+- **Status:** `/v1/models` lists the model as `parked`, `/v1/status` and `/metrics` carry a `park` object, `/health`
+  has `parked`, and the web page shows Parked.
+- **`/v1/unload`** stays as it was: it refuses while a request runs, and the next request loads the model again.
+
+On an RTX Spark N1X, where the GPU's share and the RAM are one memory, parking is the way to free both: `--idle-sleep`
+is Linux only, and the experts do not fit in the RAM Windows sees, so there is no keep-in-RAM sleep to fall back on.
+Measured there with Flash-Next UD-IQ3_XXS, 4 slots of 262,144 tokens, vision on: a park freed 54.0 GiB of VRAM and
+9.2 GiB of RAM (available RAM went from 1.9 to 11.5 GB), and unpark loaded the model again in 47 to 49 s.
+
+### For a coding agent
+
+Paste this into the instructions of an agent that should manage the server:
+
+```
+A local Basalt server runs at http://127.0.0.1:8080 (model flash-next). It holds most of the GPU memory and some RAM.
+- Before a job that needs that memory (a big build, a game, another model, a GPU benchmark), park it:
+  basalt park        (or: curl -s -X POST http://127.0.0.1:8080/v1/park -H "Content-Type: application/json" -d "{}")
+  It waits for running requests, then prints how much VRAM and RAM it freed.
+- When the job is done, unpark it: basalt unpark   (or POST /v1/unpark the same way). Loading takes about a minute.
+- Check with: basalt status   (or GET /v1/status: "park": {"parked": true/false}).
+- While parked, requests to the server fail with HTTP 503 until you unpark. Never park while you yourself are
+  waiting on an answer from this server.
+```
+
 ## Memory floors
 
 Basalt refuses settings that would leave the machine without memory, and never shrinks what you asked for:

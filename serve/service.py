@@ -6,12 +6,13 @@ import contextlib
 import ctypes
 import inspect
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Iterator
 
-from serve.engine.errors import EngineDied, EngineError, EngineSilent, EngineStartError, EngineStarting, EngineStuck, GpuBusy, ModelBusy, WakeBlocked
+from serve.engine.errors import EngineDied, EngineError, EngineSilent, EngineStartError, EngineStarting, EngineStuck, GpuBusy, ModelBusy, ModelParked, WakeBlocked
 from serve.engine.mock import Engine
 from serve.frontend import ChatTemplate, Event, effort_kwargs, images_of, mark_think_literals, media_of, unmark_think_literals
 from serve.util import vram
@@ -28,7 +29,7 @@ from serve.config import GRAMMAR_DEFAULT
 
 
 def available_ram_mib() -> int | None:
-    """MemAvailable from /proc/meminfo, in MiB; None where there is no such file."""
+    """Available RAM in MiB: MemAvailable from /proc/meminfo, on Windows GlobalMemoryStatusEx; None if unreadable."""
     try:
         with open("/proc/meminfo", encoding="ascii") as f:
             for line in f:
@@ -36,6 +37,19 @@ def available_ram_mib() -> int | None:
                     return int(line.split()[1]) >> 10
     except (OSError, ValueError, IndexError):
         pass
+    if sys.platform == "win32":
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total_phys", ctypes.c_ulonglong),
+                        ("avail_phys", ctypes.c_ulonglong), ("total_page", ctypes.c_ulonglong),
+                        ("avail_page", ctypes.c_ulonglong), ("total_virtual", ctypes.c_ulonglong),
+                        ("avail_virtual", ctypes.c_ulonglong), ("avail_extended", ctypes.c_ulonglong)]
+        st = Status()
+        st.length = ctypes.sizeof(Status)
+        try:
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return int(st.avail_phys >> 20)
+        except (AttributeError, OSError):
+            pass
     return None
 
 
@@ -74,10 +88,13 @@ class Service:
     boot_error = None                                   # the start-up load's failure, for the requests queued behind it
     start_tries = None                                  # tries of a load other than the start-up's (None: the engine's)
     park_on_swap = False
+    parked: dict | None = None                          # POST /v1/park: what the park freed, and how it ends
+    parking = False                                     # a park waits for the running requests: new ones are refused
 
     def model_entry(self) -> dict:
         """This model's row in /v1/models."""
-        value = "loading" if self.loading else "loaded" if self.loaded() else "unloaded"
+        value = "loading" if self.loading else "loaded" if self.loaded() else \
+            "parked" if self.parked is not None else "unloaded"
         parked = getattr(self.engine, "native_parked_bytes", 0) if value == "loaded" else 0
         return {"id": self.model, "object": "model", "created": int(self.started_at), "owned_by": "basalt",
                 "status": {"value": value},
@@ -254,6 +271,7 @@ class Service:
         """Start the engine if it is not running, after the before_load hook and VRAM check. Caller holds fifo."""
         if self.boot_error is not None:
             raise EngineStartError(str(self.boot_error), self.boot_error.log)
+        self._parked_check()
         if self.loaded() and not self._vision_down() and getattr(self.engine, "asleep", False) is not True:
             return
         self.load_kind = "wake" if getattr(self.engine, "asleep", False) is True else "weights"
@@ -587,6 +605,104 @@ class Service:
                     print(f"[server] warning: idle unload failed ({e})", flush=True)
         threading.Thread(target=loop, daemon=True).start()
 
+    PARK_WAIT_S = 600.0                                  # how long a park waits for running requests by default
+    PARK_SETTLE_S = 10.0                                 # for the driver to hand the ended engine's memory back
+
+    def _parked_check(self) -> None:
+        """Refuse a load while the model is parked or being parked; a park that ends on the next request ends here."""
+        if self.parking:
+            raise ModelParked("the model is being parked; POST /v1/unpark (or `basalt unpark`) loads it again")
+        if self.parked is not None:
+            if not self.parked.get("wake_on_request"):
+                raise ModelParked("the model is parked to free its RAM and VRAM; POST /v1/unpark "
+                                  "(or `basalt unpark`) loads it again")
+            print("[server] a request unparks the model", flush=True)
+            self.parked = None
+
+    def _memory_now(self) -> tuple[int | None, int | None]:
+        """(VRAM in use on the model's GPUs, available RAM), in MiB; None where unreadable."""
+        return self.used_vram_mib(), available_ram_mib()
+
+    def park(self, wait_s: float | None = None, wake_on_request: bool = False) -> dict:
+        """POST /v1/park: end the engine (and the vision encoder) to give its RAM and VRAM back once the running
+        requests have finished. Requests that arrive meanwhile or later get a 503 until unpark(); with
+        `wake_on_request` the next one loads the model again instead. ModelBusy when requests still run after `wait_s`."""
+        if self.parked is not None:
+            return {"status": "parked", **self.parked}
+        if not hasattr(self.engine, "unload"):
+            return {"status": "unsupported"}
+        wait_s = self.PARK_WAIT_S if wait_s is None else max(0.0, float(wait_s))
+        t0 = time.time()
+        deadline = t0 + wait_s
+        self.parking = True
+        announced = False
+        try:
+            while True:
+                slots = self.slot_stats()
+                if slots["active"] == 0 and slots["queue_depth"] == 0 and not self.loading:
+                    vram_before, ram_before = self._memory_now()
+                    waited = time.time() - t0              # for the running requests, not the unload after it
+                    result = self.unload()
+                    if result in ("unloaded", "not loaded"):
+                        break
+                    if result == "unsupported":
+                        return {"status": "unsupported"}
+                if time.time() >= deadline:
+                    raise ModelBusy(f"{slots['active']} request(s) still running and {slots['queue_depth']} queued after "
+                                    f"{wait_s:g} s; the model stays loaded (send a longer wait)")
+                if not announced:
+                    print(f"[server] parking the model once {slots['active']} running request(s) finish; new requests "
+                          "are refused until it is unparked", flush=True)
+                    announced = True
+                time.sleep(0.25)
+            # the driver frees an ended process's memory a moment later: wait for the figures to stop moving
+            vram_after, ram_after = self._memory_now()
+            settle = time.time() + self.PARK_SETTLE_S
+            while result == "unloaded" and time.time() < settle:
+                time.sleep(0.5)
+                v, r = self._memory_now()
+                if v == vram_after and r is not None and ram_after is not None and abs(r - ram_after) < 64:
+                    break
+                vram_after, ram_after = v, r
+
+            def freed(before, after, sign):
+                return max(0, sign * (before - after)) if before is not None and after is not None else None
+
+            self.parked = {"since": int(time.time()), "wake_on_request": bool(wake_on_request),
+                           "waited_s": round(waited, 1), "unload_s": round(time.time() - t0 - waited, 1),
+                           "freed_vram_mib": freed(vram_before, vram_after, 1),
+                           "freed_ram_mib": freed(ram_before, ram_after, -1),
+                           "was_loaded": result == "unloaded"}
+            print(f"[server] model parked: {self.parked['freed_vram_mib']} MiB of VRAM and "
+                  f"{self.parked['freed_ram_mib']} MiB of RAM freed; "
+                  + ("the next request loads it again" if wake_on_request else "POST /v1/unpark loads it again"),
+                  flush=True)
+            return {"status": "parked", **self.parked}
+        finally:
+            self.parking = False
+
+    def unpark(self) -> dict:
+        """POST /v1/unpark: load a parked (or unloaded) model again and say how long it took. Caller holds the turn."""
+        was = self.parked
+        self.parked = None
+        t = time.time()
+        try:
+            with self.fifo:
+                self.ensure_loaded()
+                self.last_request_at = time.time()
+        except BaseException:
+            if was is not None and not self.loaded():   # a failed load leaves the model parked, not half open
+                self.parked = was
+            raise
+        load_s = round(time.time() - t, 1)
+        if was is not None:
+            print(f"[server] model unparked in {load_s:.1f} s", flush=True)
+        return {"status": "loaded", "load_s": load_s, "was_parked": was is not None}
+
+    def park_state(self) -> dict:
+        """The park as /v1/status and /metrics report it."""
+        return {"parked": self.parked is not None, "parking": self.parking, **(self.parked or {})}
+
     def telemetry_extra(self) -> dict:
         """This model's speeds, for the hardware sampler behind GET /metrics."""
         return {"tok_s": self._tok_s(), "prefill_tok_s_mean": self._prefill_tok_s_mean(),
@@ -743,8 +859,10 @@ class Service:
             state = "reading"
         elif busy:
             state = "generating"
+        elif self.parking:
+            state = "parking"
         elif not self.loaded():
-            state = "unloaded"
+            state = "parked" if self.parked is not None else "unloaded"
         elif getattr(self.engine, "asleep", False) is True:
             state = "asleep"
         else:
@@ -813,6 +931,7 @@ class Service:
         return {
             "service": "basalt", "model": self.model,
             "loaded": self.loaded(), "loading": self.loading, "load": self.load_progress(), "asleep": getattr(self.engine, "asleep", False) is True,
+            "park": self.park_state(),
             "auto_load": hasattr(self.engine, "restart"),
             "structured_output": {"formats": ["json_object", "json_schema"], "method": "grammar",
                                   "constrained_decoding": bool(self.grammar_engine), "stream_buffered": False},

@@ -33,7 +33,8 @@ speed with four concurrent requests, and no request freezing while a cold prompt
   more than 0.8 s. llama.cpp (on `UD-IQ4_XS`) paused the chats for 2.9 s and took 46 s. [Join test](benchmarks/results/2026-11-26-n1x-join-and-sparkdash)
 - **A native Windows app.** No Linux, WSL or Docker: unzip, run `setup.cmd`, run `start.cmd`.
 - **Made for unified memory.** It places the model across the GPU's share and system RAM by itself, at whatever memory
-  split your laptop uses, and leaves a share of the RAM free for your other apps.
+  split your laptop uses, and leaves a share of the RAM free for your other apps. `basalt park` gives back its 54 GiB
+  of VRAM and 9 GiB of RAM when you need them, and `basalt unpark` loads it again in under a minute. [Park](docs/running.md#park-give-the-memory-back-on-demand)
 - **Faster, same output.** Every engine change is checked to give the same greedy text as before, one request at a
   time and batched.
 - **Drop-in API.** OpenAI- and Anthropic-compatible endpoints, so chat apps and coding agents connect unchanged.

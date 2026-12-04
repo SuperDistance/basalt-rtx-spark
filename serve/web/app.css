@@ -67,7 +67,7 @@ td, th, .v, .num { font-family: var(--font-mono); font-variant-numeric: tabular-
 .state { font: 500 13px/1 var(--font-mono); color: var(--fg-2); white-space: nowrap; }
 .state[data-s="generating"], .state[data-s="reading"] { color: var(--accent); }
 .state[data-s="offline"] { color: var(--err); }
-.state[data-s="loading"] { color: var(--accent); }
+.state[data-s="loading"], .state[data-s="parking"] { color: var(--accent); }
 /* State spot: fixed width; a load shows its label and percent over a bar */
 .sp { flex: none; width: 96px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 7px; }
 .lab { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; width: 100%; }

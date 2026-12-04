@@ -64,3 +64,7 @@ class WakeBlocked(RuntimeError):
 
 class GpuBusy(RuntimeError):
     """The model is unloaded and free VRAM is below min_free_vram_mib, so the engine is not started."""
+
+
+class ModelParked(GpuBusy):
+    """The model is parked (POST /v1/park): requests get a 503 until POST /v1/unpark loads it again."""

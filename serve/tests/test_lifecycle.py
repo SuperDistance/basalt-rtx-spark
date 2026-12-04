@@ -188,6 +188,84 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.engine.closes, 0)
         self.assertEqual(self.request("/v1/load", {}, {"Content-Type": "text/plain"})[0], 415)
 
+    CHAT = {"model": "basalt", "messages": [{"role": "user", "content": "Hello"}], "max_tokens": 32, "reasoning_effort": "none"}
+
+    def test_park_holds_the_model_until_unpark(self):
+        self.svc.PARK_SETTLE_S = 0.0
+        self.assertEqual(self.request("/v1/chat/completions", self.CHAT)[0], 200)
+        code, out = self.request("/v1/park", {})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(out["status"], "parked")
+        self.assertTrue(out["was_loaded"])
+        self.assertFalse(self.engine.loaded)
+        self.assertEqual(self.request("/v1/models")[1]["data"][0]["status"]["value"], "parked")
+        self.assertTrue(self.request("/v1/status")[1]["park"]["parked"])
+        self.assertTrue(self.request("/api/health")[1]["parked"])
+        self.assertEqual(self.request("/metrics")[1]["live"]["state"], "parked")
+        for stream in (False, True):
+            code, body = self.request("/v1/chat/completions", {**self.CHAT, "stream": stream})
+            self.assertEqual(code, 503)
+            self.assertIn("/v1/unpark", body["error"]["message"])
+        self.assertEqual(self.engine.starts, 1)                 # a request does not load a parked model
+        self.assertEqual(self.request("/v1/park", {})[1]["status"], "parked")   # parking again: the same park
+        code, out = self.request("/v1/unpark", {})
+        self.assertEqual(code, 200, out)
+        self.assertTrue(out["was_parked"])
+        self.assertTrue(out["loaded"])
+        self.assertEqual(self.engine.starts, 2)
+        self.assertFalse(self.request("/v1/status")[1]["park"]["parked"])
+        self.assertEqual(self.request("/v1/chat/completions", self.CHAT)[0], 200)
+
+    def test_park_with_wake_on_request_loads_on_the_next_request(self):
+        self.svc.PARK_SETTLE_S = 0.0
+        self.engine.loaded = True
+        self.assertEqual(self.request("/v1/park", {"wake_on_request": True})[1]["status"], "parked")
+        self.assertEqual(self.request("/v1/chat/completions", self.CHAT)[0], 200)
+        self.assertTrue(self.engine.loaded)
+        self.assertIsNone(self.svc.parked)
+
+    def test_load_ends_a_park(self):
+        self.svc.PARK_SETTLE_S = 0.0
+        self.engine.loaded = True
+        self.request("/v1/park", {})
+        code, out = self.request("/v1/load", {})
+        self.assertEqual(code, 200, out)
+        self.assertTrue(self.engine.loaded)
+        self.assertIsNone(self.svc.parked)
+
+    def test_park_waits_for_running_requests_and_refuses_new_ones_meanwhile(self):
+        self.svc.PARK_SETTLE_S = 0.0
+        self.engine.loaded = True
+        self.svc.status["queued"] = 1                          # a request that has not finished
+        code, out = self.request("/v1/park", {"wait_s": 0.5})
+        self.assertEqual(code, 409, out)
+        self.assertTrue(self.engine.loaded)                     # it stays loaded
+        self.assertFalse(self.svc.parking)
+        import threading
+        result = {}
+        t = threading.Thread(target=lambda: result.update(park=self.request("/v1/park", {"wait_s": 10})))
+        t.start()
+        deadline = time.time() + 5
+        while not self.svc.parking and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(self.svc.parking)
+        self.assertEqual(self.request("/metrics")[1]["live"]["state"], "parking")
+        with self.assertRaisesRegex(Exception, "being parked"):
+            self.svc.ensure_loaded()                            # what a request arriving now gets (a 503)
+        self.svc.status["queued"] = 0                           # the request finishes
+        t.join(timeout=10)
+        self.assertEqual(result["park"][0], 200, result)
+        self.assertFalse(self.engine.loaded)
+
+    def test_park_and_unpark_check_their_input_and_origin(self):
+        self.engine.loaded = True
+        self.assertEqual(self.request("/v1/park", {"wait_s": -1})[0], 400)
+        self.assertEqual(self.request("/v1/park", {"wake_on_request": "yes"})[0], 400)
+        self.assertEqual(self.request("/v1/park", {"model": "other-model"})[0], 404)
+        self.assertEqual(self.request("/v1/park", {}, {"Origin": "https://other.example"})[0], 403)
+        self.assertEqual(self.request("/v1/park", {}, {"Content-Type": "text/plain"})[0], 415)
+        self.assertTrue(self.engine.loaded)
+
 
 if __name__ == "__main__":
     unittest.main()
