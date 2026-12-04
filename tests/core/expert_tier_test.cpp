@@ -1,5 +1,6 @@
 // tests/core/expert_tier_test.cpp - the shared expert tier on a synthetic pack: its per-layer LRU slots follow a routing
 // stream with an admission threshold exactly as a host model of the rule does, and every resident slot holds the pack's bytes.
+#include "basalt/core/device.hpp"
 #include "basalt/core/expert_tier.hpp"
 
 #include "basalt/core/loader.hpp"
@@ -15,6 +16,16 @@
 #include <fstream>
 #include <string>
 #include <vector>
+
+// The GPU's free memory as the tier reads it (an integrated GPU's carve-out and commit room, not the runtime's figure)
+static bool dev_free(size_t& free_b, size_t& total_b) {
+    uint64_t f = 0, t = 0;
+    std::string why;
+    const bool ok = basalt::core::device_memory(-1, f, t, why);
+    free_b = (size_t) f;
+    total_b = (size_t) t;
+    return ok;
+}
 
 using namespace basalt;
 
@@ -283,7 +294,7 @@ int main() {
             int before[kLayers];
             for (int l = 0; l < kLayers; ++l) before[l] = held(l);
             size_t free_b = 0, total_b = 0;
-            cudaMemGetInfo(&free_b, &total_b);
+            dev_free(free_b, total_b);
             const uint64_t arena = (uint64_t) full * blob;
             CHECK(tier.lend((uint64_t) free_b - tier.free_floor() + arena / 2));
             const int64_t kept = tier.slots();
@@ -303,7 +314,7 @@ int main() {
             CHECK(bytes_right());
             CHECK(tier.slots() == kept);
             // A retry can borrow another segment while preserving the newest experts in the smaller arena.
-            CHECK(cudaMemGetInfo(&free_b, &total_b) == cudaSuccess);
+            CHECK(dev_free(free_b, total_b));
             CHECK(tier.lend((uint64_t) free_b - tier.free_floor() + spec.lend_segment));
             CHECK(tier.slots() > 0 && tier.slots() < kept);
             for (int l = 0; l < kLayers; ++l) CHECK(tier.locate(l, last[l][3]).dev != nullptr);
@@ -314,11 +325,11 @@ int main() {
             CHECK(bytes_right());
             for (int l = 0; l < kLayers; ++l) CHECK(held(l) == before[l]);
             // a lend that the arena cannot cover gives nothing up
-            cudaMemGetInfo(&free_b, &total_b);
+            dev_free(free_b, total_b);
             CHECK(!tier.lend((uint64_t) free_b - tier.free_floor() + 4 * arena));
             CHECK(tier.slots() == full);
             // a part lent, then all of it (a prompt that needs more): reclaim opens the whole arena, which lends in parts again
-            cudaMemGetInfo(&free_b, &total_b);
+            dev_free(free_b, total_b);
             CHECK(tier.lend((uint64_t) free_b - tier.free_floor() + arena / 2));
             tier.lend_all();
             CHECK(tier.slots() == 0 && !tier.partial_lend());
@@ -326,7 +337,7 @@ int main() {
             CHECK(tier.slots() == full && tier.partial_lend());
             run(400);
             CHECK(bytes_right());
-            cudaMemGetInfo(&free_b, &total_b);
+            dev_free(free_b, total_b);
             CHECK(tier.lend((uint64_t) free_b - tier.free_floor() + arena / 2));
             CHECK(tier.slots() > 0 && tier.slots() < full);
             CHECK(bytes_right());

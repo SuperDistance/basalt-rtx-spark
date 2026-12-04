@@ -140,7 +140,7 @@ int selftest(const std::string& dir, uint32_t rb) {
         CHECK(rd.open(path, HEADER, N, 8, 0, err, rb), "open for straddle dedup: %s", err.c_str());
         uint32_t strad_r = 0;
         for (uint32_t r = 0; r + 1 < N; ++r) {
-            const uint64_t a = HEADER + (uint64_t) r * rb;
+            const uint64_t a = rd.table_offset() + (uint64_t) r * rb;   // (a copy of the table starts at 0)
             if (a / 4096 != (a + rb - 1) / 4096) { strad_r = r; break; }
         }
         // strad_r straddles pages P and P+1; strad_r+1 starts on page P+1 -> only 2 unique pages must be read, not 3.

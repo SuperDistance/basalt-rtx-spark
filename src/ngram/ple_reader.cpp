@@ -3,9 +3,6 @@
 #include "basalt/core/load_progress.hpp"
 #include "basalt/log.hpp"
 #include "basalt/platform/file.hpp"
-
-#include "basalt/core/load_progress.hpp"
-#include "basalt/log.hpp"
 #include "basalt/platform/mapped_file.hpp"
 #include "basalt/platform/memory.hpp"
 
@@ -457,6 +454,8 @@ PleReader::~PleReader() {
     close();
     delete impl_;
 }
+
+uint64_t PleReader::table_offset() const { return impl_ != nullptr ? impl_->table_offset : 0; }
 
 bool PleReader::open(const std::string& path, uint64_t table_offset, uint64_t n_rows, uint32_t max_inflight,
                      uint64_t cache_rows, std::string& err, uint32_t row_bytes) {

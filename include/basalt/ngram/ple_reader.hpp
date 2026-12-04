@@ -70,6 +70,8 @@ public:
     /// touches any remaining pages into the OS page cache if locking is refused or incomplete. No-op in direct mode.
     void lock_ram();
     uint32_t row_bytes() const;
+    /// The byte offset of row 0 in the file the reads go to: 0 when the table is read from its own copy.
+    uint64_t table_offset() const;
     void close();
     bool is_open() const;
     /// Whether `lock_ram` locked every page of the table in RAM. False in direct mode or when locking was incomplete.
