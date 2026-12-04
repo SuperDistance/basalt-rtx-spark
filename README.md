@@ -219,7 +219,8 @@ and in removing serving stalls like the one above.
 
 ## Credits
 
-- [Basalt](https://github.com/jesdga95/basalt) by Jesus Gulfo and contributors (MIT): the engine this fork builds on.
+- [Basalt](https://github.com/jesdga95/basalt) by Jesus Gulfo and contributors (MIT): the engine this fork builds on,
+  currently its v0.6.2 release.
 - [basalt-arm-sm121](https://github.com/yanmindi/basalt-arm-sm121) (MIT): the Arm64 and compute capability 12.1 port it
   builds on.
 - The projects and models Basalt credits in [README.basalt.md](README.basalt.md) and

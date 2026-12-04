@@ -1,3 +1,4 @@
+#include "basalt/core/device_copy.hpp"
 #include "common.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/core/load_progress.hpp"

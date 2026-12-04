@@ -7,7 +7,6 @@
       "kv": "int8",
       "parallel": 4,
       "max-context": 262144,
-      "slot-full-context": true,
       "gpu": "0"
     }
   ],

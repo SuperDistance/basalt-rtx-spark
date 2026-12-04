@@ -2,27 +2,41 @@
 
 Basalt RTX Spark targets Windows 11 on Arm64 and the RTX Spark N1X integrated GPU (`sm_121`, compute capability 12.1). The native Windows build uses Arm64 MSVC, NEON CPU kernels and CUDA 13.5. See the [Windows setup](rtx-spark-setup.md), [Arm64 build and test record](arm64.md) and [N1X benchmarks](../benchmarks).
 
-## Inherited x64 platforms
+## Inherited platforms
 
-Upstream Basalt targets discrete Blackwell GPUs (`sm_120`) on Linux and Windows x64. These are separate build targets. For multi-GPU desktops, an optional build can also compile the peer expert kernels for Ada (`sm_89`). [GPU selection](configuration/gpus.md#an-older-peer-card)
+Upstream Basalt targets Linux x64 and Windows x64 with NVIDIA Blackwell (sm_120), and Linux Arm64 with the integrated Blackwell
+GPU (sm_121) of the DGX Spark, described in [arm64](arm64.md). These are separate build targets. Upstream CI builds all three and
+runs the CPU tests on each. The GPU tests and the quality suite need a card.
 
-| | Linux | Windows |
-| --- | --- | --- |
-| OS | x86-64, AVX2 (AVX-512 used when present) | Windows 10 1903+ x64 |
-| Compiler, build | GCC 13+, CMake 3.24+ | MSVC 19.44 (VS 2022), CMake 3.24+, Ninja |
-| CUDA, Python | 13, 3.10+ | 13, 3.10+ |
+The main card is always of the build's compute capability, with one exception in the multi-GPU tier: when built with `-DPEER_ADA=ON`, a second card of sm_89 (Ada) can be a Flash-Next, GLM-5.3-Flash, DeepSeek or Hy4-flash peer that holds and
+computes experts (`gpu-mode peer`, [GPUs](configuration/gpus.md#an-older-peer-card)); every other path and every other
+architecture is Blackwell-only.
+
+| | Windows Arm64 (RTX Spark) | Linux | Windows | Linux Arm64 |
+| --- | --- | --- | --- | --- |
+| OS | Windows 11 on Arm, Armv8.2 with the dot product, the N1X's integrated sm_121 GPU | x86-64, AVX2 (AVX-512 used when present) | Windows 10 1903+ x64 | Armv8.2 with the dot product, an integrated sm_121 GPU |
+| Compiler, build | MSVC 19.52 (VS 2026 Build Tools, ARM64 tools), CMake, Ninja | GCC 13+, CMake 3.24+ | MSVC 19.44 (VS 2022), CMake 3.24+, Ninja | GCC 13+, CMake 3.24+ |
+| CUDA, Python | 13.5, 3.10+ | 13, 3.10+ | 13, 3.10+ | 13, 3.10+ |
 
 ## Release archives
 
 For the N1X, use the Windows Arm64 ZIP and follow the [RTX Spark setup guide](rtx-spark-setup.md#install).
 
-Upstream x64 releases carry `basalt-vX.Y.Z-linux-x64.tar.gz` and `basalt-vX.Y.Z-windows-x64.zip`: `bin/` (`basalt`, `basalt-bench`,
+Upstream releases carry `basalt-vX.Y.Z-linux-x64.tar.gz`, `basalt-vX.Y.Z-linux-arm64.tar.gz` (the DGX Spark's, built for 12.1) and
+`basalt-vX.Y.Z-windows-x64.zip`: `bin/` (`basalt`, `basalt-bench`,
 `basalt-probe`, `basalt-vision`), `serve/`, `tools/` (what the server imports), `data/`, `docs/`, `requirements.txt` and the licences.
 They hold no CUDA libraries and no Python environment. Needs:
 
 - An NVIDIA driver of the R580 branch or newer. The archives are built with CUDA 13.0.2, whose Linux minimum is 580.95.05; NVIDIA
   publishes no Windows minimum since 13.0, so use a current driver there.
+  On Linux, 615 builds before 615.71.09 make every reply loop endlessly: if output loops or looks garbled,
+  update the driver before anything else.
 - The CUDA 13 runtime libraries (cudart, cuBLAS) on the library path (`PATH` on Windows).
+- glibc 2.38 and a libstdc++ that provides `GLIBCXX_3.4.32` (GCC 13's), on the Linux archives. Both are built on
+  Ubuntu 24.04, so they will not start on Ubuntu 22.04 (glibc 2.35) and fail with
+  `version 'GLIBC_2.38' not found` and `version 'GLIBCXX_3.4.32' not found`. Build from source on such a host, or use a
+  container image; there is no older-baseline archive. A source build on Ubuntu 22.04 needs GCC 13+ and CMake 3.24+,
+  which that release does not ship (it has GCC 11.4 and CMake 3.22), so the toolchain has to be raised first.
 - Python 3.10+ with the requirements in a `.venv` at the archive's top directory, which `bin/basalt serve` uses when it is there:
 
 ```sh
@@ -38,13 +52,27 @@ reads the archive's `data/bench`.
 
 For Linux Arm64 or Docker Desktop with WSL2, see the [container instructions and validation status](docker.md). The headline N1X measurements use the native Windows Arm64 executable. [Benchmark records](../benchmarks)
 
+`Dockerfile` builds the engine, the server and the server's venv into one image on a CUDA 13 base: the release archive's tree,
+with the venv already installed. Building it needs no GPU.
+
+```sh
+docker build -t basalt .
+docker run --rm --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all \
+    -v "$PWD/appdata/basalt:/data" -v "$PWD/models:/models" -p 8080:8080 basalt
+```
+
+`/data` holds `basalt_config.json` (v2; `tools/migrations/config_v1_to_v2.py` converts an older file) and takes the server's
+folder per model under `~/.cache/basalt`, where `HOME` points: its engine log and, when the conversation disk tier is on, that
+tier. A pack is read where it lies, so the packs go on `/models` and the config names them by their mount path
+(`/models/<pack>.basalt`); paths in the config are relative to the config file. The entrypoint is
+`basalt serve --config /data/basalt_config.json --host 0.0.0.0` and arguments after the image name follow it (`--api-key KEY`).
+The served port is `server.port` (8080) and the mapped host port has to match it; `--gpu` names the cards the container sees.
+
+Benchmark and quality numbers describe native runs, not the container.
+
 ## Platform code
 
-OS code lives only in `src/platform/` and `include/basalt/platform/`, and CMake `if(WIN32)` blocks. Anywhere else there is no `_WIN32`,
-`_MSC_VER`, `__linux__`, `<windows.h>`, `<sys/mman.h>`, `<unistd.h>` or raw OS call (mmap, madvise, pread, pthread/affinity,
-fork/exec/pipe, dlopen, /proc or /sys reads). `tools/check_platform_boundary.sh` enforces it. Each seam has a Linux and a Windows body,
-the Linux body being the code you would have written anyway, and a test in `tests/platform/` that runs on both. Paths are UTF-8 and go
-through the platform file calls.
+OS code lives only behind the platform layer: [platform code](architecture/platform-code.md).
 
 ## FFmpeg for video
 
@@ -78,14 +106,14 @@ frames decode on the CPU.
 Use the [native Arm64 build instructions](arm64.md#windows-on-arm64) on the N1X. For the inherited x64 target, run these commands in an x64 Developer Command Prompt.
 
 ```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBASALT_MODELS=all
 cmake --build build -j
 ctest --test-dir build -L cpu -j 8 --output-on-failure
 ```
 
 The executables land in `bin/` whatever the generator is (a Visual Studio generator would otherwise put them in `bin/Release`, away from `data/`).
 
-`-DBASALT_MODELS=qwen4exp`, `deepseek41` or `qwen35` builds one model ([building](building.md#building-only-some-models)); the option works the same here.
+`-DBASALT_MODELS` is required here as everywhere: `all`, or the ids of the models you want ([building](building.md#building-only-some-models)).
 
 If tests fail to create fixtures, point `TEMP` and `TMP` into the build tree. CUDA 13.2+ headers need `/Zc:preprocessor`; the CMakeLists
 passes it to nvcc's host compiler.
@@ -97,4 +125,4 @@ on both, and the pool output matches the serial run bit for bit.
 
 Greedy tokens differ across the builds: with tiers pinned and adaptive swaps off, `struct` matches over 300 tokens, `conv` diverges at
 token 23 and `prose` at token 44. One build matches itself run to run, so the difference is the host compiler's CPU code (78% of expert
-rows). That historical comparison did not include a Windows x64 quality run ([quality](precision/quality.md)).
+rows). That historical comparison did not include a Windows x64 quality run ([quality](precision/quality-suite.md)).

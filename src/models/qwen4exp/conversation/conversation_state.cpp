@@ -1,3 +1,4 @@
+#include "basalt/core/device_copy.hpp"
 #include "basalt/models/qwen4exp/decode/conversation_snapshot.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "conversation_checked.hpp"

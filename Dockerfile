@@ -47,7 +47,7 @@ RUN apt-get update \
 WORKDIR /opt/basalt
 COPY . /opt/basalt/
 
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=all \
         ${CUDA_ARCHITECTURES:+-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES}} \
     && cmake --build build -j"${BUILD_JOBS:-$(nproc)}" \
     && python3 -m venv .venv \

@@ -4,7 +4,7 @@
 #include "basalt/models/qwen4exp/kernels/q80_proxy.hpp"
 #include "basalt/kernels/dp4a.hpp"
 #include "basalt/kernels/pdl.hpp"
-#include "head_proxy.cuh"
+#include "basalt/kernels/head_proxy.cuh"
 #include "q80p.cuh"
 
 #include <cuda_fp16.h>
@@ -34,6 +34,18 @@ __device__ __forceinline__ float warp_sum(float x) {
 
 // ---- the 2-bit copy
 
+constexpr int kProxyIn = 2560;   // the copy's row width
+
+// The approximate pass over the 2-bit copy, a tile of 32 rows a block, for n_x activation rows (row r at
+// x + r * kProxyIn / 32, its scratch px::row_cand / px::row_part); the tile's weights are read once for all rows.
+__global__ void __launch_bounds__(128) proxy_score_kernel(const uint4* __restrict__ wq, const uint32_t* __restrict__ sc,
+                                                         const px::X81* __restrict__ x, int n_rows,
+                                                         const int32_t* __restrict__ map, void* __restrict__ scratch,
+                                                         int64_t n_cap, int n_x) {
+    __shared__ px::ScoreShared<kProxyIn> sh;
+    px::score_tile_rows<kProxyIn, true>(sh, (int) blockIdx.x, wq, sc, x, n_rows, map, scratch, n_cap, n_x);
+}
+
 // One thread per 32-weight group: the group's Q8_0 values fitted into the copy (head_proxy.cuh).
 __global__ void q80_proxy_pack_kernel(const uint8_t* __restrict__ q8, int64_t row0, int64_t n,
                                       uint4* __restrict__ wq, uint16_t* __restrict__ sc,
@@ -49,7 +61,7 @@ __global__ void q80_proxy_pack_kernel(const uint8_t* __restrict__ q8, int64_t ro
     q80p::block_codes(q8 + (size_t) wr * RB, g, q, d);
     float w[32];
     for (int l = 0; l < 32; ++l) w[l] = d * (float) q[l];
-    px::pack_group<true>(w, row, g, wq, sc);
+    px::pack_group<kProxyIn, true>(w, row, g, wq, sc);
 }
 
 // ---- one row by one warp, in native_mmvq's order
@@ -98,7 +110,7 @@ __device__ __forceinline__ void load_xe(const Q81Block* __restrict__ x, int4* __
     }
 }
 
-// One block per activation row (row r: x + r * px::kXBlocks, its scratch, out_id[r] / out_prob[r], draw row r): the rows
+// One block per activation row (row r: x + r * kProxyIn / 32, its scratch, out_id[r] / out_prob[r], draw row r): the rows
 // near the best approximate score are scored exactly (a warp per row, two rows in flight), the exact best is the pick.
 // `by_map`: w is the whole head and row r is w's row map[r].
 __global__ void __launch_bounds__(512) q80_proxy_final_kernel(const uint8_t* __restrict__ w,
@@ -110,7 +122,7 @@ __global__ void __launch_bounds__(512) q80_proxy_final_kernel(const uint8_t* __r
     __shared__ __align__(16) int4 xe[BPR * 4];
     __shared__ px::Final f;
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, xr = blockIdx.x;
-    const Q81Block* const x = x_rows + (size_t) xr * px::kXBlocks;
+    const Q81Block* const x = x_rows + (size_t) xr * (kProxyIn / 32);
     const float2* const cand = px::row_cand(scratch, n_cap, xr);
     const float2* const part = px::row_part(scratch, n_cap, xr);
     int* const out_id = out_ids + xr;
@@ -119,7 +131,7 @@ __global__ void __launch_bounds__(512) q80_proxy_final_kernel(const uint8_t* __r
     pdl_wait();
     if (tid == 0) f.cnt = 0;
     load_xe(x, xe);
-    const int n = px::collect(f, n_tiles, map, cand, out_id, out_prob);
+    const int n = px::collect<true, true>(f, n_tiles, map, cand, out_id, out_prob);
     if (n == 0) return;
     auto row_of = [&](int c) { const int r = f.list[c]; return w + (size_t) (by_map ? __ldg(map + r) : r) * RB; };
     q80p::Quarter cur[kNch], nxt[kNch];
@@ -133,7 +145,7 @@ __global__ void __launch_bounds__(512) q80_proxy_final_kernel(const uint8_t* __r
     }
     __syncthreads();
     if (warp != 0) return;
-    px::pick_draw(f, n, n_tiles, map, part, out_id, out_prob, dda.draw, dda.cell, dda.q_ids, dda.q_p);
+    px::pick_draw<true>(f, n, n_tiles, map, part, out_id, out_prob, dda.draw, dda.cell, dda.q_ids, dda.q_p);
 }
 
 // ---- every row of a subset through a row map
@@ -172,7 +184,7 @@ void q80_proxy_pack(const void* q80_rows, int64_t row0, int64_t n, void* proxy, 
     if (n <= 0) return;
     const int64_t total = n * BPR;
     q80_proxy_pack_kernel<<<(unsigned) ((total + 127) / 128), 128, 0, (cudaStream_t) stream>>>(
-        (const uint8_t*) q80_rows, row0, n, (uint4*) proxy, px::scales(proxy, n_cap), rows);
+        (const uint8_t*) q80_rows, row0, n, (uint4*) proxy, px::scales(proxy, n_cap, kProxyIn), rows);
     check("q80_proxy_pack");
 }
 
@@ -184,8 +196,8 @@ bool q80_proxy_top1(const void* proxy, const void* q80_rows, const void* x_q8_1,
         return false;
     const int tiles = (int) px::tiles(n_rows);
     const uint4* wq = (const uint4*) proxy;
-    const uint32_t* sc = (const uint32_t*) px::scales(const_cast<void*>(proxy), n_cap);
-    launch_pdl(px::score_kernel, dim3((unsigned) tiles), dim3(128), 0, (cudaStream_t) stream, wq, sc,
+    const uint32_t* sc = (const uint32_t*) px::scales(const_cast<void*>(proxy), n_cap, kProxyIn);
+    launch_pdl(proxy_score_kernel, dim3((unsigned) tiles), dim3(128), 0, (cudaStream_t) stream, wq, sc,
                (const px::X81*) x_q8_1, n_rows, map, scratch, n_cap, n_x);
     launch_pdl(q80_proxy_final_kernel, dim3((unsigned) n_x), dim3(512), 0, (cudaStream_t) stream, (const uint8_t*) q80_rows,
                (const Q81Block*) x_q8_1, tiles, map, scratch, n_cap, out_id, out_prob, rows_by_map ? 1 : 0,

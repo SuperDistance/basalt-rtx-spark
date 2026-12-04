@@ -1,4 +1,5 @@
 // src/models/qwen4exp/decode/kv_arena.cpp - the elastic KV pools.  Read the header first.
+#include "basalt/core/device_copy.hpp"
 #include "basalt/models/qwen4exp/decode/kv_arena.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/core/vmm.hpp"

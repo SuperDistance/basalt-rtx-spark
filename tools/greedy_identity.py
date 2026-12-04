@@ -5,8 +5,9 @@
     python3 tools/greedy_identity.py --slots-dirty BIN --model FILE.basalt [--fixtures DIR] [--tokens N] [-- ENGINE ARGS...]
 
 Each binary runs as `--serve` with BASE plus any flags after `--` (which replace BASE values). The bench fixtures'
-prompts (conv, struct, prose, code: comma-separated token ids per line) run at temperature 0 and every token is compared.
-Adaptive swaps and the PCIe share are off so placement cannot drift; pin the main card's tier too (`-- --expert-cache
+prompts (conv, struct, prose, code: comma-separated token ids per line; the model's own folder of them when the fixtures
+have one, as basalt-bench picks, where `code` is used when present) run at temperature 0 and every token is compared.
+For qwen4exp packs, adaptive swaps are off so placement cannot drift; pin the main card's tier too (`-- --expert-cache
 N`) when the builds' VRAM use differs, since auto-sized tiers change rounding. A second card's tier holds what fits:
 check that its expert count ("peer GPU 1: N experts" in both logs) matches.
 
@@ -27,6 +28,8 @@ Prints "GREEDY IDENTICAL" (exit 0) or "GREEDY DIFFERS" with the first difference
 from __future__ import annotations
 
 import argparse
+import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,6 +37,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from model_file import ModelFile  # noqa: E402
 
 PROMPTS = ("conv", "struct", "prose", "code")
 # flags after `--` replace these
@@ -45,6 +49,23 @@ BASE_SLOTS = ["--batch", str(SLOTS), "--spec", "0", "--max-context", "8192", "--
               "--conversation-cache-mib", "0", "--short-read", "0"]
 # --slots-dirty: drafting and both caches on, as served
 BASE_SLOTS_DIRTY = ["--batch", str(SLOTS), "--spec", "8", "--max-context", "8192", "--short-read", "0"]
+
+
+def model_arch(model_path: str) -> str | None:
+    """Read general.architecture from a .basalt pack's meta section (None when unreadable or absent)."""
+    try:
+        mf = ModelFile(model_path, versions=(1, 2))
+        meta = json.loads(mf.read("meta"))
+    except (OSError, ValueError, KeyError, struct.error):
+        return None
+    return (meta.get("gguf_kv") or {}).get("general.architecture")
+
+
+def build_args(model_path: str, extra: list[str], base: list[str] | None = None) -> list[str]:
+    """Engine args for `model_path` over `base` (BASE when None): qwen4exp-only adaptive-swap pinning is added only for
+    qwen4exp packs."""
+    pinned = PINNED if model_arch(model_path) == "qwen4exp" else []
+    return set_args(["--model", model_path, *(BASE if base is None else base)], pinned + extra)
 
 
 def set_args(args: list[str], extra: list[str]) -> list[str]:
@@ -99,9 +120,19 @@ def run(label: str, engine_bin: str, args: list[str], prompts: list[str], tokens
     except (BrokenPipeError, subprocess.TimeoutExpired):
         return None
     finally:
+        for pipe in (proc.stdin, proc.stdout):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
         if proc.poll() is None:
             proc.terminate()
-            proc.wait()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
         err.close()
 
 
@@ -229,8 +260,8 @@ def slots_check(engine_bin: str, args: list[str], names: tuple[str, ...], prompt
     return 0
 
 
-def main() -> int:
-    argv = sys.argv[1:]
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
     extra: list[str] = []
     if "--" in argv:
         k = argv.index("--")
@@ -241,7 +272,8 @@ def main() -> int:
     ap.add_argument("--slots", metavar="BIN", help="check one build's batch slots against its solo requests")
     ap.add_argument("--slots-dirty", metavar="BIN", help="--slots with drafting and both caches on")
     ap.add_argument("--model", required=True)
-    ap.add_argument("--fixtures", default=str(HERE.parent / "data" / "bench"))
+    ap.add_argument("--fixtures", default=str(HERE.parent / "data" / "bench"),
+                    help="the fixtures folder; its subfolder named for the model's architecture when there is one")
     ap.add_argument("--tokens", type=int, default=300)
     a = ap.parse_args(argv)
     slots_bin = a.slots or a.slots_dirty
@@ -250,9 +282,15 @@ def main() -> int:
     if not ((slots_bin is not None and a.ref is None) or (slots_bin is None and a.ref is not None and a.new is not None)):
         ap.error("give REF_BIN NEW_BIN, or --slots BIN, or --slots-dirty BIN")
 
+    fixtures = Path(a.fixtures)
+    arch = model_arch(a.model)
+    if arch and (fixtures / arch).is_dir():
+        fixtures = fixtures / arch
+    # `code` is optional: an architecture's own fixtures may hold only the first three
+    names = tuple(n for n in PROMPTS if n in PROMPTS[:3] or (fixtures / f"{n}.ids").is_file())
     prompts = []
-    for name in PROMPTS:
-        path = Path(a.fixtures) / f"{name}.ids"
+    for name in names:
+        path = fixtures / f"{name}.ids"
         if not path.is_file():
             print(f"greedy_identity: {path} is missing", file=sys.stderr)
             return 2
@@ -260,9 +298,8 @@ def main() -> int:
     logs = Path(tempfile.mkdtemp(prefix="greedy-identity-"))
     if slots_bin is not None:
         base = BASE_SLOTS_DIRTY if a.slots_dirty else BASE_SLOTS
-        return slots_check(slots_bin, set_args(["--model", a.model, *base], PINNED + extra), PROMPTS, prompts,
-                           a.tokens, logs)
-    args = set_args(["--model", a.model, *BASE], PINNED + extra)
+        return slots_check(slots_bin, build_args(a.model, extra, base), names, prompts, a.tokens, logs)
+    args = build_args(a.model, extra)
     results = {}
     for label, engine_bin in (("ref", a.ref), ("new", a.new)):
         r = run(label, engine_bin, args, prompts, a.tokens, logs)
@@ -273,7 +310,7 @@ def main() -> int:
         print(f"{label}: {sum(map(len, r))} tokens, {len(r)} requests")
         results[label] = r
 
-    for name, ref, new in zip(PROMPTS, results["ref"], results["new"]):
+    for name, ref, new in zip(names, results["ref"], results["new"]):
         if ref != new:
             i = next((k for k, (x, y) in enumerate(zip(ref, new)) if x != y), min(len(ref), len(new)))
             print(f"GREEDY DIFFERS: {name}, token {i}: ref {ref[i:i + 5]} new {new[i:i + 5]} (logs: {logs})")

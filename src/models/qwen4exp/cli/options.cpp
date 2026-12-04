@@ -37,7 +37,7 @@ std::optional<int> resolve_model_options(Options& o, bool multi_gpu) {
     if (!o.spec_given && !o.mtp.empty()) o.spec = 8;
     if (!o.prefill_given) {
         o.prefill_auto = o.prefill_auto_fit = true;
-        o.prefill_auto_max = 32768;
+        o.prefill_auto_max = 65536;
         o.prefill_chunk = o.prefill_auto_max;
     }
     if (!o.mmap_experts && !o.resident_cpu_experts && o.shared_expert_arena.empty() && !o.expert_profile.empty()) {
@@ -82,8 +82,8 @@ std::optional<int> prepare_input_options(Options& o) {
     }
     if (o.kv.empty()) o.kv = "fp16";
     if (o.kv == "q4") o.kv = "q4_0";
-    if (o.kv != "fp16" && o.kv != "int8" && o.kv != "q4_0" && o.kv != "k8v4") {
-        basalt::log::error("basalt generate", "--kv must be fp16, int8, q4_0 or k8v4");
+    if (o.kv != "fp16" && o.kv != "int8" && o.kv != "q4_0" && o.kv != "nvfp4" && o.kv != "k8v4" && o.kv != "k8v5") {
+        basalt::log::error("basalt generate", "--kv must be fp16, int8, q4_0, nvfp4, k8v4 or k8v5");
         return 2;
     }
     return std::nullopt;
@@ -117,16 +117,11 @@ std::optional<int> validate_generation_options(const Options& o, bool multi_gpu,
         return 2;
     }
     if (o.peer_exclusive && (o.peer_device < 1 || !o.resident_cpu_experts || !o.serve)) {
-        basalt::log::error("basalt generate", "--peer-exclusive needs a second GPU (--gpu 0,1), --resident-experts and --serve");
+        basalt::log::error("basalt generate", "--peer-exclusive needs a second GPU (--gpu 0,1 --gpu-mode peer), --resident-experts and --serve");
         return 2;
     }
     if (o.peer_exclusive && o.peer_devices.size() > 1) {
-        basalt::log::error("basalt generate", "--peer-exclusive runs with one expert tier card (--gpu 0,1)");
-        return 2;
-    }
-    // the peer tier is the second card's only user: a layer split would put a second engine part on it
-    if (o.peer_device >= 1 && !o.layer_split.empty()) {
-        basalt::log::error("basalt generate", "--peer-device cannot be combined with --layer-split (use one or the other)");
+        basalt::log::error("basalt generate", "--peer-exclusive runs with one peer card (--gpu 0,1 --gpu-mode peer)");
         return 2;
     }
 
@@ -147,8 +142,8 @@ std::optional<int> validate_kv_streaming(const Options& o) {
         basalt::log::error("basalt generate", "--kv-resident must be >= 0");
         return 2;
     }
-    if (o.kv == "k8v4" && o.kv_resident > 0) {
-        basalt::log::error("basalt generate", "--kv k8v4 does not support --kv-resident streaming (yet)");
+    if ((o.kv == "k8v4" || o.kv == "k8v5") && o.kv_resident > 0) {
+        basalt::log::error("basalt generate", "--kv %s does not support --kv-resident streaming (yet)", o.kv.c_str());
         return 2;
     }
     return std::nullopt;

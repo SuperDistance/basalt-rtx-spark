@@ -1,10 +1,15 @@
-# RTX Spark N1X on Windows Arm64
+# Arm64 and the integrated Blackwell GPU
 
 The N1X pairs an Arm64 CPU with an integrated Blackwell GPU of CUDA compute capability 12.1 (`sm_121`). This port was tested on a 128 GB RTX Spark laptop with a 96 GB GPU allocation, natively on Windows 11 on Arm and in Ubuntu under WSL2 on the same laptop. DGX Spark’s GB10 also has compute capability 12.1. The tests recorded here ran on N1X hardware. [Setup guide](rtx-spark-setup.md) · [Current N1X benchmark results](../benchmarks)
 
+Upstream Basalt builds for Arm64 Linux with the same capability: the GB10 of the DGX Spark and the machines built on it. Its
+release carries a `linux-arm64` archive built for 12.1 ([release archives](platforms.md#release-archives)); this fork's release
+carries the native Windows Arm64 ZIP.
+
 A build is for one CPU architecture and one compute capability. x86-64 with 12.0 is unchanged. Arm64 defaults to 12.1;
 `-DCMAKE_CUDA_ARCHITECTURES=120` builds Arm64 for a 12.0 card instead (not tested). `BASALT_CUDA_CC` (120 or 121) follows the
-architecture you build for and is what the start checks the GPU against.
+architecture you build for and is what the start checks the GPU against. A binary holds the code of one capability and refuses a
+card of another at start.
 
 | | Native Windows Arm64 | Linux Arm64 in WSL2 |
 | --- | --- | --- |
@@ -38,36 +43,64 @@ a "cublas64_13.dll was not found" dialog, which waits for a click while ctest wa
 
 ### Linux Arm64
 
+Needs CUDA 13, GCC 13+ and CMake 3.24+, as on x86.
+
 ```sh
-python3 tools/port/fetch_cuda.py linux-sbsa ~/cuda-13.5
-export PATH=~/cuda-13.5/bin:$PATH
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON    # "basalt: Arm64, NEON CPU kernels; CUDA arch 121"
-cmake --build build
-LD_LIBRARY_PATH=~/cuda-13.5/lib ctest --test-dir build -j 4
+export CUDACXX=/usr/local/cuda/bin/nvcc
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=all
+cmake --build build -j
+ctest --test-dir build -L cpu -LE avx512 -j 8 --output-on-failure
 ```
 
-Under WSL2, add `/usr/lib/wsl/lib` (the driver) to `LD_LIBRARY_PATH`, and keep the build out of `/tmp`, which WSL empties.
+`-DBASALT_MODELS="inkling2;qwen4exp"` builds only the models named, which is much quicker for a first build; `all` builds every model.
 
-## What changes on Arm64
+`CUDACXX` names the toolkit's own `nvcc`: the `nvcc` of a distribution's CUDA package can stop on an SVE declaration in
+`math-vector.h` from the system's glibc. CMake picks Arm64 from the machine and defaults the architecture to 121 there, so
+`-DCMAKE_CUDA_ARCHITECTURES=121` only says it. A toolkit from `tools/port/fetch_cuda.py linux-sbsa ~/cuda-13.5` works the same way
+with `~/cuda-13.5/bin` on `PATH` and `LD_LIBRARY_PATH=~/cuda-13.5/lib` for ctest. Under WSL2, add `/usr/lib/wsl/lib` (the driver)
+to `LD_LIBRARY_PATH`, and keep the build out of `/tmp`, which WSL empties.
 
-- **CPU kernels.** The x86 kernels (AVX2, AVX-512, F16C) are replaced by NEON ones (`cmake/arm64.cmake`). The dot products and
-  activation quantizers of every format the packs use are generated from llama.cpp's Arm kernels of the commit the x86 file came
-  from (MIT) by `tools/port/extract_ggml_neon.py`; NVFP4, the Q2_0 rows of several tokens, the router dot and the vision GEMM are
-  Basalt's own. The x86 kernels' own tests are not built. GCC and Clang build with `-ffp-contract=off`, so nothing fuses a
-  multiply-add the source does not write (the x86 build has none outside its AVX files).
-- **Memory ordering.** `include/basalt/platform/compiler.hpp` has an Arm64 body: `cpu_relax` is `isb`, and `store_fence`,
-  `load_fence` and `prefetch` replace `_mm_sfence`, `_mm_prefetch` and the like. A host loop that polls a ring the GPU wrote takes a
-  load fence after the poll: Arm64 does not order those loads.
-- **Not written yet:** NEON kernels that compute several tokens of an NVFP4 or i-quant expert at once. Those rows run the
-  one-token dot product per token, which matters only for experts computed on the CPU (none, when every expert fits the GPU).
+The tests that need a GPU run on the machine as they do on x86. The AVX tests and benches of the x86 kernels are not built on Arm64.
 
-## The integrated GPU
+## What an Arm64 build changes
 
-The GPU shares the machine's physical RAM. Firmware establishes a dedicated GPU segment, and Windows reports the
-actual segment size. Basalt reads the available GPU memory and system commit budget at startup.
+- **CPU kernels are NEON.** The x86 kernels (AVX2, AVX-512, F16C) are replaced by NEON ones (`cmake/arm64.cmake`). The dot
+  products and activation quantizers of every format a pack uses are generated from llama.cpp's Arm code
+  (`tools/port/extract_ggml_neon.py`, MIT), NVFP4, MXFP8 and Q2_0 rows are Basalt's own, and the vision encoder's CPU product
+  folds its lanes in the AVX2 file's order. They need the Armv8.2 dot product (`-march=armv8.2-a+dotprod`; MSVC needs no switch).
+  On a CPU with I8MM, `--exp n1x_i8mm=1` computes NVFP4 expert rows two tokens and two rows at a time (`nvfp4_i8mm.cpp`, opt-in).
+- **No fused multiply-add the source did not ask for.** GCC and Clang build with `-ffp-contract=off`, so a scalar reference rounds
+  as it does on x86 and as MSVC's Arm64 output does; the kernels ask for the FMAs they want.
+- **Memory ordering.** x86 keeps loads and stores in order; Arm64 does not. The platform layer (`compiler.hpp`) has `store_fence`,
+  `load_fence`, `prefetch` and `cpu_relax` (`isb`); a host thread that polls a word the GPU or another thread wrote takes a load
+  fence before it reads what the word covers, and one that publishes takes a store fence first.
+- **Synchronous copies.** On an integrated GPU a `cudaMemcpy` from pageable memory can return before the bytes reach the device
+  (seen on Linux and Windows), so every synchronous copy of the engine goes through `core/device_copy.hpp`, which synchronizes the
+  default stream after it. On a discrete card it is `cudaMemcpy`.
+
+## Memory
+
+The CPU and the GPU share one pool of memory.
+
+**Linux (GB10).** The driver reports the system's free memory (MemFree) as the GPU's free memory, so the page cache counts as
+used: right after a large download or file read it can report a small fraction of what the system has available. Its allocations
+take the page cache back on demand, so the planners read an integrated GPU's free memory as the host's MemAvailable
+(`core/gpu_mem_info.hpp`), at most the pool's total. At start Basalt logs one line per integrated card with the driver's own figure
+beside the host's:
+
+```
+basalt: gpu 0 is integrated: cudaMemGetInfo <free> MiB free of <total> MiB; host RAM <avail> MiB available of <total> MiB; --vram-reserve-mib <n>
+```
+
+The planner sizes the weights and caches from what is available and keeps the reserve clear of it. Anything the RAM tiers hold
+comes out of the same pool, so `--vram-reserve-mib` and `--ram-reserve-mib` together are the room left for the rest of the system.
+The reserve has no integrated-GPU default: set it to what the OS and anything else on the machine need (a few GiB).
+
+**Windows (N1X).** Firmware establishes a dedicated GPU segment, and Windows reports the actual segment size. Basalt reads the
+available GPU memory and system commit budget at startup.
 
 - **Free memory.** `cudaMemGetInfo` reports the carve-out plus a shared segment (110.5 GiB on the N1X), and its free figure misses
-  memory mapped through the virtual-memory API, which is how the expert cache and the KV arena are made. Every sizing decision now
+  memory mapped through the virtual-memory API, which is how the expert cache and the KV arena are made. Every sizing decision
   reads `core::device_mem_info`: on a discrete card exactly `cudaMemGetInfo`; on an integrated GPU the carve-out as the total, and
   as used the larger of what every process has written (NVML) and what the others held at the first reading plus what this process
   holds now (DXGI on Windows).
@@ -76,9 +109,6 @@ actual segment size. Basalt reads the available GPU memory and system commit bud
   cache first. It keeps the hottest remaining experts that fit the RAM and commit budgets and reads the rest through the
   model's file mapping. The GPU reservation can stay at its current setting. Available commit can vary with the
   system-managed pagefile and other programs, so the amount of model data kept resident can change between launches.
-- **Uploads from pageable memory land late.** A synchronous `cudaMemcpy` from pageable memory to the device returns before the
-  bytes are visible to a kernel on another stream (seen on Linux and Windows). `core::device_copy` waits for the default stream after
-  such a copy on an integrated GPU; every synchronous copy in the engine goes through it. On a discrete card it is `cudaMemcpy`.
 - **Page-locked memory.** The pin budget comes from the adapter's local segment group (DXGI), since an integrated GPU has no
   non-local one.
 - **The NPU.** NVML lists the laptop's NPU as a device with no compute capability; GPU selection skips it.
@@ -93,6 +123,18 @@ On Windows the launcher checks `.venv\Scripts\python.exe` beside the installatio
 `tools/serve_speed.py` times a running server: `long` sends one long chat prompt (a text file, or a filler of N tokens) and
 reports the prompt read and the decode; `fixtures` sends basalt-bench's requests as token ids to another engine's
 `/v1/completions` (vLLM, llama.cpp) for a like-for-like comparison. `tools/serve_soak.py ... topics` measures several streams at once.
+
+## Benchmarks
+
+NVML reads an integrated GPU's name only: no memory size, power limit or PCIe link. `basalt-bench --hardware` shows it as
+`integrated`, and an Arm CPU is named by its core types from `/proc/cpuinfo` (`10x Cortex-A725 + 10x Cortex-X925`). A
+`--community` row records the machine's memory as the GPU's and takes its power from `--power-label W`, which it requires on an
+integrated GPU (the SoC's limit is the system's, not the GPU's) and refuses beside a discrete card.
+
+## Quality
+
+The GPU kernels are the discrete card's, compiled for 12.1, and give the same output as on that card. The NEON expert kernels sum
+in a different order from the AVX-512 ones, so CPU experts are not bit-identical to an x86 build.
 
 ## Tests
 
@@ -111,6 +153,13 @@ What does not pass:
   ("pinned before its reads"). Not investigated.
 - `ds41_attn_index_parity` (Windows): not investigated.
 - `kv_arena_test` can fail when other GPU tests run beside it (`ctest -j`): it reads free memory while they allocate. Alone it passes.
+
+## Limits
+
+- The GPU kernels are the ones of the discrete card, compiled for 12.1; nothing is tuned for the integrated GPU's memory.
+- Output of the NEON kernels is not bit-identical to the x86 kernels: greedy tokens can differ from an x86 build of the same pack
+  when experts run on the CPU.
+- No NEON MXFP4 dot: a pack with MXFP4 experts (DeepSeek UD-Q2_K_XL) needs them on the GPU on Arm64.
 
 ## Speed on the RTX Spark N1X
 
