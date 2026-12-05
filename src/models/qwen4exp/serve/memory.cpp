@@ -74,6 +74,7 @@ void QfnRuntime::dense_f16_build() {
     }
     basalt::prefill::Gemm::set_f16_copies(copies);
     dense_f16 = base;
+    dense_f16_bytes = total;
     dense_f16_retry = false;
     basalt::log::info("basalt prefill", "dense projections: %zu FP16 copies in VRAM (%.2f GiB), not dequantized per chunk",
                       copies.size(), (double) total / 1073741824.0);

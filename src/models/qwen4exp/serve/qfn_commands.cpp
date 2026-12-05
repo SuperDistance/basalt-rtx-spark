@@ -195,6 +195,7 @@ void QfnRuntime::sleep_command(bool down, std::string& verr) {
 }
 
 void QfnRuntime::between_requests(const std::string& line) {
+    if (weights_parked) return;                      // (UNPARK makes the copies again itself)
     // every --expert-profile-save-every minutes, before the next request (at QUIT: after the loop)
     if (!heat.empty() && line != "QUIT" && o.expert_profile_save_min > 0 &&
         Clock::now() - profile_saved_at >= std::chrono::duration<double>(o.expert_profile_save_min * 60.0))
@@ -207,6 +208,9 @@ void QfnRuntime::after_input_start() { sp.should_stop = [&] { return halted(); }
 
 void QfnRuntime::print_info() {
     // what the server's Monitor tab shows (the server skips unknown lines until READY)
+    // what PARK hands back: the server's POST /sleep and idle sleep use it (engine.can_sleep)
+    if (const uint64_t pb = parkable_weight_bytes(); pb > 0)
+        std::printf("INFO parkable_weight_bytes=%llu park_to=file\n", (unsigned long long) pb);
     {
         size_t free_b = 0, total_b = 0;
         basalt::core::device_mem_info(&free_b, &total_b);
