@@ -24,6 +24,7 @@ int64_t QfnRuntime::kv_ceiling() {
     size_t free_b = 0, total_b = 0;
     basalt::core::device_mem_info(&free_b, &total_b);
     int64_t spare = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20));
+    if (dense_f16 != nullptr) spare += (int64_t) dense_f16_bytes;   // kv_fit takes the FP16 copies back first
     if (xcache.segmented()) {
         const int64_t gran = (int64_t) std::max<uint64_t>(basalt::core::vmm::granularity(), 1);
         spare += gran * basalt::program::kv_cache_spare_granules(
@@ -283,6 +284,12 @@ bool QfnRuntime::kv_fit(basalt::core::SessionState& s, int64_t cells, std::strin
     basalt::core::device_mem_info(&free_b, &total_b);
     int64_t room = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20));
     if (!shrink && add > room) { e.clear(); return false; }
+    // the prompt path's FP16 copies go first: they are made again between requests once the room is back
+    if (add > room && dense_f16 != nullptr) {
+        dense_f16_drop();
+        basalt::core::device_mem_info(&free_b, &total_b);
+        room = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20));
+    }
     // the KV of idle conversations whose time is up goes before the expert cache's slots, any idle one's before
     // a refusal
     int64_t parked = 0;
