@@ -411,6 +411,7 @@ private:
     std::vector<std::pair<int32_t, int32_t>> parked_res{};   // (residency index, slot) PARK released; UNPARK reads them back
     int64_t parked_mapped = 0;      // the expert cache's mapped bytes when it was parked
     uint64_t parked_bytes = 0;      // what PARK handed back (reported again at UNPARK)
+    uint64_t parked_ram = 0;        // the RAM copy's bytes PARK handed back
     bool kv_short{};
     bool kv_keep_routed{};   // an admission while slots decode: a shrink keeps their routed experts
     // a solo request's fits before its prompt read leave their handoffs to the peer to that read: (peer slot, its

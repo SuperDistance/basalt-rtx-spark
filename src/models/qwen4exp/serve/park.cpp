@@ -56,14 +56,20 @@ basalt::model::Result QfnRuntime::park_weights(bool down) {
         if (!xcache.shrink(0, e)) return {Status::Error, "PARK: " + e};   // (the caller ends the engine on an error)
         for (const auto& [i, slot] : parked_res) host_res[(size_t) i] = basalt::core::kNotResident;
         res_upload();   // nothing runs while parked; a stray read would find misses, not unmapped memory
+        // the RAM copy of the other experts goes back to Windows too (host VMM keeps its addresses for the UNPARK)
+        const uint64_t ram = src.parkable_ram_bytes();
+        std::string rerr;
+        if (ram > 0 && !src.park_ram(rerr))
+            basalt::log::warn("basalt serve", "PARK: the RAM copy of the experts stays (%s)", rerr.c_str());
+        parked_ram = src.ram_parked() ? ram : 0;
         parked_mapped = mapped;
         parked_bytes = bytes;
         size_t free1 = 0;
         basalt::core::device_mem_info(&free1, &total);
         basalt::log::info("basalt serve", "PARK: %lld expert-cache slots (%.2f GiB) and the FP16 copies released in "
-                          "%.0f ms, %.2f GiB of VRAM handed back; the experts stay in the model file",
+                          "%.0f ms, %.2f GiB of VRAM and %.2f GiB of RAM handed back; the experts stay in the model file",
                           (long long) slots, (double) mapped / 1073741824.0, since_ms(t0),
-                          (double) ((int64_t) free1 - (int64_t) free0) / 1073741824.0);
+                          (double) ((int64_t) free1 - (int64_t) free0) / 1073741824.0, (double) parked_ram / 1073741824.0);
         return {};
     }
     // UNPARK: the same range mapped again, as far as the driver has VRAM for it
@@ -86,15 +92,20 @@ basalt::model::Result QfnRuntime::park_weights(bool down) {
         slots.push_back(slot);
     }
     const auto& lay = basalt::kernels::cpu::expert_layout();
-    uint64_t bytes = 0;
+    uint64_t bytes = 0, ram_bytes = 0;
     for (const auto& pr : pairs) bytes += lay.blob_bytes(pr.first);
-    if (!pairs.empty()) {
-        basalt::core::LoadPlan plan;
-        if (!basalt::core::plan_cache_slots(plan, *srcp, xcache, 0, pairs.data(), slots.data(), (int64_t) pairs.size(), e))
-            return {Status::Error, "UNPARK: " + e};
+    basalt::core::LoadPlan plan;
+    // the RAM copy first: a cache slot whose expert has a RAM copy is copied from it after the file reads land
+    if (!src.plan_unpark_ram(plan, ram_bytes, e)) return {Status::Error, "UNPARK: " + e};
+    if (!pairs.empty() &&
+        !basalt::core::plan_cache_slots(plan, *srcp, xcache, 0, pairs.data(), slots.data(), (int64_t) pairs.size(), e))
+        return {Status::Error, "UNPARK: " + e};
+    if (!plan.empty()) {
         basalt::core::Loader loader(8);
         if (!loader.prepare({0}, e) || !loader.run(plan, e)) return {Status::Error, "UNPARK: reading the experts failed: " + e};
         loader.release_staging();
+    }
+    if (!pairs.empty()) {
         // the check the start makes: one slot read back and compared with its source
         if (!xcache.verify_slot(slots[0], srcp->blob(pairs[0].first, pairs[0].second), e,
                                 (int64_t) lay.blob_bytes(pairs[0].first)))
@@ -106,10 +117,12 @@ basalt::model::Result QfnRuntime::park_weights(bool down) {
     relend();
     const double read_ms = since_ms(t0);
     dense_f16_build();
-    basalt::log::info("basalt serve", "UNPARK: %zu experts (%.2f GiB) read back into the cache in %.0f ms (%.0f MB/s), "
-                      "%zu left out, ready in %.0f ms",
-                      pairs.size(), (double) bytes / 1073741824.0, read_ms,
-                      read_ms > 0 ? (double) bytes / 1e3 / read_ms : 0.0, parked_res.size() - pairs.size(), since_ms(t0));
+    basalt::log::info("basalt serve", "UNPARK: %zu experts (%.2f GiB) read back into the cache and %.2f GiB into the RAM "
+                      "copy in %.0f ms (%.0f MB/s), %zu left out, ready in %.0f ms",
+                      pairs.size(), (double) bytes / 1073741824.0, (double) ram_bytes / 1073741824.0, read_ms,
+                      read_ms > 0 ? (double) (bytes + ram_bytes) / 1e3 / read_ms : 0.0, parked_res.size() - pairs.size(),
+                      since_ms(t0));
+    parked_ram = 0;
     parked_res.clear();
     parked_res.shrink_to_fit();
     parked_mapped = 0;
