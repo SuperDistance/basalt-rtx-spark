@@ -407,6 +407,7 @@ private:
     int64_t kv_ceiling_sent = -1;   // the elastic KV's ceiling the server was last told (INFO elastic_kv_ceiling)
     void* dense_f16 = nullptr;      // the prompt path's dense projections as FP16 copies (dense_f16_build)
     bool dense_f16_retry = false;   // dropped for a VRAM give-back: made again between requests once they fit
+    uint64_t dense_f16_bytes = 0;   // what the FP16 copies hold (dense_f16_build)
     bool kv_short{};
     bool kv_keep_routed{};   // an admission while slots decode: a shrink keeps their routed experts
     // a solo request's fits before its prompt read leave their handoffs to the peer to that read: (peer slot, its
