@@ -65,6 +65,8 @@ class Router:
         self._unloading = None                          # active service being unloaded; holds new turns and swaps
         self._sleep_control = False                     # reject arrivals during an external ownership transition
         self.external_sleep = None                      # the service externally parked; no automatic turns until wake
+        self.held: collections.deque[Turn] = collections.deque()   # arrivals a queueing park keeps until /wake
+        self.hold_arrivals = False                      # a park with queue: arrivals wait in `held` instead of a 503
         self.swaps = 0                                  # swaps done since start
         self.errors: dict[int, str] = {}                # id(service) -> its last load's failure, until one succeeds
         self.stopping = False
@@ -121,7 +123,7 @@ class Router:
         now = time.time()
         with self.cv:
             waiting = [{"api": None, "model": t.svc.model, "prompt_tokens": None, "waited_s": round(now - t.at, 1)}
-                       for t in self.queue if t.holds and (not model_queue or t.svc is svc)]
+                       for t in list(self.held) + list(self.queue) if t.holds and (not model_queue or t.svc is svc)]
         m["live"]["queued"] += len(waiting)
         m["live"]["queue"] = m["live"]["queue"] + waiting
         return {**m, "models": self.models(), "swap": self.swap_status()}
@@ -132,6 +134,8 @@ class Router:
         with self.cv:
             if self.stopping:
                 turn.state, turn.error = FAILED, EngineDied("the server is stopping")
+            elif self.hold_arrivals:                     # a queueing park: it runs after POST /wake
+                self.held.append(turn)
             elif self.external_sleep is not None or self._sleep_control:
                 turn.state, turn.error = FAILED, GpuBusy("GPU control is held; POST /wake before using the model")
             elif self.current is svc and not self.swap and not self._unloading and not self.queue:
@@ -166,7 +170,10 @@ class Router:
             if turn.state == GRANTED and turn.holds:
                 self.running -= 1
             elif turn.state == WAITING:
-                self.queue.remove(turn)
+                if turn in self.held:
+                    self.held.remove(turn)
+                else:
+                    self.queue.remove(turn)
             turn.state = LEFT
             self.cv.notify_all()
 
@@ -175,9 +182,11 @@ class Router:
         with self.cv:
             self.stopping = True
             current = self.current
-            for turn in self.queue:
+            self.hold_arrivals = False
+            for turn in list(self.held) + list(self.queue):
                 turn.state, turn.error = FAILED, EngineDied("the server is stopping")
             self.queue.clear()
+            self.held.clear()
             self.cv.notify_all()
         for svc in self.services:
             svc.stop()
@@ -197,10 +206,39 @@ class Router:
                     close()
         self.stop_telemetry()
 
-    def sleep_control(self, wake: bool = False) -> str:
-        """An external owner takes or returns the GPU between turns; no swap or request may overlap."""
+    def _release_held(self) -> None:
+        """The requests a queueing park kept go to the queue, in their order. Caller holds the lock."""
+        self.hold_arrivals = False
+        if self.held:
+            self.queue.extend(self.held)
+            self.held.clear()
+            self._start_worker()
+        self.cv.notify_all()
+
+    def sleep_control(self, wake: bool = False, wait_s: float = 0.0, hold: bool = True, queue: bool = False) -> str:
+        """An external owner takes or returns the GPU between turns; no swap or request may overlap. `wait_s` (sleep
+        only): wait up to that long for the running and queued requests while new ones get a 503. `hold` false: the
+        next request wakes the model instead of a 503 until POST /wake. `queue` (with hold): new requests wait from the
+        start of the sleep to POST /wake, then run in their order, instead of getting a 503."""
+        result = self._sleep_control_once(wake, 0.0 if wake else wait_s, hold, queue and hold and not wake)
         with self.cv:
-            if self.stopping or self.swap or self._unloading or self.running or self.queue:
+            if result == "awake" or (not wake and result != "asleep"):
+                self._release_held()                    # awake again, or the park did not happen: they run now
+        return result
+
+    def _sleep_control_once(self, wake: bool, wait_s: float, hold: bool, queue: bool) -> str:
+        with self.cv:
+            if queue and not (self.stopping or self._sleep_control or self._unloading):
+                self.hold_arrivals = True               # from here on arrivals wait for POST /wake
+            busy = self.running or self.queue or self.swap
+            if not wake and wait_s > 0 and busy and not (self.stopping or self._sleep_control or self._unloading):
+                self._sleep_control = True              # arrivals get a 503 while the requests already in finish
+                try:
+                    self.cv.wait_for(lambda: self.stopping or not (self.running or self.queue or self.swap), wait_s)
+                finally:
+                    self._sleep_control = False
+                    self.cv.notify_all()
+            if self.stopping or self.swap or self._unloading or self.running or self.queue or self._sleep_control:
                 return "busy"
             if self.multi and self.external_sleep is None and self.current is None:
                 return "not loaded"
@@ -211,9 +249,9 @@ class Router:
             if wake:
                 result = svc.wake()
             else:
-                result = svc.sleep(external=True)
+                result = svc.sleep(external=hold)
             with self.cv:
-                if result == "asleep":
+                if result == "asleep" and hold:
                     self.external_sleep = svc
                 elif result == "awake":
                     self.external_sleep = None
