@@ -2,6 +2,7 @@
 #include "basalt/core/device_memory.hpp"
 
 #include "basalt/core/ram_load.hpp"
+#include "basalt/core/vmm.hpp"
 #include "basalt/log.hpp"
 #include "basalt/platform/dynlib.hpp"
 #include "basalt/platform/memory.hpp"
@@ -133,6 +134,10 @@ cudaError_t device_mem_reading(DeviceMemoryReading& r) {
         uint64_t own = ct - cf;   // what this process holds
         platform::AdapterMemory a;
         if (d.model.os_usage && platform::adapter_memory(d.luid, d.node_mask, a)) own = a.local_usage;
+        // Host memory the GPU maps (vmm::alloc_host, the RAM expert tier) counts in both of those figures, though it
+        // is system RAM and not the carve-out: taken out, so a RAM tier does not read as device memory in use
+        const uint64_t host = vmm::host_mapped_bytes();
+        own = own > host ? own - host : 0;
         if (!d.based) {
             d.based = true;
             d.others0 = touched;
