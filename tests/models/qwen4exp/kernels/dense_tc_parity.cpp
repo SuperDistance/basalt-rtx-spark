@@ -7,6 +7,8 @@
 //   - every column of a T-column dense_tc call is bitwise equal to the same column of the widest call (T = 1..40:
 //     more columns than one mma takes, so the wide launches' column groups), and the widest call's columns to the
 //     one-column calls (the batch identity);
+//   - every column of a T-column call (T = 9..16: two n-tiles on one weight pass) bitwise equal to the same columns
+//     run as 8-column launches (columns 0..7, then 8..T - 1), for dense_tc and dense_tc_pair;
 //   - the int8-row form's columns of wide windows (41..256, one matrix and a pair) bitwise equal to each column alone;
 //   - the error against native_mmvq's single-column outputs (the current numerics): max |diff| / max |ref| and the
 //     RMS of the diff over the RMS of ref, per case; it fails above 1e-3 RMS.
@@ -78,6 +80,8 @@ const Case CASES[] = {
     {"qkv I8ROW", 1001, 2048, 8192, 32, {-1, -1}},
     {"z I8ROW", 1001, 2048, 4096, 32, {-1, -1}},
 };
+
+constexpr int kNt0 = 9, kNt1 = 16;   // the widths one weight pass serves with two 8-column n-tiles
 
 uint16_t sane_half(std::mt19937& rng) {
     const uint32_t r = rng();
@@ -171,6 +175,16 @@ bool parity(const Case& c, cudaStream_t s) {
     cudaMemsetAsync(yt, 0xff, ybytes * (TM + 1), s);
     for (int T = 1; T <= TM; ++T)
         basalt::kernels::dense_tc(c.type, dw, xq, yt + (std::size_t) T * TM * c.n_out, c.n_in, c.n_out, T, s);
+    // T = 9..16 as 8-column launches: columns 0..7, then 8..T - 1 (slot T - 9 of y8, kNt1 columns each)
+    float* y8 = nullptr;
+    const std::size_t s8 = (std::size_t) kNt1 * c.n_out;
+    if (!ck(cudaMalloc(&y8, (std::size_t) (kNt1 - kNt0 + 1) * s8 * 4), "malloc")) return false;
+    for (int T = kNt0; T <= kNt1; ++T) {
+        float* d = y8 + (std::size_t) (T - kNt0) * s8;
+        basalt::kernels::dense_tc(c.type, dw, xq, d, c.n_in, c.n_out, 8, s);
+        basalt::kernels::dense_tc(c.type, dw, (const uint8_t*) xq + 8 * qcol, d + (std::size_t) 8 * c.n_out, c.n_in,
+                                  c.n_out, T - 8, s);
+    }
     // each column alone (into the unused row 0 of yt, a column at a time)
     std::vector<float> one((std::size_t) TM * c.n_out);
     for (int j = 0; j < TM; ++j) {
@@ -185,6 +199,16 @@ bool parity(const Case& c, cudaStream_t s) {
     const float* g8 = got.data() + (std::size_t) TM * TM * c.n_out;
     for (std::size_t i = 0; i < one.size(); ++i) alone += std::memcmp(&one[i], &g8[i], 4) != 0;
     bits += alone;
+    long long nt = 0;   // T = 9..16 against the 8-column launches
+    {
+        std::vector<float> h8((std::size_t) (kNt1 - kNt0 + 1) * s8);
+        cudaMemcpy(h8.data(), y8, h8.size() * 4, cudaMemcpyDeviceToHost);
+        for (int T = kNt0; T <= kNt1; ++T)
+            for (int j = 0; j < T; ++j)
+                nt += std::memcmp(&got[((std::size_t) T * TM + j) * c.n_out], &h8[(std::size_t) (T - kNt0) * s8 + (std::size_t) j * c.n_out],
+                                  (std::size_t) c.n_out * 4) != 0;
+        bits += nt;
+    }
     for (int T = 1; T <= TM; ++T)
         for (int j = 0; j < T; ++j)
             for (int r = 0; r < c.n_out; ++r) {
@@ -225,16 +249,16 @@ bool parity(const Case& c, cudaStream_t s) {
                     rn, tmax, k ? "PASS" : "FAIL");
         ok = ok && k;
     }
-    std::printf("%-12s %5d x %5d  T-columns bitwise: %s (%lld diff, %lld nonfinite)  vs native: max|d|/max|ref| "
-                "%.3e  rms %.3e  %s\n",
-                c.name, c.n_in, c.n_out, bits == 0 ? "yes" : "NO", bits, nonfinite, maxd / std::max(maxr, 1e-30), rms,
+    std::printf("%-12s %5d x %5d  T-columns bitwise: %s (%lld diff, %lld nonfinite; T 9..16 vs 8-column launches: %lld "
+                "columns differ)  vs native: max|d|/max|ref| %.3e  rms %.3e  %s\n",
+                c.name, c.n_in, c.n_out, bits == 0 ? "yes" : "NO", bits, nonfinite, nt, maxd / std::max(maxr, 1e-30), rms,
                 ok ? "PASS" : "FAIL");
-    cudaFree(dw); cudaFree(xq); cudaFree(dx); cudaFree(yref); cudaFree(yt);
+    cudaFree(dw); cudaFree(xq); cudaFree(dx); cudaFree(yref); cudaFree(yt); cudaFree(y8);
     return ok;
 }
 
-// dense_tc_pair of a qkv and a z case: each output's T columns bitwise equal to the 8-column call, and its error
-// against native_mmvq
+// dense_tc_pair of a qkv and a z case: each output's T columns bitwise equal to the widest call's and, for T = 9..16,
+// to the same columns run as 8-column calls, and its error against native_mmvq
 bool pair_parity(const Case& a, const Case& b, cudaStream_t s) {
     constexpr int TM = 40;
     std::mt19937 rng(4242u + (unsigned) a.type * 7u + (unsigned) b.type);
@@ -263,13 +287,28 @@ bool pair_parity(const Case& a, const Case& b, cudaStream_t s) {
     for (int T = 1; T <= TM; ++T)
         basalt::kernels::dense_tc_pair(a.type, dwa, ya + (std::size_t) T * TM * a.n_out, a.n_out, b.type, dwb,
                                        yb + (std::size_t) T * TM * b.n_out, b.n_out, xq, a.n_in, T, s);
+    // T = 9..16 as 8-column calls: columns 0..7, then 8..T - 1 (slot T - 9, kNt1 columns each)
+    float *ya8 = nullptr, *yb8 = nullptr;
+    const int nw = kNt1 - kNt0 + 1;
+    cudaMalloc(&ya8, (std::size_t) nw * kNt1 * a.n_out * 4); cudaMalloc(&yb8, (std::size_t) nw * kNt1 * b.n_out * 4);
+    for (int T = kNt0; T <= kNt1; ++T) {
+        float* da = ya8 + (std::size_t) (T - kNt0) * kNt1 * a.n_out;
+        float* db = yb8 + (std::size_t) (T - kNt0) * kNt1 * b.n_out;
+        basalt::kernels::dense_tc_pair(a.type, dwa, da, a.n_out, b.type, dwb, db, b.n_out, xq, a.n_in, 8, s);
+        basalt::kernels::dense_tc_pair(a.type, dwa, da + (std::size_t) 8 * a.n_out, a.n_out, b.type, dwb,
+                                       db + (std::size_t) 8 * b.n_out, b.n_out, (const uint8_t*) xq + 8 * qcol, a.n_in,
+                                       T - 8, s);
+    }
     if (!ck(cudaStreamSynchronize(s), "pair run")) return false;
     bool ok = true;
     for (int m = 0; m < 2; ++m) {
         const Case& c = m == 0 ? a : b;
         float* dy = m == 0 ? ya : yb;
         float* dr = m == 0 ? ra : rb;
+        float* d8 = m == 0 ? ya8 : yb8;
         std::vector<float> ref((std::size_t) TM * c.n_out), got((std::size_t) (TM + 1) * TM * c.n_out);
+        std::vector<float> h8((std::size_t) nw * kNt1 * c.n_out);
+        cudaMemcpy(h8.data(), d8, h8.size() * 4, cudaMemcpyDeviceToHost);
         cudaMemcpy(ref.data(), dr, ref.size() * 4, cudaMemcpyDeviceToHost);
         cudaMemcpy(got.data(), dy, got.size() * 4, cudaMemcpyDeviceToHost);
         long long bits = 0;
@@ -279,6 +318,12 @@ bool pair_parity(const Case& a, const Case& b, cudaStream_t s) {
                 for (int r = 0; r < c.n_out; ++r)
                     if (std::memcmp(&got[((std::size_t) T * TM + j) * c.n_out + r], &g8[(std::size_t) j * c.n_out + r], 4))
                         ++bits;
+        long long nt = 0;   // T = 9..16 against the 8-column calls
+        for (int T = kNt0; T <= kNt1; ++T)
+            for (int j = 0; j < T; ++j)
+                nt += std::memcmp(&got[((std::size_t) T * TM + j) * c.n_out],
+                                  &h8[((std::size_t) (T - kNt0) * kNt1 + j) * c.n_out], (std::size_t) c.n_out * 4) != 0;
+        bits += nt;
         double maxd = 0, maxr = 0, sd = 0, sr = 0;
         for (std::size_t i = 0; i < ref.size(); ++i) {
             const double d = std::fabs((double) g8[i] - (double) ref[i]);
@@ -292,13 +337,14 @@ bool pair_parity(const Case& a, const Case& b, cudaStream_t s) {
         uint64_t h = 1469598103934665603ull;   // FNV-1a of the 8-column output
         const uint8_t* hb = reinterpret_cast<const uint8_t*>(g8);
         for (std::size_t i = 0; i < (std::size_t) TM * c.n_out * 4; ++i) h = (h ^ hb[i]) * 1099511628211ull;
-        std::printf("pair %-10s + %-10s [%d] T-columns bitwise: %s (%lld)  vs native: max|d|/max|ref| %.3e  rms %.3e  "
-                    "hash %016llx  %s\n",
-                    a.name, b.name, m, bits == 0 ? "yes" : "NO", bits, maxd / std::max(maxr, 1e-30), rms,
+        std::printf("pair %-10s + %-10s [%d] T-columns bitwise: %s (%lld; T 9..16 vs 8-column calls: %lld columns differ)  "
+                    "vs native: max|d|/max|ref| %.3e  rms %.3e  hash %016llx  %s\n",
+                    a.name, b.name, m, bits == 0 ? "yes" : "NO", bits, nt, maxd / std::max(maxr, 1e-30), rms,
                     (unsigned long long) h, k ? "PASS" : "FAIL");
         ok = ok && k;
     }
     cudaFree(dwa); cudaFree(dwb); cudaFree(xq); cudaFree(dx); cudaFree(ra); cudaFree(rb); cudaFree(ya); cudaFree(yb);
+    cudaFree(ya8); cudaFree(yb8);
     return ok;
 }
 
@@ -379,7 +425,7 @@ void bench(cudaStream_t s, const char* pick, bool warm) {
                     wb / 1.79e6);
         std::printf("   T   native us   GB/s   dtc us   GB/s   speedup   dtc as 8-column launches us\n");
         const std::size_t qcol = basalt::kernels::native_q8_1_bytes(c->n_in, 1);
-        for (const int T : {1, 2, 4, 8, 16, 32, 64, 128, TB}) {
+        for (const int T : {1, 2, 4, 8, 12, 16, 32, 64, 128, TB}) {
             const double tn = time_graph([&](int l) {
                 basalt::kernels::native_mmvq(c->type, dw + wb * (warm ? 0 : l), xq, y, c->n_in, c->n_out, T, s);
             }, NL, s);
