@@ -60,9 +60,10 @@ bool QfnEngine::round_begin(int running, std::string& e) {
         }
         const std::string pr = ver.profile_report();   // --profile: the window's GPU stages
         if (!pr.empty()) basalt::log::raw("basalt batch GPU stages (ms/window):%s\n", pr.c_str());
-        basalt::log::info("basalt batch", "per window: %.2f slots, %.2f tokens kept, %.2f drafts offered, %.2f accepted",
-                          (double) bt_slotwin / w, (double) bt_tokens / w, (double) bt_dr_off / w, (double) bt_dr_acc / w);
-        bt_slotwin = bt_tokens = bt_dr_off = bt_dr_acc = 0;
+        basalt::log::info("basalt batch", "per window: %.2f slots, %.2f tokens kept, %.2f drafts offered, %.2f accepted, "
+                          "%.2f slots drafted in one pass", (double) bt_slotwin / w, (double) bt_tokens / w, (double) bt_dr_off / w,
+                          (double) bt_dr_acc / w, (double) bt_dr_together / w);
+        bt_slotwin = bt_tokens = bt_dr_off = bt_dr_acc = bt_dr_together = 0;
         bt_windows = bt_rows = 0;
         bt_run = bt_commit = bt_draft = bt_gap = bt_up = 0;
     }

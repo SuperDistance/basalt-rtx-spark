@@ -405,6 +405,7 @@ private:
     int64_t bt_slotwin{};
     int64_t bt_dr_off{};
     int64_t bt_dr_acc{};
+    int64_t bt_dr_together{};   // the slots whose drafts came from a batched pass of the draft layer
     bool logit_hash{};
     std::vector<float> lh_buf{};
     bool batch_adapt{};

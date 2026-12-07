@@ -32,7 +32,7 @@ int MtpDrafter::kv_layout(KvArr* out) const {
 
 int64_t MtpDrafter::store_mapped(int id) const {
     const KvArena* a = store_arena_[(size_t) id];
-    return store_ps_ ? (int64_t) std::min<uint64_t>(a->mapped_bytes() / store_ps_, (uint64_t) store_ring_[(size_t) id]) : 0;
+    return a->page_cells() > 0 ? std::min<int64_t>(a->cells() / a->page_cells(), store_ring_[(size_t) id]) : 0;
 }
 
 void MtpDrafter::note_cells(int64_t lo, int64_t hi) { note_cells_of(writer(), lo, hi); }
@@ -52,12 +52,54 @@ void MtpDrafter::note_cells_of(int id, int64_t lo, int64_t hi) {
 }
 
 bool MtpDrafter::init_seg(std::string& err) {
-    (void) err;
+    using namespace basalt::kernels;
     seg_on_ = false;
     tgt_ = cur_;
-    // The stores are read and written in place only when each array of a store is a run of pages of its own (the
-    // segment table's per-array pointers under one page table).  A store is one page-major range here (store_at: a
-    // page's arrays side by side, mapped as the sequence grows), so the stores are swapped through st_ (use_store).
+    const QsaShapes s = shapes_of(*g_);
+    if (n_stores_ <= 0 || !st_.kv_int8 || st_.kv_q4 || st_.kv_rot || st_.kv_hybrid || !qsa_dec_fused_supported(s) ||
+        !qsa_dec_attn_supported(qsa_attn_pools(st_), s) || (st_.kv_mode != 0 && st_.kv_mode != 2))
+        return true;   // the stores are swapped through st_ (use_store)
+    const int n = n_stores_ + 1;
+    const int64_t pages = st_.n_pages;
+    std::vector<QsaSegSlot> slots((size_t) n);
+    std::vector<int32_t> pt((size_t) (n_stores_ * pages));
+    for (int id = 0; id < n_stores_; ++id) {   // a store: its ring of pages (page p at p % ring), mapped with its slot's cells
+        const int64_t ring = std::max<int64_t>(1, store_ring_[(size_t) id]);
+        for (int64_t p = 0; p < pages; ++p) pt[(size_t) (id * pages + p)] = (int32_t) (p % ring);
+        QsaSegSlot& sl = slots[(size_t) id];
+        const KvArena* a = store_arena_[(size_t) id];
+        sl.k_q = (int8_t*) a->array(0); sl.v_q = (int8_t*) a->array(1);
+        sl.k_scale = (uint16_t*) a->array(2); sl.v_scale = (uint16_t*) a->array(3);
+        sl.max_cells = (int32_t) st_.max_cells;
+    }
+    {   // the main sequence: the working state as qsa_dec_kv_post and qsa_dec_attn read it
+        QsaSegSlot& sl = slots[(size_t) n_stores_];
+        sl.k_q = st_.k_q; sl.v_q = st_.v_q; sl.k_scale = st_.k_scale; sl.v_scale = st_.v_scale;
+        sl.page_table = st_.page_table; sl.host = st_.host; sl.max_cells = (int32_t) st_.max_cells;
+    }
+    std::vector<QsaSeg> rows((size_t) n * kSegRows);
+    for (int id = 0; id < n; ++id)
+        for (int r = 0; r < kSegRows; ++r) rows[(size_t) (id * kSegRows + r)] = QsaSeg{id, 0, 1, 0};
+    if (cudaMalloc(&seg_slots_, sizeof(QsaSegSlot) * (size_t) n) != cudaSuccess ||
+        cudaMalloc(&seg_rows_, sizeof(QsaSeg) * kSegRows) != cudaSuccess ||
+        cudaMalloc(&seg_rows_of_, sizeof(QsaSeg) * rows.size()) != cudaSuccess ||
+        cudaMalloc(&store_pt_, sizeof(int32_t) * pt.size()) != cudaSuccess) {
+        err = "mtp: the store tables do not fit";
+        return false;
+    }
+    for (int id = 0; id < n_stores_; ++id) slots[(size_t) id].page_table = store_pt_ + id * pages;
+    using basalt::core::device_copy;   // pageable tables the draft kernels read on another stream: landed on return
+    if (device_copy(store_pt_, pt.data(), sizeof(int32_t) * pt.size(), cudaMemcpyHostToDevice) != cudaSuccess ||
+        device_copy(seg_slots_, slots.data(), sizeof(QsaSegSlot) * slots.size(), cudaMemcpyHostToDevice) != cudaSuccess ||
+        device_copy(seg_rows_of_, rows.data(), sizeof(QsaSeg) * rows.size(), cudaMemcpyHostToDevice) != cudaSuccess ||
+        device_copy(seg_rows_, rows.data() + (size_t) n_stores_ * kSegRows, sizeof(QsaSeg) * kSegRows,
+                    cudaMemcpyHostToDevice) != cudaSuccess) {
+        err = "mtp: uploading the store tables failed";
+        return false;
+    }
+    vram_ += sizeof(QsaSegSlot) * slots.size() + sizeof(QsaSeg) * (rows.size() + kSegRows) + sizeof(int32_t) * pt.size();
+    seg_on_ = true;
+    tgt_ = n_stores_;
     return true;
 }
 
@@ -89,7 +131,7 @@ void MtpDrafter::copy_pages(int to, bool to_work, int from, bool from_work, int6
         const int64_t q = ring > 0 ? p % ring : p;
         return work ? (uint8_t*) lay[i].p + (uint64_t) q * lay[i].page_bytes : store_at(id, i, q);
     };
-    auto pitch = [&](bool work, int i) { return (size_t) (work ? lay[i].page_bytes : store_ps_); };
+    auto pitch = [&](bool work, int i) { return (size_t) (work ? lay[i].page_bytes : store_pb_[i]); };
     auto run = [&](int id, bool work, int64_t p) {   // pages from p before that side's ring wraps
         const int64_t ring = work ? work_ring : store_ring_[(size_t) id];
         return ring > 0 ? ring - p % ring : b - p;
@@ -103,12 +145,11 @@ void MtpDrafter::copy_pages(int to, bool to_work, int from, bool from_work, int6
     }
 }
 
+// With stores in place (seg_on_) the one-sequence paths (a slot's prompt read, its solo windows) still swap its store
+// through st_ and address st_ (tgt_ n_stores_); a batched draft swaps the main sequence back first (target), so every
+// store it reads in place is current.
 bool MtpDrafter::use_store(int id, std::string& err) {
-    if (seg_on_) {   // st_ always holds the main sequence; the stores are addressed in place (target)
-        if (id != n_stores_) { err = "mtp: a store is not swapped in while stores are read in place"; return false; }
-        tgt_ = id;
-        return true;
-    }
+    if (seg_on_) tgt_ = n_stores_;
     if (id == cur_) return true;
     if (id < 0 || id > n_stores_) { err = "mtp: no such K/V store"; return false; }
     const OnDevice on_device(device_);
@@ -157,7 +198,7 @@ bool MtpDrafter::save_store(int id, int64_t cells, ConversationKv& out, std::str
     if (!pend_tok_[(size_t) id].empty()) {
         // its deferred rows are computed in the working state (in its own store when stores are in place); the
         // sequence there comes back whole within its ring
-        if (!seg_on_) note_cells(0, store_hi_[(size_t) prev]);
+        if (!seg_on_ || cur_ != n_stores_) note_cells(0, store_hi_[(size_t) prev]);   // (a store swapped into st_)
         if (!flush(id, err)) return false;
     }
     // the image comes from the host copy, which a ring shares with every sequence: the one it holds puts its pages
@@ -177,7 +218,7 @@ bool MtpDrafter::save_store(int id, int64_t cells, ConversationKv& out, std::str
                 const size_t off = (size_t) ((uint64_t) p * lay[i].page_bytes);
                 const uint64_t pb = lay[i].page_bytes;
                 if (!dst[i]->visit(off, (size_t) ((uint64_t) n * pb), [&](uint8_t* q, size_t m, size_t at) {
-                        // bytes [at - off, at - off + m) of the run's pages, which sit `store_ps_` apart in the store
+                        // bytes [at - off, at - off + m) of the run's pages (ring pages: a run may wrap in the store)
                         for (size_t done = 0; done < m;) {
                             const size_t rel = at - off + done, pg = rel / pb, in = rel % pb, w = std::min<size_t>(pb - in, m - done);
                             if (basalt::core::device_copy(q + done, store_at((int) id, i, p % ring + (int64_t) pg) + in, w,

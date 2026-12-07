@@ -314,6 +314,7 @@ Result QfnSession::draft_batch(basalt::model::ModelSession* const* peers, const 
             s.n_dr_ = nd[k];
             s.since_draft_ = 0;
         }
+        rt.bt_dr_together += nb;
         done += nb;
     }
     for (int ci = done; ci < count; ++ci) {

@@ -207,15 +207,15 @@ bool MtpDrafter::load(const MtpFiles& files, const ModelGeometry& g, SessionStat
             const int64_t ring_pages = store_ring > 0 ? store_ring : st_.n_pages;
             store_ring_.assign((size_t) n_stores_ + 1, 0);
             for (size_t id = 0; id < store_arena_.size(); ++id) store_ring_[id] = std::min(store_pages_[id], ring_pages);
-            // one range a store, page-major (a page's arrays side by side), so a store that holds few pages maps one
-            // allocation granule and not one of every array
-            store_ps_ = 0;
-            for (int i = 0; i < na; ++i) { store_off_[i] = store_ps_; store_ps_ += lay[i].page_bytes; }
+            // one range an array, laid out as the working state's arrays are, so the stores can be read and written in
+            // place through the segment table (init_seg); a store maps one allocation granule an array
+            std::vector<uint64_t> pb((size_t) na);
+            for (int i = 0; i < na; ++i) pb[(size_t) i] = store_pb_[i] = lay[i].page_bytes;
             // the writes that run ahead of a sequence's end (note_cells: a window and a catch-up) land in backed pages
             const int64_t ahead = 4 * (int64_t) max_t_ + 64 + 2 * ps0;
             for (size_t id = 0; id < store_arena_.size(); ++id) {
                 KvArena* a = new KvArena();
-                if (!a->open({store_ps_}, store_ring_[id], ps0, err)) { delete a; return false; }
+                if (!a->open(pb, store_ring_[id], ps0, err)) { delete a; return false; }
                 a->set_ring(ahead);
                 store_arena_[id] = a;
                 if (!lazy_stores_ && !a->map(a->max_cells(), err)) return false;
@@ -236,8 +236,9 @@ bool MtpDrafter::load(const MtpFiles& files, const ModelGeometry& g, SessionStat
     window_ = (window > 0 && window < max_cells) ? window : 0;
     cap_ = (((window_ > 0 ? window_ : max_cells) + 63) / 64) * 64;
     attn_scratch_floats_ = (int64_t) basalt::kernels::qsa_decode_attn_scratch_floats(cap_, s);
-    // rows: a solo window's (max_t); a batched draft's catch-up takes at most as many in all (batch_rows_max)
-    const uint64_t T = (uint64_t) max_t, N = (uint64_t) g.n_embd, HC = (uint64_t) g.hc, K = (uint64_t) ss.k;
+    // rows: a solo window's (max_t); with the stores in place, a batched draft's catch-up takes as many as the segment
+    // table holds (batch_rows_max), so four slots' window rows draft in one pass, not two
+    const uint64_t T = (uint64_t) (seg_on_ ? std::max(max_t, kSegRows) : max_t), N = (uint64_t) g.n_embd, HC = (uint64_t) g.hc, K = (uint64_t) ss.k;
     rows_cap_ = (int) T;
     const uint64_t NH = (uint64_t) g.n_head, HD = (uint64_t) g.head_dim, NKV = (uint64_t) g.n_head_kv;
     const uint64_t R2 = 2 * T;   // step/pos rows: T catch-up rows + up to T-2 chain steps

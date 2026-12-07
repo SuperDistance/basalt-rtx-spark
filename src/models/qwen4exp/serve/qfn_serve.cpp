@@ -52,6 +52,7 @@ int QfnEngine::init_slots() {
     bt_slotwin = 0;
     bt_dr_off = 0;
     bt_dr_acc = 0;
+    bt_dr_together = 0;
     // concur9_logit_hash: a hash of the head logits of every accepted row, on stderr
     logit_hash = basalt::core::exp_flag("concur9_logit_hash", 0) != 0;
     solo_rule_on_ = basalt::core::exp_flag("mtp_rule", 0) != 0;

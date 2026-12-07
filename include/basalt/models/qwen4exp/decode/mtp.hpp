@@ -351,12 +351,13 @@ private:
     // written, and the range of st_ not yet saved to its store
     struct KvArr { void* p = nullptr; uint64_t page_bytes = 0; };
     int kv_layout(KvArr* out) const;
-    /// A store's pages: `store_ps_` bytes a page, array i at `store_off_[i]` into it (page p of the ring at p % ring)
-    uint8_t* store_at(int id, int i, int64_t page) const { return store_arena_[(size_t) id]->array(0) + (uint64_t) page * store_ps_ + store_off_[i]; }
+    /// A store's pages: one range an array, `store_pb_[i]` bytes a page of array i (page p of the ring at p % ring), so
+    /// the segment table addresses a store's arrays as it does the working state's
+    uint8_t* store_at(int id, int i, int64_t page) const { return store_arena_[(size_t) id]->array((size_t) i) + (uint64_t) page * store_pb_[i]; }
     std::vector<KvArena*> store_arena_;
     /// the pages a store has backed now (a lazy store's range maps with its slot's cells); every page when all are
     int64_t store_mapped(int id) const;
-    uint64_t store_ps_ = 0, store_off_[4] = {};
+    uint64_t store_pb_[4] = {};
     bool lazy_stores_ = false;
     int n_stores_ = 0, cur_ = 0;
     std::vector<int32_t> rope_off_;   ///< per store: the rotary position offset (set_rope_offset)
@@ -386,10 +387,11 @@ private:
     basalt::kernels::QsaSegTable seg_table() const;
     bool stage_target(std::string& err);
     /// the sequence the next K/V writes belong to (a store's own when stores are in place)
-    int writer() const { return seg_on_ ? tgt_ : cur_; }
-    /// stores in place: the sequence the next forwards address (no copy)
+    int writer() const { return seg_on_ && tgt_ != n_stores_ ? tgt_ : cur_; }
+    /// stores in place: the sequence the next forwards address (no copy); a store swapped into st_ goes back first
     bool target(int id, std::string& err) {
         if (id < 0 || id > n_stores_) { err = "mtp: no such K/V store"; return false; }
+        if (cur_ != n_stores_ && !use_store(n_stores_, err)) return false;
         tgt_ = id;
         return true;
     }
