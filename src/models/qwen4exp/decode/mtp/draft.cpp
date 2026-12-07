@@ -25,7 +25,7 @@ bool MtpDrafter::draft(int T, const int32_t* tokens, int64_t p, int a, int32_t* 
 bool MtpDrafter::draft_rows(int T, const int32_t* tokens, int64_t p, int a, int32_t* drafts, std::string& err,
                             float* probs, int* n_drafts) {
     const OnDevice on_device(device_);
-    if (T < 1 || T > std::min(max_t_, basalt::kernels::kVerifyMaxT) || a < 0 || a >= T) {
+    if (T < 1 || T > std::min(max_t_, basalt::kernels::kVerifySegMaxT) || a < 0 || a >= T) {
         err = "mtp: draft arguments out of range";
         return false;
     }
@@ -62,7 +62,7 @@ bool MtpDrafter::draft_rows(int T, const int32_t* tokens, int64_t p, int a, int3
         h_step_[row * 4 + 1] = (int32_t) (cell + 1);
         h_step_[row * 4 + 2] = (int32_t) ((cell + 1) / 4);
         h_step_[row * 4 + 3] = (int32_t) (cell + 1);
-        for (int64_t h = 0; h < NH; ++h) h_pos_[row * NH + h] = (int32_t) cell;
+        for (int64_t h = 0; h < NH; ++h) h_pos_[row * NH + h] = (int32_t) cell + rope_off();
     };
     for (int t = 0; t < T; ++t) {
         h_tok_[t] = tokens[t];
@@ -77,6 +77,7 @@ bool MtpDrafter::draft_rows(int T, const int32_t* tokens, int64_t p, int a, int3
     h_row_[2] = step_cap_;   // the conditional graph's draft cap (0: none), read beside the threshold
     const float cum_th = cum_th_ >= 0.0f ? cum_th_ : draft_cum_base();
     std::memcpy(&h_row_[3], &cum_th, sizeof(float));   // the window's threshold, read by the conditional graph
+    std::memcpy(&h_row_[4], &rule_, sizeof(DraftRule));   // and the rule that replaces it when on
     std::atomic_thread_fence(std::memory_order_seq_cst);
 
     SessionState* const pss = ple_ss_ ? ple_ss_ : ss_;
@@ -127,9 +128,12 @@ bool MtpDrafter::draft_rows(int T, const int32_t* tokens, int64_t p, int a, int3
         if (probs) probs[0] = pj;
         n = 1;
         const float host_th = host_th_ >= 0.0f ? host_th_ : cum_th;
+        const auto keep = [&](const float* q, int j) {
+            return rule_.on > 0.5f ? draft_rule_keep(q, j, rule_) : draft_keep(DraftCumTable::Mtp, q, j, host_th);
+        };
         chain_steps_ = max_steps;
         const int cap = step_cap_ > 0 ? std::min(max_steps, step_cap_) : max_steps;
-        for (int j = 1; j < cap && draft_keep(pr, j - 1, host_th); ++j) {
+        for (int j = 1; j < cap && keep(pr, j - 1); ++j) {
             if (!cond) {   // the conditional graph runs step j on the device by the same comparison
                 if (cudaGraphLaunch(step_exec_[tier_][j], cs_) != cudaSuccess) {
                     cs_busy_ = true;
@@ -152,7 +156,7 @@ bool MtpDrafter::draft_rows(int T, const int32_t* tokens, int64_t p, int a, int3
         }
         // the last draft is a window row only when it passed the cutoff; a row nobody needs would make the window's
         // PLE collect wait for its SSD read
-        if (draft_keep(pr, n - 1, host_th)) prefetch_ple(drafts[n - 1]);
+        if (keep(pr, n - 1)) prefetch_ple(drafts[n - 1]);
         decode_gaps().mark(8);
         // the skipped steps' nodes finish beside the next window; the profile stamps and the logits copy need the end
         const bool sync = !arrived || gstamp_ != nullptr || diag_ != nullptr;

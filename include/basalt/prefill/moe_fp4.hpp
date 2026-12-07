@@ -40,7 +40,8 @@ void quantize_f16(const uint16_t* x, const int32_t* bounds, const int32_t* tile_
 
 /// The plan of a layer's experts all at once (n <= 1024, rows grouped by expert, bounds on the device): tile_off as
 /// plan() gives it, and blk_off[0..n] the first GEMM block (two tiles, 128 rows) of each expert and the total.
-void plan_blocks(const int32_t* bounds, int n, int32_t* tile_off, int32_t* blk_off, void* stream);
+///  With blk_gate (n + 1 entries), also the first gate/up block of each expert in the TMA kernels' wider blocks.
+void plan_blocks(const int32_t* bounds, int n, int32_t* tile_off, int32_t* blk_off, void* stream, int32_t* blk_gate = nullptr);
 /// The most GEMM blocks plan_blocks can give for `rows` rows over n experts.
 inline int64_t max_blocks(int64_t rows, int n) { return (rows + 2 * kTileTokens - 1) / (2 * kTileTokens) + n; }
 
@@ -51,6 +52,8 @@ size_t token_bytes(int64_t tokens, int64_t cols);
 /// gs[tokens]: the same codes and scales quantize() gives every row that reads that token.
 void quantize_tokens(const float* x, int64_t tokens, int64_t cols, int64_t ld, void* a4, float* gs, void* stream,
                      bool two = false);
+/// quantize_tokens (one term) from FP16 rows (uint16_t bits, `ld` values apart).
+void quantize_tokens_f16(const uint16_t* x, int64_t tokens, int64_t cols, int64_t ld, void* a4, float* gs, void* stream);
 
 /// BF16 activations (W4A16): the same NVFP4 weights, read in place and widened exactly to BF16 (an E2M1 value times
 /// its UE4M3 scale has at most six significant bits), against activations rounded only to BF16 (the reference model's
@@ -126,6 +129,7 @@ struct Group {
     void* a4h = nullptr;                    ///< a run's H planes, token scales, tile table and relative bounds
     float* gsh = nullptr;
     int32_t *toh = nullptr, *rel = nullptr; ///< kMaxExperts + 1 entries each
+    int n_embd = 0, ff = 0;                 ///< the expert's input and intermediate widths (the caller's)
     const void* a16x = nullptr;
 };
 /// Runs consecutive experts [i0, i0 + n) of the group (n >= 1): rows of `bounds_host` rows [i0, i0 + n].
@@ -148,6 +152,7 @@ struct Batch {
     const int32_t* bounds = nullptr;        ///< device bounds + e0 (n + 1 absolute row offsets)
     const int32_t* tile_off = nullptr;      ///< device tile_off + e0 (n + 1 absolute tile offsets)
     const int32_t* blk_off = nullptr;       ///< device blk_off + e0 (n + 1 absolute block offsets)
+    const int32_t* blk_gate = nullptr;      ///< device blk_gate + e0 (plan_blocks' blk_gate; the TMA kernels' gate/up blocks)
     const int32_t* ids = nullptr;           ///< row -> token (for gate/up)
     const void* a4x = nullptr;              ///< layer's token planes (quantize_tokens)
     const float* gsx = nullptr;
@@ -158,8 +163,16 @@ struct Batch {
     void* a4h = nullptr;                    ///< H FP4 planes sized for (T * K, ff, E)
     float* gsh = nullptr;                   ///< H token scales sized for (T * K, E)
     float* dm = nullptr;                    ///< [T * K][H] FP32 down output (absolute rows)
+    int n_embd = 0, ff = 0;                 ///< the expert's input and intermediate widths (the caller's; ff 512 or 640 for the BF16 H)
+    /// Widths the TMA kernels take (tma_fits): the down product leaves BF16 rows in dm16 when set, else FP32 rows
+    /// in dm.
+    uint16_t* dm16 = nullptr;
 };
+/// Whether run_batch takes the TMA kernels for these widths.
+bool tma_fits(int n_embd, int ff);
 /// Runs gate/up (SwiGLU -> BF16 H), single-pass BF16->FP4 quantize, and down for the batch on GPU.
 void run_batch(const Batch& b, void* stream);
 
+/// Loads this file's kernels now (their first launch otherwise loads them, milliseconds, inside the first prompt).
+void warm();
 }  // namespace basalt::prefill::fp4

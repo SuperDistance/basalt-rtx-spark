@@ -62,6 +62,11 @@ to `LD_LIBRARY_PATH`, and keep the build out of `/tmp`, which WSL empties.
 
 The tests that need a GPU run on the machine as they do on x86. The AVX tests and benches of the x86 kernels are not built on Arm64.
 
+### Windows on Arm
+
+No release archive: build as in [building on Windows](platforms.md#building-on-windows), from an Arm64 developer prompt
+(`vcvarsarm64.bat`) with the CUDA 13 toolkit for Windows on Arm (13.5 and MSVC 19.52 tested), and serve with an Arm64 Python.
+
 ## What an Arm64 build changes
 
 - **CPU kernels are NEON.** The x86 kernels (AVX2, AVX-512, F16C) are replaced by NEON ones (`cmake/arm64.cmake`). The dot
@@ -154,9 +159,12 @@ What does not pass:
 
 ## Limits
 
+- Windows on Arm: `basalt-bench --community` writes no row there: NVML gives the N1X a memory size, so the bench takes it for a
+  discrete card, whose power limit NVML cannot read.
 - The GPU kernels are the ones of the discrete card, compiled for 12.1; nothing is tuned for the integrated GPU's memory.
 - Output of the NEON kernels is not bit-identical to the x86 kernels: greedy tokens can differ from an x86 build of the same pack
   when experts run on the CPU.
+- No NEON EXL3 kernels: an EXL3 pack is refused on Arm64.
 - No NEON MXFP4 dot: a pack with MXFP4 experts (DeepSeek UD-Q2_K_XL) needs them on the GPU on Arm64.
 
 ## Speed on the RTX Spark N1X
@@ -186,7 +194,7 @@ off, temperature 0, 512 tokens out:
 | 191,231 tokens | 2,387 tok/s (80 s) | 55.1 tok/s |
 | 260,124 tokens | 2,224 tok/s (117 s) | 54.3 tok/s |
 
-`--parallel 4 --slot-full-context` (four slots of 262,144): one stream 63.7 tok/s, two 78.4 together, four 80.1 together. A
+`--max-running 4 --max-context 262144` (four slots of 262,144): one stream 63.7 tok/s, two 78.4 together, four 80.1 together. A
 mixture of experts routes each request to its own experts, so batching saves few weight reads, and the memory bandwidth (LPDDR5X)
 sets the ceiling.
 

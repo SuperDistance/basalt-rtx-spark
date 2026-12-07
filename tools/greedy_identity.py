@@ -45,10 +45,10 @@ BASE = ["--spec", "7", "--max-context", "8192"]
 PINNED = ["--adapt-swaps", "0", "--peer-adapt-swaps", "0"]
 # --slots: drafting and the prompt and conversation caches off, so every run starts from the prompt alone
 SLOTS = 4
-BASE_SLOTS = ["--batch", str(SLOTS), "--spec", "0", "--max-context", "8192", "--prompt-cache", "0",
+BASE_SLOTS = ["--max-running", str(SLOTS), "--spec", "0", "--max-context", "8192", "--prompt-cache", "0",
               "--conversation-cache-mib", "0", "--short-read", "0"]
 # --slots-dirty: drafting and both caches on, as served
-BASE_SLOTS_DIRTY = ["--batch", str(SLOTS), "--spec", "8", "--max-context", "8192", "--short-read", "0"]
+BASE_SLOTS_DIRTY = ["--max-running", str(SLOTS), "--spec", "8", "--max-context", "8192", "--short-read", "0"]
 
 
 def model_arch(model_path: str) -> str | None:
