@@ -43,8 +43,15 @@ bool Prefill::Run::Chunk::Experts::fp4_fused() {
             } else {
                 const int32_t rs = m.host_res && m.cache ? m.host_res[(size_t) l * (size_t) E + (size_t) e] : -1;
                 if (rs < 0) {
-                    err = "prefill: an expert is neither resident nor streamed";
-                    return false;
+                    // an integrated GPU reads a RAM expert where it lies (start_stream left it out of the streamed list)
+                    const uint8_t* mapped = run.direct_ram_experts ? chunk.mapped_fused_blob(l, e) : nullptr;
+                    if (mapped == nullptr) {
+                        err = "prefill: an expert is neither resident nor streamed";
+                        return false;
+                    }
+                    b.blob[e - e0] = mapped;
+                    ++run.direct_ram_groups;
+                    continue;
                 }
                 b.blob[e - e0] = m.cache->device_slot(rs);
                 ++owner.stats_.experts_resident;
