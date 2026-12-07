@@ -99,6 +99,8 @@ Result QfnEngine::slot_kv_back(int b, int64_t positions) {
         if (fresh) basalt::core::slot_state_remap(u);
         return {};
     }
+    // the KV pool's answer to the request (wait or refusal) does not carry this reason
+    if (kv_short) basalt::log::info("basalt serve", "slot %d's request: %s", b, ke.c_str());
     return {kv_short ? Status::Refused : Status::Error, ke};
 }
 
