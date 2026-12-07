@@ -421,11 +421,14 @@ bool QfnEngine::kv_fit(basalt::core::SessionState& s, int64_t cells, std::string
         // are left to the adaptive rounds
         if (cells - had >= kPeerTakeCells && !peer_take(off, e)) return false;
         driver_oom = false;
-        room = read_room();
+        // What the shrink released is room: an integrated GPU's carve-out reading (device_memory.hpp) follows a
+        // mapping when it is made, but can lag an unmap (the written pages stay counted for a while), so a re-read
+        // alone could see no room after any number of shrinks. The larger of the two stands.
+        room = std::max<int64_t>(read_room(), room + (cache_before - (int64_t) xcache.mapped_bytes()));
         // On paged drivers, allow a brief settle read if telemetry still appears short right after unmapping.
         if (add > std::max<int64_t>(0, room) && basalt::platform::gpu_memory_pages()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            room = read_room();
+            room = std::max<int64_t>(room, read_room());
         }
     }
     const int64_t mapped_delta = (int64_t) (basalt::core::session_kv_mapped_bytes(s) - kv_before);
