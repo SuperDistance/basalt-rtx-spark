@@ -6,6 +6,7 @@
 #include <cuda_runtime.h>
 #include <cuda.h>
 #include <algorithm>
+#include <atomic>
 
 namespace basalt::core::vmm {
 namespace {
@@ -103,6 +104,12 @@ bool host_prop(CUmemAllocationProp& prop, size_t& g) {
 }
 }
 
+namespace {
+std::atomic<uint64_t> g_host_mapped{0};   // what alloc_host holds now, every device
+}
+
+uint64_t host_mapped_bytes() { return g_host_mapped.load(std::memory_order_relaxed); }
+
 uint64_t host_granularity() {
     CUmemAllocationProp prop{};
     size_t g = 0;
@@ -151,6 +158,7 @@ uint8_t* alloc_host(uint64_t bytes, uint64_t& mapped) {
         return nullptr;
     }
     mapped = n;
+    g_host_mapped.fetch_add(n, std::memory_order_relaxed);
     return reinterpret_cast<uint8_t*>(p);
 }
 
@@ -160,6 +168,7 @@ void free_host(uint8_t* ptr, uint64_t mapped) {
     for (uint64_t off = 0; off < mapped; off += kHostPieceBytes)
         fns().unmap(p + off, std::min<uint64_t>(kHostPieceBytes, mapped - off));
     fns().address_free(p, mapped);
+    g_host_mapped.fetch_sub(mapped, std::memory_order_relaxed);
 }
 
 uint8_t* reserve(uint64_t bytes) {

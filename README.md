@@ -42,7 +42,7 @@ speed with four concurrent requests, and no request freezing while a cold prompt
 ## Quick start
 
 You need an RTX Spark N1X laptop (128 GB measured; [smaller machines](docs/rtx-spark-setup.md#choose-a-model-and-memory-split)),
-a current NVIDIA driver, the ARM64 Visual C++ runtime, Python 3.10+, and about 120 GB of free disk.
+a current NVIDIA driver, the ARM64 Visual C++ runtime, Python 3.12+, and about 120 GB of free disk.
 
 1. Download the Windows Arm64 ZIP from [Releases](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest) and
    extract it. The CUDA libraries are inside.
@@ -220,7 +220,7 @@ and in removing serving stalls like the one above.
 ## Credits
 
 - [Basalt](https://github.com/jesdga95/basalt) by Jesus Gulfo and contributors (MIT): the engine this fork builds on,
-  currently its v0.6.2 release.
+  currently its v0.7.1 release.
 - [basalt-arm-sm121](https://github.com/yanmindi/basalt-arm-sm121) (MIT): the Arm64 and compute capability 12.1 port it
   builds on.
 - The projects and models Basalt credits in [README.basalt.md](README.basalt.md) and

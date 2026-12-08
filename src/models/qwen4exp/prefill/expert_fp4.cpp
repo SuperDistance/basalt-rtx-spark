@@ -1,4 +1,5 @@
 #include "experts.hpp"
+#include "basalt/core/progress.hpp"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
 #include "basalt/models/qwen4exp/decode/mtp.hpp"
 #include "basalt/models/qwen4exp/decode/layout.hpp"
@@ -18,11 +19,14 @@ bool Prefill::Run::Chunk::Experts::fp4_fused() {
     }
     const int E = (int) m.g->n_expert;
     const Fp4FusedPtrs fp = fp4_fused_ptrs(m.Xq, m.Hq, m.GU, m.T, E);
-    fp4::quantize_tokens(m.mixed, T, N, N, fp.a4x, fp.gsx, m.cs);
+    if (m.mixed32_ok) fp4::quantize_tokens(m.mixed, T, N, N, fp.a4x, fp.gsx, m.cs);
+    else fp4::quantize_tokens_f16(m.mixed_h, T, N, N, fp.a4x, fp.gsx, m.cs);
     fused::group(m.ids, T * K, (int) K, E, fp.grp, m.slot_dev, m.src_dev, m.cs);
     // Tables layout in moe_fused.cu: cnt[E] at offset 0, off[E + 1] immediately after at offset E.
     const int32_t* off_dev = reinterpret_cast<const int32_t*>(fp.grp) + E;
-    fp4::plan_blocks(off_dev, E, fp.tile_off, fp.blk_off, m.cs);
+    fp4::plan_blocks(off_dev, E, fp.tile_off, fp.blk_off, m.cs, fp.blk_gate);
+    // the TMA down product leaves BF16 slot rows in Dm's region
+    const bool tma = fp4::tma_fits((int) N, (int) FF);
     const auto& f = lay.fmt[(size_t) l];
     const size_t per = (size_t) std::min<int>(fp4::kMaxBatch, std::max(1, m.ring / 3));
     size_t k = seq_start[(size_t) l];
@@ -39,8 +43,15 @@ bool Prefill::Run::Chunk::Experts::fp4_fused() {
             } else {
                 const int32_t rs = m.host_res && m.cache ? m.host_res[(size_t) l * (size_t) E + (size_t) e] : -1;
                 if (rs < 0) {
-                    err = "prefill: an expert is neither resident nor streamed";
-                    return false;
+                    // an integrated GPU reads a RAM expert where it lies (start_stream left it out of the streamed list)
+                    const uint8_t* mapped = run.direct_ram_experts ? chunk.mapped_fused_blob(l, e) : nullptr;
+                    if (mapped == nullptr) {
+                        err = "prefill: an expert is neither resident nor streamed";
+                        return false;
+                    }
+                    b.blob[e - e0] = mapped;
+                    ++run.direct_ram_groups;
+                    continue;
                 }
                 b.blob[e - e0] = m.cache->device_slot(rs);
                 ++owner.stats_.experts_resident;
@@ -50,6 +61,7 @@ bool Prefill::Run::Chunk::Experts::fp4_fused() {
         b.bounds = off_dev + e0;
         b.tile_off = fp.tile_off + e0;
         b.blk_off = fp.blk_off + e0;
+        b.blk_gate = fp.blk_gate + e0;
         b.ids = m.src_dev;
         b.a4x = fp.a4x;
         b.gsx = fp.gsx;
@@ -61,10 +73,13 @@ bool Prefill::Run::Chunk::Experts::fp4_fused() {
         b.a4h = fp.a4h;
         b.gsh = fp.gsh;
         b.dm = m.Dm;
+        b.n_embd = (int) N; b.ff = (int) FF;
+        if (tma) b.dm16 = reinterpret_cast<uint16_t*>(m.Dm);
         if (k > k0) {
             wait_issued(k - 1);
             cudaStreamWaitEvent(m.cs, m.copied[(k - 1) % (size_t) m.ring], 0);
         }
+        core::progress_beat();
         fp4::run_batch(b, m.cs);
         if (k > k0) {
             const int rel = (int) ((k - 1) % (size_t) m.ring);
@@ -92,6 +107,7 @@ void Prefill::Run::Chunk::Experts::Group::fp4_flush() {
     fg.down_off = lay.fmt[(size_t) l].down_off;
     fg.tail_off = lay.fmt[(size_t) l].bytes - lay.fmt[(size_t) l].tail;
     fg.h = m.H; fg.dm = m.Dm;
+    fg.n_embd = (int) N; fg.ff = (int) FF;
     fg.a4h = fp.a4h; fg.gsh = fp.gsh; fg.toh = fp.toh; fg.rel = fp.rel;
     if (w16_l) fg.a16x = m.Xq;   // BF16 token rows; H then holds BF16 rows
     fp4::run_group(fg, (int64_t) group_rows_cap((size_t) m.T), m.cs);

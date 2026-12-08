@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         ck(cudaMemcpy(d_dead, dead.data(), dead.size() * 4, cudaMemcpyHostToDevice), "dead up");
         ck(cudaMemcpy(d_steps, steps.data(), steps.size() * 4, cudaMemcpyHostToDevice), "steps up");
         ck(cudaMemset(d_out, 0xFF, (size_t) c.nq * c.max_blocks * 4), "out clear");
-        if (!k::qsa_block_scores_tc(d_pooled, d_dead, d_q, d_steps, c.nq, c.max_blocks, s, d_out, st, active)) {
+        if (!k::qsa_block_scores_tc(d_pooled, (int64_t) D, d_dead, d_q, d_steps, c.nq, c.max_blocks, s, d_out, st, active)) {
             std::printf("%s: qsa_block_scores_tc refused the real geometry\n", c.name);
             return 1;
         }
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
             float best = 1e30f, tot = 0.0f;
             for (int it = 0; it < iters; ++it) {
                 ck(cudaEventRecord(e0, st), "record");
-                k::qsa_block_scores_tc(d_pooled, d_dead, d_q, d_steps, c.nq, c.max_blocks, s, d_out, st, active);
+                k::qsa_block_scores_tc(d_pooled, (int64_t) D, d_dead, d_q, d_steps, c.nq, c.max_blocks, s, d_out, st, active);
                 ck(cudaEventRecord(e1, st), "record");
                 ck(cudaEventSynchronize(e1), "sync");
                 float ms = 0.0f;

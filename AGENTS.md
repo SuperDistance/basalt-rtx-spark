@@ -14,4 +14,6 @@ The C++/CUDA engine is in `src/` and `include/`. Model implementations live in `
 - **No amends, no force-pushes.** Always make new commits.
 - For performance benchmarks, enable the applicable shipped feature flags, record effective settings and verify activation. Run the [feature coverage workloads](benchmarks/feature-coverage.md), including a cold fourth prompt arriving during three active decodes, alongside BetterBench. Report power, join TTFT and incumbent stalls.
 - After each verified performance improvement, compare the current engine with measured competing engines in the README tables and charts, and state the workload and power conditions. Keep comparisons between this project's revisions in the detailed benchmark records.
+- **PR merges.** Use rebase and merge so commit messages keep their titles (prefer rebase and merge for larger commits; squash is fine for smaller commits).
+- **Don't push or publish anywhere** (GitHub, HF, any remote) without the user's approval.
 - **Don't write tools nobody asked for.**

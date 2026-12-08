@@ -35,19 +35,22 @@ ARG CUDA_TAG=13.4.3
 # ------------------------------------------------------------------ build stage
 FROM nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
 
+# Models built into the image (cmake -DBASALT_MODELS): "all" builds every model; a semicolon list of
+# architecture ids from BASALT_BUILTIN_MODELS (see cmake/models.cmake) builds only those, for hosts that serve a subset.
+ARG BASALT_MODELS=all
 # empty: the architecture's default (120 on x86-64, 121 on Arm64); BUILD_JOBS empty: one job per core
 ARG CUDA_ARCHITECTURES=
 ARG BUILD_JOBS=
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates cmake python3 python3-venv \
+        ca-certificates cmake git python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/basalt
 COPY . /opt/basalt/
 
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=all \
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS="${BASALT_MODELS}" \
         ${CUDA_ARCHITECTURES:+-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES}} \
     && cmake --build build -j"${BUILD_JOBS:-$(nproc)}" \
     && python3 -m venv .venv \

@@ -96,11 +96,9 @@ NvmlCards read_nvml() {
                 char u[96] = {0};
                 if (uuid && uuid(h, u, sizeof u) == 0) id = u;
                 int ma = 0, mi = 0;
-                const int cc_rc = cc ? cc(h, &ma, &mi) : -1;
-                if (cc_rc == 0) { c.cc_major = ma; c.cc_minor = mi; }
-                // NVML_ERROR_NOT_SUPPORTED: a device the management library lists that is no CUDA device (the N1X's
-                // NPU). It is no card to choose from, and CUDA_VISIBLE_DEVICES does not number it.
-                if (cc_rc == 3) continue;
+                const int got = cc ? cc(h, &ma, &mi) : -1;
+                if (got == 3) continue;   // NVML_ERROR_NOT_SUPPORTED: no compute capability, not a CUDA card (an NPU)
+                if (got == 0) { c.cc_major = ma; c.cc_minor = mi; }
                 MemInfo m{};
                 if (mem && mem(h, &m) == 0) c.vram = m.total;
                 unsigned width = 0, mhz = 0;
@@ -381,7 +379,8 @@ std::string gpu_plan_json(const std::vector<GpuCard>& visible, const GpuChoice& 
     return "{" + (arch.empty() ? std::string() : "\"arch\":" + json_str(arch) + ",\"model\":" + json_str(model_name) + ",\"community_kv\":" + json_str(community_kv) + ",\"quality_flags\":" + json_str(quality_flags) +
                                      ",\"quality_window\":\"" + std::to_string(quality_window) + "\",\"lossy\":" + json_str(lossy) + ",\"spec\":" +
                                      std::to_string(spec) + ",\"max_context\":" + std::to_string(max_context) + ",") + "\"devices\":" + json_str(devices) + ",\"cards\":[" + cards + "],\"mode\":" + json_str(gpu_mode_name(c.mode)) + ",\"shares\":[" + shares + "],\"notes\":[" + notes +
-           "],\"warning\":" + json_str(c.warning) + ",\"error\":" + json_str(c.error) + "}";
+           "],\"warning\":" + json_str(c.warning) + ",\"error\":" + json_str(c.error) +
+           ",\"visible_count\":" + std::to_string(visible.size()) + "}";
 }
 
 bool select_gpus(const std::string& text, const std::string& mode_text, const std::string& share_text, const char* label,

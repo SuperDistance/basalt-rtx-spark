@@ -522,21 +522,16 @@ void write_crash_backtrace() noexcept {
 
 void on_terminate() noexcept {
     if (!g_crash_logged.exchange(true, std::memory_order_relaxed)) {
-        // The text is copied out inside the handler: rethrow_exception may throw a copy of the exception (MSVC does),
-        // which dies with the catch clause and takes what() with it.
-        char what[160] = "unknown exception";
-        try {
-            if (const std::exception_ptr ep = std::current_exception()) std::rethrow_exception(ep);
-        } catch (const std::exception& e) {
-            const char* w = e.what();
-            size_t i = 0;
-            for (; w != nullptr && w[i] != 0 && i + 1 < sizeof what; ++i) what[i] = w[i];
-            if (i > 0) what[i] = 0;
-        } catch (...) {
-        }
         CrashBuf b;
         b.puts("basalt crash: error: unhandled exception (");
-        b.puts(what);
+        try {
+            if (const std::exception_ptr ep = std::current_exception()) std::rethrow_exception(ep);
+            b.puts("unknown exception");
+        } catch (const std::exception& e) {
+            b.puts(e.what());   // inside the catch: the object rethrown can be a copy that ends with it
+        } catch (...) {
+            b.puts("unknown exception");
+        }
         b.putc(')');
         append_crash_stage(b, true);
         b.putc('\n');

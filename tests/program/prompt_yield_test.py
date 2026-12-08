@@ -143,7 +143,7 @@ def main() -> int:
                 row = struct.pack("<2304f", *(scale * (i % 23 - 11) for i in range(2304)))
                 path.write_bytes(header + row * (image_end - image_start))
             extra = ["--vision-external", "--image-pad-id", str(image_token), "--prompt-cache-root", "0", *extra]
-        eng = Engine([args.engine, "--model", args.model, "--serve", "--batch", "2", "--prompt-cache", "2",
+        eng = Engine([args.engine, "--model", args.model, "--serve", "--max-running", "2", "--prompt-cache", "2",
                       "--turn-token", "9", "--prompt-cache-root", "2048", "--max-context", "80000", *extra],
                      Path(tmp) / "engine.log")
         try:
