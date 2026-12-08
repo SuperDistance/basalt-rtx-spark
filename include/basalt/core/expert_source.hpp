@@ -306,6 +306,13 @@ public:
     void repin_start(int threads);
     bool repin_wait(const void* p, uint64_t n) const;
     bool repin_finish(std::string& err);
+    /// PARK: the RAM copy's memory goes back to the OS with its commit, its addresses (host and device) kept; only a
+    /// copy allocated through host VMM can.  plan_unpark_ram maps it again and adds to `plan` the file reads that
+    /// fill it as the start's pass did.  Nothing may read the copy in between.
+    uint64_t parkable_ram_bytes() const;
+    bool park_ram(std::string& err);
+    bool plan_unpark_ram(LoadPlan& plan, uint64_t& bytes, std::string& err);
+    bool ram_parked() const { return ram_parked_; }
     /// Lend-region slots whose experts the compact copy holds (the last ones of the cache).
     int64_t resident_lent_slots() const { return complement_lent_slots_; }
 
@@ -449,6 +456,7 @@ private:
     std::vector<uint64_t> complement_offsets_;
     bool complement_pinned_ = false;
     bool unpinned_ = false;                   ///< SLEEP dropped the copy's registration; WAKE puts it back
+    bool ram_parked_ = false;                 ///< PARK unmapped the copy's memory; UNPARK maps and reads it again
     std::vector<uint64_t> pin_units_;         ///< registered again in these ranges: starts into the arena, then the end
     std::unique_ptr<std::atomic<int>[]> pin_state_;   ///< per range: 0 waiting, 1 registered, 2 refused
     std::atomic<size_t> pin_next_{0};

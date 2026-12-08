@@ -13,6 +13,7 @@ void QfnEngine::save_profile(const char* why) {
     std::vector<uint8_t> resident(host_res.size(), 0);
     for (size_t i = 0; i < host_res.size(); ++i) resident[i] = host_res[i] >= 0;
     for (const auto& p : pending) resident[(size_t) p.first] = 1;
+    for (const auto& p : parked_res) resident[(size_t) p.first] = 1;   // parked (a QUIT before UNPARK): as it was at the PARK
     std::string e;
     const auto ranked = basalt::core::rank_learned_profile(g.n_layers, g.n_expert, resident, heat,
                                                            profile_loaded);

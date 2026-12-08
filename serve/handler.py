@@ -655,9 +655,25 @@ def make_handler(target: Service | Router):
                 if not isinstance(req, dict):
                     raise ValueError("send a JSON object")
                 if path in ("/sleep", "/wake"):
-                    if req:
-                        raise ValueError("send an empty JSON object")
-                    result = router.sleep_control(wake=path == "/wake")
+                    wait_s, hold, queue = 0.0, True, False
+                    extra = set(req) - ({"wait_s", "hold", "queue"} if path == "/sleep" else set())
+                    if extra:
+                        raise ValueError("send an empty JSON object" if path == "/wake" else
+                                         "POST /sleep takes only wait_s (seconds, 0-3600), hold and queue (true or false)")
+                    if "queue" in req:
+                        if not isinstance(req["queue"], bool):
+                            raise ValueError("queue must be true or false")
+                        queue = req["queue"]
+                    if "wait_s" in req:
+                        w = req["wait_s"]
+                        if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 <= w <= 3600:
+                            raise ValueError("wait_s must be a number of seconds from 0 to 3600")
+                        wait_s = float(w)
+                    if "hold" in req:
+                        if not isinstance(req["hold"], bool):
+                            raise ValueError("hold must be true or false")
+                        hold = req["hold"]
+                    result = router.sleep_control(wake=path == "/wake", wait_s=wait_s, hold=hold, queue=queue)
                     code = (200 if result in ("asleep", "awake") else 409 if result == "busy"
                             else 501 if result == "unsupported" else 503)
                     self._json(code, {"status": result})

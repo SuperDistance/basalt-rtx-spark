@@ -173,6 +173,10 @@ public:
     int init();
     int init_slots();
     int batch_check(basalt::model::Started& started);
+    /// PARK and UNPARK (park.cpp), through the loaded model: the expert cache's VRAM, the FP16 copies and the RAM copy
+    /// go back to the machine, and UNPARK reads them back from the model file.  0 bytes: this engine cannot park.
+    uint64_t parkable_weight_bytes() const;
+    basalt::model::Result park_weights(bool down);
 
 private:
     friend class QfnSession;
@@ -396,6 +400,12 @@ private:
     int64_t kv_ceiling_sent = -1;   // the elastic KV's ceiling the server was last told (INFO elastic_kv_ceiling)
     void* dense_f16 = nullptr;      // the prompt path's dense projections as FP16 copies (dense_f16_build)
     bool dense_f16_retry = false;   // dropped for a VRAM give-back: made again once a VRAM command leaves room for them
+    uint64_t dense_f16_bytes = 0;   // what the FP16 copies hold (dense_f16_build)
+    bool weights_parked = false;    // PARK released the expert cache; only UNPARK comes next
+    std::vector<std::pair<int32_t, int32_t>> parked_res{};   // (residency index, slot) PARK released; UNPARK reads them back
+    int64_t parked_mapped = 0;      // the expert cache's mapped bytes when it was parked
+    uint64_t parked_bytes = 0;      // what PARK handed back (reported again at UNPARK)
+    uint64_t parked_ram = 0;        // the RAM copy's bytes PARK handed back
     /// the last kv_fit, graph_room or df_rings refused for want of room (it waits or is refused), not for an error
     bool kv_short{};
     bool kv_keep_routed{};   // an admission while slots decode: a shrink keeps their routed experts

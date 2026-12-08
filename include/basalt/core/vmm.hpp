@@ -22,6 +22,10 @@ uint8_t* alloc_host(uint64_t bytes, uint64_t& mapped);
 void free_host(uint8_t* ptr, uint64_t mapped);
 /// The bytes alloc_host holds now (host memory the GPU maps; an integrated GPU's adapter counts them as its own).
 uint64_t host_mapped_bytes();
+/// The physical memory of an alloc_host range goes back (the range stays reserved); remap_host maps fresh memory at the
+/// same addresses (its bytes are undefined until written).  remap_host leaves nothing mapped when it fails.
+bool unmap_host(uint8_t* ptr, uint64_t mapped);
+bool remap_host(uint8_t* ptr, uint64_t mapped);
 /// Reserves `bytes` of address space (a multiple of the granularity); null on failure.
 uint8_t* reserve(uint64_t bytes);
 void release_range(uint8_t* va, uint64_t bytes);

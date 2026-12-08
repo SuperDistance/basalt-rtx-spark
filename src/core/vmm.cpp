@@ -171,6 +171,55 @@ void free_host(uint8_t* ptr, uint64_t mapped) {
     g_host_mapped.fetch_sub(mapped, std::memory_order_relaxed);
 }
 
+// PARK of a RAM tier: the pieces' physical memory goes back to the OS (and its commit with it); the address range
+// stays reserved, so every alias of it (the device's included) is valid again once remap_host maps it back.  The
+// pieces it unmaps leave host_mapped_bytes, so an integrated GPU's free memory does not count them out while they are
+// gone (a piece unmapped before is not counted twice: its unmap fails).
+bool unmap_host(uint8_t* ptr, uint64_t mapped) {
+    if (!ptr || !mapped) return false;
+    const Fns& v = fns();
+    auto p = reinterpret_cast<CUdeviceptr>(ptr);
+    bool ok = true;
+    for (uint64_t off = 0; off < mapped; off += kHostPieceBytes) {
+        const uint64_t piece = std::min<uint64_t>(kHostPieceBytes, mapped - off);
+        if (v.unmap(p + off, piece) == CUDA_SUCCESS) g_host_mapped.fetch_sub(piece, std::memory_order_relaxed);
+        else ok = false;
+    }
+    return ok;
+}
+
+bool remap_host(uint8_t* ptr, uint64_t mapped) {
+    const Fns& v = fns();
+    CUmemAllocationProp prop{};
+    size_t g = 0;
+    if (!ptr || !mapped || !host_prop(prop, g)) return false;
+    const int dev = current_device();
+    auto p = reinterpret_cast<CUdeviceptr>(ptr);
+    uint64_t off = 0;
+    for (; off < mapped;) {
+        const uint64_t piece = std::min<uint64_t>(kHostPieceBytes, mapped - off);
+        CUmemGenericAllocationHandle h;
+        CUresult error = v.create(&h, piece, &prop, 0);
+        if (error == CUDA_SUCCESS) {
+            error = v.map(p + off, piece, 0, h, 0);
+            v.release(h);
+            if (error == CUDA_SUCCESS) {
+                CUmemAccessDesc a[] = {{prop.location, CU_MEM_ACCESS_FLAGS_PROT_READWRITE},
+                    {{CU_MEM_LOCATION_TYPE_DEVICE, dev}, CU_MEM_ACCESS_FLAGS_PROT_READWRITE}};
+                if (v.set_access(p + off, piece, a, 2) == CUDA_SUCCESS) { off += piece; continue; }
+                v.unmap(p + off, piece);
+            }
+        }
+        basalt::log::warn("basalt memory", "host VMM remap at %.2f of %.2f GiB failed (driver code %d)",
+                          off / 1073741824.0, mapped / 1073741824.0, (int) error);
+        for (uint64_t at = 0; at < off; at += kHostPieceBytes)
+            v.unmap(p + at, std::min<uint64_t>(kHostPieceBytes, off - at));
+        return false;
+    }
+    g_host_mapped.fetch_add(mapped, std::memory_order_relaxed);
+    return true;
+}
+
 uint8_t* reserve(uint64_t bytes) {
     const Fns& v = fns();
     CUdeviceptr va = 0;

@@ -62,4 +62,28 @@ int serve_subcommand(int argc, char** argv) {
     return 1;
 }
 
+/// `basalt park|unpark|status [--port N] [--host H] [--model M] [--wait S] [--wake-on-request] [--json] [--python PY]`:
+/// controls a running `basalt serve` over its HTTP API (serve/control.py).  Only returns on failure.
+int control_subcommand(int argc, char** argv) {
+    std::string python;
+    std::vector<std::string> extra = {argv[1]};
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--python" && i + 1 < argc) python = argv[++i];
+        else extra.push_back(a);
+    }
+    const std::string src_dir = basalt::platform::install_root();
+    if (src_dir.empty()) { basalt::log::error("basalt", "cannot find the directory above this binary"); return 1; }
+    if (python.empty()) python = basalt::platform::python_interpreter(src_dir);
+    if (basalt::platform::set_working_dir(src_dir) != 0) {
+        basalt::log::error("basalt", "cannot enter %s", src_dir.c_str());
+        return 1;
+    }
+    std::vector<std::string> args = {python, "-m", "serve.control"};
+    args.insert(args.end(), extra.begin(), extra.end());
+    basalt::platform::exec_replacing(args);
+    basalt::log::error("basalt", "cannot run %s: %s", python.c_str(), std::strerror(errno));
+    return 1;
+}
+
 }  // namespace basalt::program::cli
