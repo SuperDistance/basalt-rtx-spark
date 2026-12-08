@@ -14,9 +14,11 @@ namespace basalt::models::qwen4exp::serve {
 
 // THE DENSE PROJECTIONS' FP16 COPIES. The prompt path multiplies every native dense projection (GDN, QSA, shared
 // expert) in FP16, dequantizing its blocks into the scratch first, for every chunk: at a short chunk that traffic is
-// most of the projection's time. When the VRAM left after loading holds the copies with every session's KV at full
-// context and a margin besides, they are made once and the products read them instead (Gemm::native: the same
-// products, so the same bits). A VRAM give-back drops them first; they come back when the room does.
+// most of the projection's time. When the VRAM left after loading holds the copies with the reserve and 2 GiB
+// besides, they are made and the products read them instead (Gemm::native: the same products, so the same bits).
+// They are the first thing the elastic KV takes back (kv_fit) and a VRAM give-back drops them first; they come back
+// between requests once the room does, with 4 GiB more to spare so the next KV growth does not drop them again at
+// once.  --exp f16_elastic=0 keeps the older rule: room for every session's KV at full context besides them.
 void QfnEngine::dense_f16_build() {
     if (dense_f16 != nullptr || multi_gpu || !stages.empty() || o.prefill_chunk <= 0 || kv_floor <= 0) return;
     static const char* const kNames[] = {"attn_qkv.weight", "attn_gate.weight", "ssm_out.weight", "attn_q.weight",
@@ -36,7 +38,8 @@ void QfnEngine::dense_f16_build() {
         }
     }
     if (refs.empty()) return;
-    // every session's KV at full context, the reserve and 2 GiB stay free besides the copies
+    // the reserve and 2 GiB stay free besides the copies (with --exp f16_elastic=0, every session's KV at full context too)
+    static const bool elastic = basalt::core::exp_flag("f16_elastic", 1.0) != 0.0;
     std::vector<basalt::core::SessionState*> sess = {&ss};
     for (size_t b = 0; !bslot_ss.empty() && b < bslot_ss[0].size(); ++b)
         if (bslot_ss[0][b].get() != &ss) sess.push_back(bslot_ss[0][b].get());
@@ -44,12 +47,13 @@ void QfnEngine::dense_f16_build() {
     for (const basalt::core::SessionState* s : sess) kv_full += (int64_t) basalt::core::session_kv_grow_bytes(*s, s->max_cells);
     size_t free_b = 0, total_b = 0;
     basalt::core::device_mem_info(&free_b, &total_b);
-    const int64_t keep = ((int64_t) o.vram_reserve_mib << 20) + kv_full + (2ll << 30);
+    const int64_t keep = ((int64_t) o.vram_reserve_mib << 20) + (elastic ? 0 : kv_full) +
+                         ((elastic && dense_f16_retry ? 6ll : 2ll) << 30);
     if ((int64_t) free_b - keep < (int64_t) total) {
         if (dense_f16_retry) return;
         basalt::log::info("basalt prefill", "dense projections dequantized per chunk: their FP16 copies (%.2f GiB) do "
-                          "not fit beside the KV at full context (%.2f GiB of %.2f GiB free)",
-                          (double) total / 1073741824.0, (double) kv_full / 1073741824.0, (double) free_b / 1073741824.0);
+                          "not fit (%.2f GiB to keep free beside them, %.2f GiB free)",
+                          (double) total / 1073741824.0, (double) keep / 1073741824.0, (double) free_b / 1073741824.0);
         return;
     }
     void* base = nullptr;
@@ -80,6 +84,12 @@ void QfnEngine::dense_f16_build() {
     dense_f16_retry = false;
     basalt::log::info("basalt prefill", "dense projections: %zu FP16 copies in VRAM (%.2f GiB), not dequantized per chunk",
                       copies.size(), (double) total / 1073741824.0);
+}
+
+// Between requests, while no slot decodes and no prompt is being read: the copies the elastic KV or a give-back took
+// back are made again once the room is there.  (A parked engine takes no request; UNPARK makes them itself.)
+void QfnEngine::between_requests() {
+    if (dense_f16_retry && !weights_parked && reading_.empty()) dense_f16_build();
 }
 
 void QfnEngine::dense_f16_drop() {

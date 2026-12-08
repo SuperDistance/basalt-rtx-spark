@@ -62,6 +62,7 @@ basalt::model::Result QfnEngine::park_weights(bool down) {
         // a read's own buffers kept for an admission that would have followed go back too: none follows now
         keep_own_ = false;
         release_kept_own();
+        parked_f16 = dense_f16 != nullptr;
         dense_f16_drop();
         if (!xcache.shrink(0, e)) return {Status::Error, "PARK: " + e};   // (the caller ends the engine on an error)
         for (const auto& [i, slot] : parked_res) host_res[(size_t) i] = basalt::core::kNotResident;
@@ -129,6 +130,10 @@ basalt::model::Result QfnEngine::park_weights(bool down) {
     relend();
     weights_parked = false;
     const double read_ms = since_ms(t0);
+    // the VRAM is as it was at the PARK: copies that were there then come back by the start's rule (the reserve and
+    // 2 GiB), not by the 6 GiB a drop for the KV waits for
+    if (parked_f16) dense_f16_retry = false;
+    parked_f16 = false;
     dense_f16_build();
     basalt::log::info("basalt serve", "UNPARK: %zu experts (%.2f GiB) read back into the cache and %.2f GiB into the RAM "
                       "copy in %.0f ms (%.0f MB/s), %zu left out, ready in %.0f ms",

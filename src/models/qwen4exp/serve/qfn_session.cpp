@@ -425,6 +425,7 @@ uint64_t QfnSession::kv_room_wanted(int64_t positions) { return e_.slot_room_wan
 uint64_t QfnSession::prompt_room_wanted(int64_t tokens) { return e_.read_room_wanted(tokens); }
 
 void QfnSession::kv_room_take() { e_.room_take(); }
+void QfnSession::between_requests() { e_.between_requests(); }
 
 int64_t QfnSession::kv_ceiling() { return e_.kv_ceiling(); }
 

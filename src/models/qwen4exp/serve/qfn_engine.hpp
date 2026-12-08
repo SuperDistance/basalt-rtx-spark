@@ -399,13 +399,14 @@ private:
     std::chrono::steady_clock::time_point kv_mapped_at{};   // last session_kv_map timestamp (paged-driver telemetry settles after)
     int64_t kv_ceiling_sent = -1;   // the elastic KV's ceiling the server was last told (INFO elastic_kv_ceiling)
     void* dense_f16 = nullptr;      // the prompt path's dense projections as FP16 copies (dense_f16_build)
-    bool dense_f16_retry = false;   // dropped for a VRAM give-back: made again once a VRAM command leaves room for them
+    bool dense_f16_retry = false;   // dropped for the elastic KV or a VRAM give-back: made again between requests once they fit
     uint64_t dense_f16_bytes = 0;   // what the FP16 copies hold (dense_f16_build)
     bool weights_parked = false;    // PARK released the expert cache; only UNPARK comes next
     std::vector<std::pair<int32_t, int32_t>> parked_res{};   // (residency index, slot) PARK released; UNPARK reads them back
     int64_t parked_mapped = 0;      // the expert cache's mapped bytes when it was parked
     uint64_t parked_bytes = 0;      // what PARK handed back (reported again at UNPARK)
     uint64_t parked_ram = 0;        // the RAM copy's bytes PARK handed back
+    bool parked_f16 = false;        // PARK dropped the FP16 copies: UNPARK makes them again by the start's rule
     /// the last kv_fit, graph_room or df_rings refused for want of room (it waits or is refused), not for an error
     bool kv_short{};
     bool kv_keep_routed{};   // an admission while slots decode: a shrink keeps their routed experts
@@ -501,6 +502,7 @@ private:
     void kv_ceiling_note();
     void dense_f16_build();
     void dense_f16_drop();
+    void between_requests();
     void pin_file_experts();
     bool move_routed_below(int64_t first, const char* why, std::string& e,
                            const std::vector<serve_loans::LentEntry>* lent_out = nullptr);

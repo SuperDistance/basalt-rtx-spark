@@ -77,6 +77,23 @@ A/B, prompt read in ms:
 | ~420 | 318-338 | 283-296 |
 | ~2K | 1,034-1,063 | 985-999 |
 
+On 0.6.2 the copies never fit on the N1X: four slots' KV at full context (13.7 GiB) is more than the 10.8 GiB the
+elastic KV leaves free after loading, so every prompt was dequantized per chunk again. The copies are now made when the
+reserve and 2 GiB fit beside them, and the elastic KV takes them back before anything else when a conversation's KV
+needs the room (`kv_fit`). They come back between requests once the room is there again with 6 GiB to spare, so the
+next KV growth does not drop them at once; on 0.7.1 that is before a request that starts while no slot decodes. The
+copies a park dropped come back at the unpark by the first rule, since the VRAM is as it was. `--exp f16_elastic=0`
+keeps the old rule. BetterBench 0.6.1 on the N1X with 0.6.2, same build, one run each (not yet run again on 0.7.1):
+
+| | Copies kept by the old rule (none made) | Elastic copies |
+| --- | ---: | ---: |
+| 2K prompt read | 853 ms | 811 ms |
+| C3 first token, median | 433 ms | 396 ms |
+| C4 first token, median | 473 ms | 447 ms |
+| C4 aggregate | 123.7 tok/s | 126.6 tok/s |
+
+Greedy replies to three prompts and to a 6K-token prompt are the same text with and without the copies.
+
 BF16 copies of the hyper-connection matrices (held as 8-bit copies) did not change the read time at any of these
 sizes and were left out.
 
