@@ -7,7 +7,7 @@ Run **Qwen3.8-Flash-Next**, a ~120B-parameter mixture-of-experts model, entirely
 together, and nothing leaves the machine.
 
 **New: Qwen4-35B-A3B** (35B parameters, 3B active per token), the pick for RTX Spark machines with 48 to 64 GB. On
-its `NVFP4` pack it decodes **117 tok/s** for one chat and **240 tok/s** across four, and reads a cold prompt at
+Basalt's `NVFP4` pack it decodes **117 tok/s** for one chat and **240 tok/s** across four, and reads a cold prompt at
 **5,049 tok/s**, in about 22 GiB of GPU memory. [Qwen4-35B-A3B](#qwen4-35b-a3b)
 
 **The goal:** the fastest Qwen3.8-Flash-Next on RTX Spark devices running Windows on Arm, while keeping decent decode
@@ -19,7 +19,7 @@ speed with four concurrent requests, and no request freezing while a cold prompt
 ![CUDA sm_121](https://img.shields.io/badge/CUDA-sm__121-426417)
 
 **[⬇ Download for Windows Arm64](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest)** ·
-[Quick start](#quick-start) · [Results](#results) · [Which quant?](#which-quant) · [Qwen4-35B-A3B](#qwen4-35b-a3b-for-32-and-64-gb-machines) · [How it gets its speed](#how-it-gets-its-speed)
+[Quick start](#quick-start) · [Results](#results) · [Which quant?](#which-quant) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [How it gets its speed](#how-it-gets-its-speed)
 
 <p>
   <a href="docs/showcase/realtime-chat"><img src="docs/showcase/realtime-chat/chat.webp" width="49%" alt="One chat streaming in real time on the laptop: 970 tokens in 9.29 s, 106 tok/s decode, first token 0.12 s."></a>
@@ -45,17 +45,32 @@ speed with four concurrent requests, and no request freezing while a cold prompt
 
 ### Qwen4-35B-A3B
 
-![Qwen4-35B-A3B on this project, NVFP4 pack and one UD-IQ3_XXS row for the same quant as llama.cpp. Single-chat decode on the chat scenario: 117.0 output tok/s on the 128 GB laptop and 112.9 at a 32 GiB GPU budget, as on a 64 GB machine; UD-IQ3_XXS, the quant llama.cpp runs, 120.9. Native llama.cpp b13043 on the 128 GB laptop: 66.4 on UD-IQ3_XXS and 62.4 on UD-Q4_K_XL. Four-chat output: 239.7, 231.4 and 187.2 against 142.0 and 102.8. Cold prompt reads at the 2K target: 5,049, 5,046 and 2,791 against 1,757 and 1,838.](benchmarks/img/a3b-overview.svg)
+![Qwen4-35B-A3B on this project, Basalt's NVFP4 pack and one UD-IQ3_XXS row for the same quant as llama.cpp. Single-chat decode on the chat scenario: 117.0 output tok/s on the 128 GB laptop and 112.9 at a 32 GiB GPU budget, as on a 64 GB machine; UD-IQ3_XXS, the quant llama.cpp runs, 120.9. Native llama.cpp b13043 on the 128 GB laptop: 66.4 on UD-IQ3_XXS and 62.4 on UD-Q4_K_XL. Four-chat output: 239.7, 231.4 and 187.2 against 142.0 and 102.8. Cold prompt reads at the 2K target: 5,049, 5,046 and 2,791 against 1,757 and 1,838.](benchmarks/img/a3b-overview.svg)
+
+| Machine | Pack | Decode, chat / code / prose (tok/s) | 4 chats (tok/s) | First token | Prompt read, 2K (tok/s) | GPU memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 64 GB · 32 GiB for the GPU | Basalt `NVFP4` | 112.9 / 133.1 / 103.3 | 231.4 | 169 ms | 5,046 | 22.2 GiB |
+| 32 GB · 16 GiB for the GPU, 6 GiB of experts in RAM | Unsloth `UD-IQ3_XXS` | 94.8 / 134.4 / 90.1 | 130.4 | 264 ms | 2,709 | 13.8 GiB |
 
 - **Against llama.cpp on this laptop:** 1.8× the single-chat decode (117.0 against 66.4 tok/s), 1.7× the four-chat
   output (239.7 against 142.0) and 2.7× the cold prompt read (5,049 against 1,838 tok/s), llama.cpp on its fastest
   GGUF quant for each. On the same `UD-IQ3_XXS` quant this project decodes one chat at 120.9 tok/s, 1.8× llama.cpp.
   Native vLLM for RTX Spark (0.2.1, on vLLM 0.32) does not load Qwen4-35B-A3B yet, so it has no row here.
-- **Sized for 48 and 64 GB machines.** The `NVFP4` pack takes about 22 GiB of GPU memory. Capped at a 32 GiB GPU
-  budget, as on a 64 GB machine, it keeps 96% of its single-chat and four-chat speed. Flags for each size, and the
-  quant for 32 GB machines, are in the [setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split).
+- **The quants.** Qwen publishes this model in BF16 and FP8 only. `NVFP4` is Basalt's own pack, made from Qwen's
+  BF16 weights (NVFP4 experts, int8 dense layers, both drafters in the file):
+  [pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt). `UD-IQ3_XXS` is Unsloth's GGUF, converted with
+  `convert.py`: [GGUFs](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). On a 32 GB machine pick `UD-IQ3_XXS`: its
+  smaller experts keep more of the model on the GPU, so it decodes 1.4–1.7× as fast as `NVFP4` there. Flags for each
+  size are in the [setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split) ·
+  [model guide](docs/models/qwen4-35b-a3b.md)
 - **Same output with drafting on.** With the whole model on the GPU, greedy text is identical with the DFlash 2
-  drafter on and off. [Every quant, budget and how they were measured](#qwen4-35b-a3b-for-32-and-64-gb-machines)
+  drafter on and off and from run to run. On a 32 GB machine some experts are computed by the CPU and their placement
+  moves between runs, so the text can differ between runs, as upstream
+  [documents](docs/precision/quality.md#greedy-identity).
+- **How measured.** On the 128 GB laptop at a 64 GiB GPU / 64 GiB host split, December 6–8. The table's GPU budgets are
+  capped with `--vram-reserve-mib` (and `--resident-budget-gib 6` for 32 GB) to stand in for the smaller machines; the
+  chart's 128 GB rows have no cap. BetterBench pieces (decode by prompt type, four chats, a 2K cold prompt), each
+  started on a cool GPU, INT8 KV, DFlash 2 drafting. GPU memory is the whole device after load.
 
 ## Quick start
 
@@ -173,49 +188,6 @@ was 36.8–42.4 W and 38.4–41.4 W. The Arm64 port used FP16 KV for its NVFP4-D
 [Arm64 port fixtures](docs/arm64.md#speed-on-the-rtx-spark-n1x)
 
 </details>
-
-## Qwen4-35B-A3B for 32 and 64 GB machines
-
-Qwen4-35B-A3B (35B parameters, 3B active per token) runs on this project from v0.7.1-rtx-spark.1, with the DFlash 2
-block drafter. Its weights are about a third of Flash-Next's, so it fits machines with less memory.
-
-These runs are on the 128 GB laptop at a 64 GiB GPU / 64 GiB host split, December 6–8. The 32 and 16 GiB budgets cap
-the GPU with `--vram-reserve-mib` to stand in for smaller machines. The 32 GB rows also hold at most 6 GiB of experts
-in RAM (`--resident-budget-gib 6`) and read the rest from the model file.
-
-| Quant (pack) | GPU budget | Decode, chat / code / prose (tok/s) | 4 chats (tok/s) | First token | Prompt read, 2K (tok/s) | GPU memory |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `NVFP4` (published pack) | full | **117.0** / 137.2 / **109.9** | **239.7** | **169 ms** | **5,049** | 22.0 GiB |
-| `NVFP4` (published pack) | 32 GiB | 112.9 / 133.1 / 103.3 | 231.4 | 169 ms | 5,046 | 22.2 GiB |
-| `NVFP4` (published pack) | 16 GiB | 94.7 / 127.3 / 95.7 | 157.7 | 181 ms | 4,846 | 11.0 GiB |
-| `UD-IQ3_XXS` (Unsloth GGUF) | full | 120.9 / **156.9** / 96.4 | 187.2 | 251 ms | 2,791 | 21.0 GiB |
-| `UD-IQ3_XXS` (Unsloth GGUF) | 32 GiB | 117.7 / 154.8 / – | 189.6 | 251 ms | 2,816 | 18.3 GiB |
-| `UD-IQ3_XXS` (Unsloth GGUF) | 16 GiB | 103.3 / 137.8 / 90.7 | 128.9 | 269 ms | 2,692 | 13.6 GiB |
-| `UD-Q4_K_XL` (Unsloth GGUF) | full | 112.4 / 141.9 / 87.1 | 168.7 | 298 ms | 2,289 | 27.8 GiB |
-| `UD-Q4_K_XL` (Unsloth GGUF) | 32 GiB | 111.1 / 150.7 / – | 172.9 | 300 ms | 2,482 | 25.2 GiB |
-| `UD-Q4_K_XL` (Unsloth GGUF) | 16 GiB | 84.5 / 101.2 / 78.4 | 104.7 | 324 ms | 2,423 | 10.6 GiB |
-| 32 GB machine · `UD-IQ3_XXS` | 16 GiB, 6 GiB RAM | **94.8 / 134.4 / 90.1** | **130.4** | **264 ms** | 2,709 | 13.8 GiB |
-| 32 GB machine · `NVFP4` | 16 GiB, 6 GiB RAM | 65.6 / 79.1 / 65.6 | 106.5 | 496 ms | **3,027** | 10.7 GiB |
-| 32 GB machine · `UD-Q4_K_XL` | 16 GiB, 6 GiB RAM | 62.2 / 94.0 / 56.8 | 88.8 | 774 ms | 1,683 | 9.7 GiB |
-| Reference: llama.cpp b13043 · `UD-IQ3_XXS` | full | 66.4 / 66.4 / 68.4 | 142.0 | 246 ms | 1,757 | 23.6 GiB |
-| Reference: llama.cpp b13043 · `UD-Q4_K_XL` | full | 62.4 / 64.3 / 64.8 | 102.8 | 253 ms | 1,838 | 30.4 GiB |
-
-- **Which quant.** With 32 GiB or more for the GPU, the published `NVFP4` pack serves four chats fastest and reads
-  prompts 1.8–2.2× as fast as the GGUF quants; `UD-IQ3_XXS` decodes one chat fastest on chat and code. On a 32 GB machine
-  pick `UD-IQ3_XXS`: its smaller experts keep more of the model in the 16 GiB GPU budget and 6 GiB of RAM, so it
-  decodes 1.4–1.7× as fast as `NVFP4` there.
-- **Against llama.cpp**, on the same laptop and quant: 1.8–2.4× the single-chat decode on chat and code and
-  1.3–1.4× on prose (`UD-IQ3_XXS` and `UD-Q4_K_XL`), and 1.3–1.6× four-chat output, with less GPU memory.
-- **Same output with drafting on.** At the full and 32 GiB budgets the greedy text is identical with DFlash 2 on and
-  off and from run to run. At 16 GiB some experts are computed by the CPU and their placement moves between runs, so
-  the text can differ between runs; upstream documents this ([greedy identity](docs/precision/quality.md#greedy-identity)).
-- **How measured.** BetterBench pieces (decode by prompt type, four chats, a 2K cold prompt), each started on a cool
-  GPU, INT8 KV, DFlash 2 drafting, one card. Decode is the median output rate of each scenario. The 32 GB rows ran
-  on this 128 GB laptop with the caps above, not on a 32 GB machine; Windows counted 14.4 GiB (IQ3) and 24.3 GiB
-  (NVFP4) of engine working set, including model-file pages it can drop. GPU memory is the whole device after load.
-  Packs: [NVFP4](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) ·
-  [Unsloth GGUFs](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), converted with `convert.py` ·
-  [model guide](docs/models/qwen4-35b-a3b.md)
 
 ## How it gets its speed
 
