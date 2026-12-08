@@ -228,7 +228,8 @@ std::string QfnEngine::info_words() {
                   // the experts held in RAM: the pinned copy, or the arena of all of them; none when the file's pages are read
                   (long long) ((srcp == &src ? (src.complement_ready() ? src.resident_bytes() : 0)
                                              : basalt::kernels::cpu::expert_layout().total) >> 20));
-    return line;
+    // PARK hands the experts back to the model file (park.cpp), not to RAM: the server says so when it parks
+    return std::string(line) + (parkable_weight_bytes() > 0 ? "park_to=file " : "");
 }
 
 // GPU staging from the model file's own pages: the experts no cache slot holds, registered with the driver up to

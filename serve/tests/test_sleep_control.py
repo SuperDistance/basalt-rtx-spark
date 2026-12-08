@@ -239,6 +239,129 @@ class SleepControl(unittest.TestCase):
         self.assertEqual(self.post("/wake"), (503, {"status": "not loaded"}))
         self.router.services.pop()
 
+    def test_sleep_waits_for_the_running_request_and_refuses_new_ones(self):
+        turn = self.router.join(self.svc)
+        self.assertTrue(self.router.wait(turn, 1))
+        result = []
+        worker = threading.Thread(target=lambda: result.append(self.post("/sleep", b'{"wait_s": 5}')))
+        worker.start()
+        try:
+            deadline = threading.Event()
+            while not self.router._sleep_control and not deadline.wait(0.01):
+                pass
+            late = self.router.join(self.svc)
+            with self.assertRaises(GpuBusy):
+                self.router.wait(late, 0)
+            self.router.leave(late)
+            self.assertEqual(self.engine.sleeps, 0)
+        finally:
+            self.router.leave(turn)
+            worker.join(5)
+        self.assertEqual(result, [(200, {"status": "asleep"})])
+        self.assertIs(self.router.external_sleep, self.svc)
+
+    def test_sleep_wait_that_runs_out_is_busy_and_lets_requests_in_again(self):
+        turn = self.router.join(self.svc)
+        self.assertTrue(self.router.wait(turn, 1))
+        try:
+            self.assertEqual(self.post("/sleep", b'{"wait_s": 0.2}'), (409, {"status": "busy"}))
+            self.assertFalse(self.router._sleep_control)
+            self.assertEqual(self.engine.sleeps, 0)
+        finally:
+            self.router.leave(turn)
+        again = self.router.join(self.svc)
+        self.assertTrue(self.router.wait(again, 1))
+        self.router.leave(again)
+
+    def test_sleep_without_hold_is_woken_by_the_next_request(self):
+        self.assertEqual(self.post("/sleep", b'{"hold": false}'), (200, {"status": "asleep"}))
+        self.assertIsNone(self.router.external_sleep)
+        self.assertFalse(self.svc.external_sleep)
+        self.assertTrue(self.engine.asleep)
+        code, _ = self.post("/v1/chat/completions", json.dumps({
+            "messages": [{"role": "user", "content": "hi"}], "max_tokens": 8}).encode())
+        self.assertEqual(code, 200)
+        self.assertEqual((self.engine.sleeps, self.engine.wakes), (1, 1))
+
+    def test_a_queueing_park_holds_requests_until_wake_and_runs_them_in_order(self):
+        self.assertEqual(self.post("/sleep", b'{"queue": true}'), (200, {"status": "asleep"}))
+        turns = [self.router.join(self.svc) for _ in range(3)]
+        for t in turns:
+            self.assertFalse(self.router.wait(t, 0.05))
+        self.assertEqual(list(self.router.held), turns)
+        self.assertEqual(self.router.metrics(self.svc)["live"]["queued"], 3)
+        gone = turns.pop(1)                            # a client that leaves while parked gives its place up
+        self.router.leave(gone)
+        self.assertEqual(self.engine.wakes, 0)
+        self.assertEqual(self.post("/wake"), (200, {"status": "awake"}))
+        for t in turns:
+            self.assertTrue(self.router.wait(t, 2))
+            self.router.leave(t)
+        self.assertFalse(self.router.held)
+        self.assertFalse(self.router.hold_arrivals)
+        late = self.router.join(self.svc)               # after the wake, arrivals run at once again
+        self.assertTrue(self.router.wait(late, 1))
+        self.router.leave(late)
+
+    def test_a_queued_chat_is_answered_after_wake(self):
+        self.assertEqual(self.post("/sleep", b'{"queue": true}')[0], 200)
+        result = []
+        worker = threading.Thread(target=lambda: result.append(self.post("/v1/chat/completions", json.dumps({
+            "messages": [{"role": "user", "content": "hi"}], "max_tokens": 8}).encode())))
+        worker.start()
+        try:
+            deadline = threading.Event()
+            while not self.router.held and not deadline.wait(0.01):
+                pass
+            self.assertEqual(len(self.router.held), 1)
+            self.assertEqual(self.engine.wakes, 0)
+        finally:
+            self.assertEqual(self.post("/wake")[0], 200)
+            worker.join(5)
+        self.assertEqual(result[0][0], 200)
+
+    def test_arrivals_during_a_queueing_parks_wait_are_held_not_refused(self):
+        turn = self.router.join(self.svc)
+        self.assertTrue(self.router.wait(turn, 1))
+        result = []
+        worker = threading.Thread(target=lambda: result.append(
+            self.post("/sleep", b'{"wait_s": 5, "queue": true}')))
+        worker.start()
+        try:
+            deadline = threading.Event()
+            while not self.router.hold_arrivals and not deadline.wait(0.01):
+                pass
+            late = self.router.join(self.svc)
+            self.assertFalse(self.router.wait(late, 0.05))  # held, not a 503
+        finally:
+            self.router.leave(turn)
+            worker.join(5)
+        self.assertEqual(result, [(200, {"status": "asleep"})])
+        self.assertIn(late, self.router.held)
+        self.assertEqual(self.post("/wake")[0], 200)
+        self.assertTrue(self.router.wait(late, 2))
+        self.router.leave(late)
+
+    def test_a_queueing_park_that_fails_lets_the_held_requests_run(self):
+        turn = self.router.join(self.svc)
+        self.assertTrue(self.router.wait(turn, 1))
+        held = []
+        def arrive():
+            held.append(self.router.join(self.svc))
+        with mock.patch.object(self.svc, "sleep", side_effect=lambda **k: (arrive(), "unsupported")[1]):
+            self.router.leave(turn)
+            self.assertEqual(self.post("/sleep", b'{"queue": true}')[0], 501)
+        self.assertFalse(self.router.hold_arrivals)
+        self.assertTrue(self.router.wait(held[0], 2))
+        self.router.leave(held[0])
+
+    def test_sleep_body_is_checked(self):
+        for body in (b'{"wait_s": -1}', b'{"wait_s": 4000}', b'{"wait_s": "10"}', b'{"wait_s": true}',
+                     b'{"hold": "yes"}', b'{"queue": 1}', b'{"other": 1}'):
+            self.assertEqual(self.post("/sleep", body)[0], 400, body)
+        self.assertEqual(self.post("/wake", b'{"wait_s": 1}')[0], 400)
+        self.assertEqual(self.engine.sleeps, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
