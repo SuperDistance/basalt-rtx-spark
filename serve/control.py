@@ -3,7 +3,7 @@
 park    POST /sleep: the model's GPU memory goes back to the machine and the server keeps listening.  It waits for the
         running requests first (--wait, default 600 s).  Requests that come meanwhile wait in the queue and run, in
         their order, after `unpark`; with --reject they get a 503 instead, and with --wake-on-request the next request
-        wakes the model.  An engine that parks to its model file (qwen4exp on one card) keeps its
+        wakes the model.  An engine that parks to its model file keeps its
         process: unpark reads the expert cache back from the file.
 unpark  POST /wake: the model takes its memory back, and says how long that took
 status  one line: loaded, asleep (parked) or unloaded
