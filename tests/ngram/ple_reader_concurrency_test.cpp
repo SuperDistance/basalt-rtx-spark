@@ -181,6 +181,13 @@ int run(const std::filesystem::path& dir, uint32_t rb) {
             ids.clear();
             total += hammer(rd, rb, 3, 0.3, ids, "delay 4 ms");
             rd.set_injected_delay_us(0);
+            if (cache > 0) {   // a row read twice: the second comes from the cache, however few tickets went through
+                const uint32_t row = 12345;
+                std::vector<uint8_t> a(rb, 0x44), b(rb, 0x55);
+                CHECK(rd.collect(rd.issue(&row, 1, a.data()), err), "repeat: %s", err.c_str());
+                CHECK(rd.collect(rd.issue(&row, 1, b.data()), err), "repeat: %s", err.c_str());
+                CHECK(a == b, "a row read from the cache differs from its read");
+            }
             const ng::ReaderStats s = rd.snapshot();
             CHECK(s.reads > 0, "no SSD read went out");
             if (cache > 0) CHECK(s.cache_hits > 0, "the row cache never hit");
