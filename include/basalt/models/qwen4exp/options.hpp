@@ -5,11 +5,19 @@
 #include "basalt/program/options.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
 
-#include <algorithm>
-
 namespace basalt::models::qwen4exp {
 
 struct Options : CommonOptions {
+    /// The forms the pack's weights are in, from its sections (qfn_run): the prompt path's readers and buffers follow them.
+    bool native_dense = false;   ///< the dense projections are native GGUF blocks (no int8 copy)
+    bool hc_bf16 = false;        ///< the hyper-connection matrices are BF16 (no int8 or FP8 copy)
+    /// The verifier's window rows, decided when the expert cache is sized (cache_size): the batch slots' whole draft
+    /// windows (kernels::verify_window_rows) when that leaves every expert resident, else the most rows that do; 0
+    /// before the decision.
+    int window_rows = 0;
+    /// The VRAM the start's batch-window graphs may take (QfnEngine::warm_batch_graphs), decided with window_rows from what
+    /// is left once every expert and the slots' context are placed; 0: none captured at the start.
+    int64_t window_graph_bytes = 0;
     int64_t ple_row_cache = 1 << 20;   ///< bounded row cache (rows of 90 B); 0 disables
     int ple_inflight = 256;   // the prompt path reads a chunk's rows at once, so the SSD stays busy
     double ple_delay_us = 0;           ///< fault injection: every row read completes no earlier than this
@@ -86,7 +94,13 @@ struct Options : CommonOptions {
     int spec_corrupt = 0;         // --spec-corrupt N > 0 replaces every Nth draft with a wrong token
     /// Names the model's draft layer when it has one (the file); empty means no drafter.
     std::string mtp;
+    std::string dflash2;          ///< the pack whose `dflash2` section is the drafter (set instead of `mtp`)
+    std::string drafter;          ///< --drafter: mtp or dflash2 (empty: the block drafter when the pack has one and runs on one card)
     int64_t mtp_window = 32768;   ///< the draft layer attends to the last N cells (0 = every cell)
+    /// The finite draft window with the prompt split's 64-cell slack; zero when there is no finite window.
+    int64_t prompt_split_finite_draft_rows() const {
+        return !mtp.empty() && mtp_window > 0 ? mtp_window + 64 : 0;
+    }
     /// The share (0..1) of each layer's distinct missed experts the GPU reads over PCIe from the pinned arena while the
     /// CPU computes the rest (host-planned verify windows).  Set from the startup link probe.
     double pcie_frac = -1.0;
@@ -126,9 +140,9 @@ struct Options : CommonOptions {
     int64_t prompt_cache_every = 16384;
 };
 
-/// The verifier's width: a solo window's (`spec`) or, with batch slots, a batch window's rows (kVerifyMaxT).
-inline int verify_width(const Options& o) {
-    return std::max({o.spec, o.batch > 1 ? basalt::kernels::kVerifyMaxT : o.batch, 2});
+/// The verifier's window rows (Options::window_rows once decided).
+inline int window_rows(const Options& o) {
+    return o.window_rows > 0 ? o.window_rows : basalt::kernels::verify_window_rows(o.batch, o.spec);
 }
 
 }  // namespace basalt::models::qwen4exp

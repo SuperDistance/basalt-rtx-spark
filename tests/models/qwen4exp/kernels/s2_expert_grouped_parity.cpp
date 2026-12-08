@@ -9,11 +9,9 @@
 // outputs - `moe_grouped_select_old(1)`, then `(0)` - and the two runs are compared byte for byte:
 //   1. `moe_hit_grouped_s2`          per hit, host count; with fp32 activation scales and with the blocks' fp16 `d`
 //   2. `moe_hit_grouped_s2_dev`      device count below the capacity (the rows past it must stay untouched)
-//   4. `moe_grouped_s2`              host-built groups of 1..16 entries (past 8 the kernels take a group's entries
-//                                    8 at a time), one of them a mapped HOST blob (the PCIe
+//   4. `moe_grouped_s2`              host-built groups of 1..8 entries, one of them a mapped HOST blob (the PCIe
 //                                    share), and more group capacity than groups
-//   5. `moe_group_resident` + `moe_grouped_s2`   the MTP layer's shape at 16 rows (160 entries, groups past 8),
-//      with and without fp32 scales
+//   5. `moe_group_resident` + `moe_grouped_s2`   the MTP layer's shape, with and without fp32 scales
 //   6. an activation row that is only 2-byte aligned: the new path must fall back to the previous kernels
 //   7. a slot stride that is not a multiple of 8 (BLOB + 4), and 8. an arena 4 bytes past an aligned address: the
 //      per-hit path must fall back as well (its codes are read as uint2)
@@ -59,10 +57,15 @@ int g_fail = 0;
 void ck(cudaError_t e, const char* w) {
     if (e != cudaSuccess) { std::fprintf(stderr, "%s: %s\n", w, cudaGetErrorString(e)); std::exit(2); }
 }
+// Exact bytes, no slack: a tail over-read past the end of a tensor runs into the guard band that
+// `compute-sanitizer --tool memcheck --padding 65536` puts after every allocation and faults there.  Slack after the
+// tensor end would put the over-read inside the allocation, where the guard band never sees it: a `uint4` load past
+// the last row of an unpadded tensor, a `cp.async` 16 B tile preload on the last K-chunk, and a grouped expert's tail
+// offset reading into the next expert's slot.
 template <typename T> T* dalloc(size_t n) {
     T* p = nullptr;
-    ck(cudaMalloc(&p, n * sizeof(T) + 256), "malloc");
-    ck(cudaMemset(p, 0, n * sizeof(T) + 256), "memset");
+    ck(cudaMalloc(&p, n * sizeof(T)), "malloc");
+    ck(cudaMemset(p, 0, n * sizeof(T)), "memset");
     return p;
 }
 template <typename T> void up(T* d, const std::vector<T>& h) {
@@ -266,10 +269,10 @@ void check_all() {
     const Fixture fx = make_blobs(12, rng);
     constexpr int K = 10;
 
-    // Activations for up to 16 tokens, device copies with and without the fp32 scales.
+    // Activations for up to 8 tokens, device copies with and without the fp32 scales.
     std::vector<uint8_t> x;
     std::vector<float> xs;
-    fill_x(x, xs, 16, rng);
+    fill_x(x, xs, 8, rng);
     uint8_t* d_x = dalloc<uint8_t>(x.size());
     float* d_xs = dalloc<float>(xs.size());
     up(d_x, x);
@@ -337,16 +340,16 @@ void check_all() {
         if (touched) ++g_fail;
     }
 
-    // ---- 4. moe_grouped_s2: 16 tokens x 10 entries in groups of 1..16, one group on a mapped host blob
+    // ---- 4. moe_grouped_s2: 8 tokens x 10 entries in groups of 1..8, one group on a mapped host blob
     {
-        const int T = 16, n = T * K;
+        const int T = 8, n = T * K;
         uint8_t* h_host = nullptr;
         uint8_t* d_host = nullptr;
         ck(cudaHostAlloc((void**) &h_host, BLOB, cudaHostAllocMapped), "host blob");
         std::memcpy(h_host, fx.hb(fx.nb - 1), BLOB);
         ck(cudaHostGetDevicePointer((void**) &d_host, h_host, 0), "host blob ptr");
-        // group sizes: 8, 1, 5, 2, 16, 3, 9, 6, 4, ... up to n entries
-        const int sizes[] = {8, 1, 5, 2, 16, 3, 9, 6, 4, 8, 12, 2, 3, 4, 5, 6, 7, 1, 15, 5};
+        // group sizes: 8, 1, 5, 2, 7, 3, 1, 6, 4, ... up to n entries
+        const int sizes[] = {8, 1, 5, 2, 7, 3, 1, 6, 4, 8, 1, 2, 3, 4, 5, 6, 7, 1, 1, 5};
         std::vector<int32_t> order(n);   // the output rows, in group order
         std::iota(order.begin(), order.end(), 0);
         std::shuffle(order.begin(), order.end(), rng);
@@ -397,7 +400,7 @@ void check_all() {
 
     // ---- 5. moe_group_resident + moe_grouped_s2: the MTP layer (experts resident at base + id * BLOB)
     {
-        const int T = 16, n = T * K;
+        const int T = 5, n = T * K;
         std::vector<int32_t> ids(n);
         for (int t = 0; t < T; ++t) {   // distinct within a token, shared across tokens
             std::vector<int32_t> pick(fx.nb);
@@ -489,6 +492,94 @@ void check_all() {
             }, &r, /*expect_new=*/false);
             reference("moe_hit_grouped_s2 (arena 4 mod 8)", r, s, ent, x, &xs);
         }
+    }
+
+    // ---- 9. odd-tail geometry: token counts that are not a multiple of the tile or the warp
+    // The counts below are the ones a `uint4`/`cp.async` tail mishandles: a token count of 1, 3, 7 or 19 is not
+    // a multiple of the 8-token tile nor of the 32-lane warp, so the last tile of a row is a partial one and its
+    // predication (`valid ? ... : 0`) is what decides whether the load is issued inside the row or past its end.
+    // The groups are of 1..8 entries, the sizes the kernel's GMAX allows, so a group's last entry is a tail the
+    // per-entry staging loop has to stop at.  Every buffer here is its own allocation of its exact byte count, so
+    // under `compute-sanitizer --tool memcheck --padding 65536` a byte past the end of the activations or of the
+    // output faults instead of landing in a neighbouring allocation inside the same 2 MiB slab.
+    for (int tokens : {1, 3, 7, 19}) {
+        const int n = tokens * K;
+        // The activations: `tokens` rows of XROW bytes, and nothing after the last one.
+        std::vector<uint8_t> xt;
+        std::vector<float> xts;
+        fill_x(xt, xts, tokens, rng);
+        uint8_t* d_xt = dalloc<uint8_t>(xt.size());
+        float* d_xts = dalloc<float>(xts.size());
+        up(d_xt, xt);
+        up(d_xts, xts);
+
+        // The routed rows, shuffled: entry `at` is the output row `order[at]`, and the token it reads is
+        // `order[at] / K`, so a group's entries are different tokens of the same expert.
+        std::vector<int32_t> order(n);
+        std::iota(order.begin(), order.end(), 0);
+        std::shuffle(order.begin(), order.end(), rng);
+        // Group sizes of 1..8, cycling: the odd ones (1, 3, 5, 7) are not a multiple of the warp.
+        const int sizes[] = {8, 1, 5, 2, 7, 3, 1, 6, 4, 8, 1, 2, 3, 4, 5, 6, 7, 1, 1, 5};
+        std::vector<unsigned long long> gptr;
+        std::vector<int32_t> gstart{0}, edst, etok;
+        std::vector<Entry> ent;
+        // Each group's expert blob is its own allocation of exactly BLOB bytes, so the byte past the last code of
+        // an expert is the guard band's and not the next expert's first code: that is the tail a grouped expert
+        // offset would run into.
+        std::vector<uint8_t*> gblob;
+        int at = 0, gi = 0;
+        while (at < n) {
+            const int sz = std::min(sizes[gi % 20], n - at);
+            const int b = gi % fx.nb;
+            uint8_t* db = dalloc<uint8_t>(BLOB);
+            ck(cudaMemcpy(db, fx.hb(b), BLOB, cudaMemcpyHostToDevice), "group blob");
+            gblob.push_back(db);
+            gptr.push_back((unsigned long long) db);
+            for (int j = 0; j < sz; ++j, ++at) {
+                edst.push_back(order[at]);
+                etok.push_back(order[at] / K);
+                ent.push_back({fx.hb(b), order[at] / K, order[at]});
+            }
+            gstart.push_back(at);
+            ++gi;
+        }
+        const int n_groups = gi, cap_groups = n_groups + 1;
+        gstart.resize((size_t) cap_groups + 1, at);
+        gptr.resize((size_t) cap_groups, gptr[0]);
+        unsigned long long* d_gptr = dalloc<unsigned long long>(gptr.size());
+        int32_t* d_gstart = dalloc<int32_t>(gstart.size());
+        int32_t* d_ng = dalloc<int32_t>(1);
+        int32_t* d_edst = dalloc<int32_t>(n);
+        int32_t* d_etok = dalloc<int32_t>(n);
+        up(d_gptr, gptr);
+        up(d_gstart, gstart);
+        up(d_ng, std::vector<int32_t>{n_groups});
+        up(d_edst, edst);
+        up(d_etok, etok);
+        const Scratch s = make_scratch(n);
+        // The output: `n` rows of H floats, and nothing after the last one.
+        float* d_out = dalloc<float>((size_t) n * H);
+        {
+            Run r;
+            const std::string name = std::string("moe_grouped_s2 (odd tail: ") + std::to_string(tokens) +
+                                     " tokens, " + std::to_string(n) + " entries, " + std::to_string(n_groups) +
+                                     " groups)";
+            twice(name.c_str(), d_out, (size_t) n * H, s, [&] {
+                k::moe_grouped_s2(d_gptr, d_gstart, d_ng, d_edst, d_etok, cap_groups, n, d_xt, d_xts, s.p, d_out,
+                                  nullptr);
+            }, &r);
+            reference(name.c_str(), r, s, ent, xt, &xts);
+        }
+        ck(cudaFree(d_xt), "free xt");
+        ck(cudaFree(d_xts), "free xts");
+        for (uint8_t* db : gblob) ck(cudaFree(db), "free group blob");
+        ck(cudaFree(d_gptr), "free gptr");
+        ck(cudaFree(d_gstart), "free gstart");
+        ck(cudaFree(d_ng), "free ng");
+        ck(cudaFree(d_edst), "free edst");
+        ck(cudaFree(d_etok), "free etok");
+        ck(cudaFree(s.p), "free scratch");
+        ck(cudaFree(d_out), "free out");
     }
 }
 

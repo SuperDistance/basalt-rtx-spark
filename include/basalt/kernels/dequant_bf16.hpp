@@ -12,6 +12,8 @@
 namespace basalt::kernels {
 
 bool dequant_bf16_supported(int ggml_type) noexcept;
+/// Whether dequant_f16 takes the type: the types above and the i-quants.
+bool dequant_f16_supported(int ggml_type) noexcept;
 
 /// `rows` rows of `cols` values starting at block row `row0` (so a caller can dequantize a slice of a tensor).
 void dequant_bf16(int ggml_type, const void* blocks, int64_t row0, int64_t rows, int64_t cols, uint16_t* out,

@@ -7,7 +7,7 @@ namespace basalt::core {
 using namespace mtp_detail;
 
 const float* MtpDrafter::keep_rows(const float* R_rows, int rows, std::string& err) {
-    if (rkeep_ == nullptr || rows > kKeepRows) { err = "mtp: no room to keep the window rows"; return nullptr; }
+    if (rkeep_ == nullptr || rows > basalt::kernels::kVerifyMaxT) { err = "mtp: no room to keep the window rows"; return nullptr; }
     const OnDevice on_device(device_);
     if (cudaMemcpyAsync(rkeep_, R_rows, (size_t) rows * (size_t) (g_->hc * g_->n_embd) * sizeof(float),
                         cudaMemcpyDeviceToDevice, cs_) != cudaSuccess) {
@@ -166,7 +166,8 @@ bool MtpDrafter::draft_batch(int S, const int* ids, const float* R_rows, const i
             }
             if (probs) probs[s][j] = pr[s][j];
             ++n_drafts[s];
-            alive[s] = j + 1 < cap && draft_keep(pr[s], j, cum_ths[s]);   // the rule draft_rows applies
+            alive[s] = j + 1 < cap && (rule_.on > 0.5f ? draft_rule_keep(pr[s], j, rule_)          // the rule draft_rows applies
+                                                      : draft_keep(DraftCumTable::Mtp, pr[s], j, cum_ths[s]));
             any = any || alive[s];
         }
         if (!any) break;

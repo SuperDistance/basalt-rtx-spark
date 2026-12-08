@@ -3,6 +3,7 @@
 #include "basalt/core/device.hpp"
 #include "basalt/core/expert_tier.hpp"
 
+#include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/loader.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/platform/file.hpp"
@@ -390,7 +391,7 @@ int main() {
         // the card is left room for only some of the homes
         size_t free1 = 0, total1 = 0;
         cudaSetDevice(1);
-        cudaMemGetInfo(&free1, &total1);
+        core::gpu_mem_info(&free1, &total1);
         cudaSetDevice(0);
         const uint64_t keep = (uint64_t) 20 << 20;   // what the card leaves for homes above its own buffers: a few of the 48
         spec.peer_reserve_mib = (int) ((free1 - keep) >> 20);
