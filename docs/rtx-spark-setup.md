@@ -105,12 +105,12 @@ These are starting points for text inference on Windows Arm64. Choose the neares
 | Total memory | GPU / Windows | Model and engine | When to use it |
 | --- | --- | --- | --- |
 | 24 GB | 8 / 16 GB | Qwen3.5-4B `Q4_K_M` · llama.cpp | Everyday chat alongside Windows apps. The text weights are 2.74 GB. [4B pack](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) |
-| 32 GB | 12 / 20 GB | Qwen3.5-9B `Q4_K_M` · llama.cpp | More room for a browser and editor. Try 16/16 if longer prompts exhaust the GPU budget. [9B pack](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) |
+| 32 GB | 16 / 16 GB | Qwen4-35B-A3B `UD-IQ3_XXS` · Basalt | Add `--resident-budget-gib 6`: at most 6 GiB of experts stay in RAM and the rest are read from the model file. Measured with those caps on the 128 GB laptop: 95–134 tok/s for one chat, 130 tok/s across four. For lighter use alongside Windows apps, Qwen3.5-9B `Q4_K_M` on llama.cpp at 12/20. [A3B results](../README.md#qwen4-35b-a3b-for-32-and-64-gb-machines) · [GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) |
 | 48 GB | 24 / 24 GB | Qwen3.8-27B `QUASAR-NVFP4` · Basalt | Start with one slot, 8K context and INT8 KV. With the drafter, weights take about 16 GiB on the GPU and the embeddings take 2.4 GiB of host RAM. [27B memory layout](models/qwen38-27b.md#pack) |
-| 64 GB | 32 / 32 GB | Qwen3.8-27B `QUASAR-NVFP4` · Basalt | A daily-use 27B machine with room for longer context or a second request. |
+| 64 GB | 32 / 32 GB | Qwen4-35B-A3B `NVFP4` · Basalt | The published pack fits the 32 GiB budget (22 GiB of GPU memory): 113–133 tok/s for one chat, 231 tok/s across four, and a 2K prompt read at 5,046 tok/s. Qwen3.8-27B `QUASAR-NVFP4` is the dense alternative. [A3B results](../README.md#qwen4-35b-a3b-for-32-and-64-gb-machines) · [pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) |
 | 128 GB | 80 / 48 GB daily · 96 / 32 GB for dedicated inference | Qwen3.8-Flash-Next · Basalt | Use `UD-IQ3_XXS` for speed or `NVFP4-DQ6_K` for closer agreement with BF16. [Speed, memory and quality comparison](../benchmarks/results/2026-11-23-n1x-quantization/#how-the-nvfp4-dq6_k-pack-compares) |
 
-The project measured Flash-Next on a **128 GB laptop**. Its earlier 64 GiB GPU run still left roughly 64 GiB for Windows. The 24–64 GB rows above are sizing estimates for whole machines. NVIDIA also places 27B on 48 and 64 GB RTX Spark systems in its Windows llama.cpp recipes. [NVIDIA recipe catalog](https://github.com/NVIDIA/local-ai-inference-recipes/blob/main/recommended_catalog.json)
+The project measured Flash-Next on a **128 GB laptop**. Its earlier 64 GiB GPU run still left roughly 64 GiB for Windows. The 32 and 64 GB Qwen4-35B-A3B rows were measured on that laptop with the GPU budget and the RAM experts capped to match; the 24 and 48 GB rows are sizing estimates for whole machines. NVIDIA also places 27B on 48 and 64 GB RTX Spark systems in its Windows llama.cpp recipes. [NVIDIA recipe catalog](https://github.com/NVIDIA/local-ai-inference-recipes/blob/main/recommended_catalog.json)
 
 ### Choosing a memory split on the 128 GiB laptop
 
