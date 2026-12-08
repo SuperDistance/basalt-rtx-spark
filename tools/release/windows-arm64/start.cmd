@@ -2,21 +2,30 @@
 rem Starts the server of a basalt-rtx-spark release the way upstream Basalt runs a release archive:
 rem bin\basalt.exe serve --config basalt_config.json, with the .venv beside bin\ as the server's Python and the CUDA
 rem libraries in bin\. Arguments go to the server, for example "start.cmd --port 8081". Stop it with Ctrl+C.
+rem A first start whose pack is missing, or "start.cmd --setup", runs onboard.py: it reads this machine's memory and
+rem GPU share, recommends a model, quant and port, writes basalt_config.json and offers the download.
 setlocal
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo The server's Python environment is missing: run setup.cmd first.
   goto fail
 )
+set "ARGS=%*"
+set "SETUP="
+if /i "%~1"=="--setup" set "SETUP=1"
+if defined SETUP set "ARGS=%ARGS:*--setup=%"
+if not defined SETUP ".venv\Scripts\python.exe" onboard.py --check || set "SETUP=1"
+if defined SETUP ".venv\Scripts\python.exe" onboard.py || goto fail
 rem every pack basalt_config.json names must exist before the engine starts loading
-".venv\Scripts\python.exe" -c "import json,os,sys; c=json.load(open('basalt_config.json',encoding='utf-8')); m=[x['model'] for x in c.get('models',[]) if not os.path.isfile(x.get('model',''))]; [print('Model pack not found:',x) for x in m]; sys.exit(1 if m else 0)"
-if errorlevel 1 (
-  echo Run setup.cmd to download it, or set "model" in basalt_config.json to the pack you have.
-  goto fail
+".venv\Scripts\python.exe" onboard.py --check || goto fail
+for /f "usebackq tokens=1,2" %%A in (`".venv\Scripts\python.exe" onboard.py --info`) do (
+  set "ALIAS=%%A"
+  set "PORT=%%B"
 )
-echo Starting the server. When it prints "weights loaded", open its "stats" address in a browser, or point an
-echo OpenAI or Anthropic client at its "ready" address with the model "flash-next".
-"bin\basalt.exe" serve --config basalt_config.json %*
+echo Starting the server with "%ALIAS%". When it prints "weights loaded", open http://127.0.0.1:%PORT%/ in a browser,
+echo or point an OpenAI or Anthropic client at http://127.0.0.1:%PORT%/v1 with the model "%ALIAS%".
+echo To change the model, quant or port later: start.cmd --setup
+"bin\basalt.exe" serve --config basalt_config.json %ARGS%
 if errorlevel 1 goto fail
 exit /b 0
 

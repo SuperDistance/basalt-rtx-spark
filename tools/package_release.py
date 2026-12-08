@@ -29,7 +29,7 @@ TREES = ("serve", "data/profiles", "data/draft-vocab", "data/bench", "docs")
 SKIP_DIRS = {"__pycache__", "tests", "img", "community", "assets"}   # docs/img, docs/community, docs/assets are web-only
 SKIP_SUFFIXES = (".pyc",)
 CUDA_DLLS = ("cublas64_13.dll", "cublasLt64_13.dll")   # what basalt.exe loads (cudart is static); in the toolkit's bin\arm64 or bin
-ARM64_EXTRAS = ("setup.cmd", "start.cmd", "basalt_config.json")   # tools/release/windows-arm64/, at the top directory
+ARM64_EXTRAS = ("setup.cmd", "start.cmd", "onboard.py", "basalt_config.json")   # tools/release/windows-arm64/, at the top directory
 
 
 def cuda_members(cuda: Path) -> list[tuple[Path, str, bool]]:

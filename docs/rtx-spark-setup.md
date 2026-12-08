@@ -6,7 +6,7 @@ The Windows release runs natively on Arm64 and targets the N1X integrated GPU at
 
 With a source checkout, serving Flash-Next on one RTX Spark N1X automatically configures four full-context slots, 262,144 tokens per slot and INT8 KV. A long cold prompt can join an active decode. Use `--max-running 1` for single-request serving or pass your own slot settings.
 
-**Windows Arm64 release.** With an up-to-date NVIDIA driver, the ARM64 Visual C++ runtime and Python 3.12 or later installed, download the Windows Arm64 ZIP and extract it. Run `setup.cmd` to create the Python environment and download the Flash-Next pack, then `start.cmd` to serve it. The ZIP includes the CUDA runtime libraries. [Latest release](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest)
+**Windows Arm64 release.** With an up-to-date NVIDIA driver, the ARM64 Visual C++ runtime and Python 3.12 or later installed, download the Windows Arm64 ZIP and extract it. Run `setup.cmd` to create the Python environment; it reads the machine's memory and GPU share, recommends a model, quant and port from the table below, writes `basalt_config.json` and offers the download. Then run `start.cmd` to serve it, or `start.cmd --setup` to choose again. The ZIP includes the CUDA runtime libraries. [Latest release](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest)
 
 **From source.** You need the hardware and software in [Hardware](#hardware). Then, from a Developer PowerShell for
 Visual Studio:
