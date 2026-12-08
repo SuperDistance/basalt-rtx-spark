@@ -26,6 +26,7 @@ int64_t QfnEngine::kv_ceiling() {
     size_t free_b = 0, total_b = 0;
     basalt::core::device_mem_info(&free_b, &total_b);
     int64_t spare = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20) - pool_headroom());
+    if (dense_f16 != nullptr) spare += (int64_t) dense_f16_bytes;   // kv_fit takes the FP16 copies back first
     if (xcache.segmented()) {
         const int64_t gran = (int64_t) std::max<uint64_t>(basalt::core::vmm::granularity(), 1);
         spare += gran * basalt::program::kv_cache_spare_granules(
@@ -299,6 +300,11 @@ bool QfnEngine::kv_fit(basalt::core::SessionState& s, int64_t cells, std::string
     };
     int64_t room = read_room();
     if (!shrink && add > room) { e.clear(); return false; }
+    // the prompt path's FP16 copies go first: they are made again between requests once the room is back
+    if (add > room && dense_f16 != nullptr) {
+        dense_f16_drop();
+        room = read_room();
+    }
     // Slots running together prefer to keep every expert resident: one expert out of VRAM puts the
     // zero-doorbell windows back on host-planned rows. A grow past the free room first takes the
     // most cells that fit without evicting; if even `min_cells` does not fit beside other slots'

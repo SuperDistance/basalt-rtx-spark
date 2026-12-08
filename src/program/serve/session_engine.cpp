@@ -238,7 +238,10 @@ public:
         memory_reply(-1, slots, &reply);
         std::fputs(reply.c_str(), stdout);
     }
-    void between_requests(const std::string&) override {}
+    // before a request (not QUIT) while no slot decodes: the model may take back what it gave up for room
+    void between_requests(const std::string& line) override {
+        if (line != "QUIT" && !batch_on()) sessions_[0]->between_requests();
+    }
     Flow run_request() override;
     void enc_command(const std::string& cmd) override;
     // The conversations the engine holds go to the disk tier when no stored copy reaches them: the RAM tier's at exit,
