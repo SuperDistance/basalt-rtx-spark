@@ -5,7 +5,7 @@
       "model": "models/Qwen3.8-FN-UD-IQ3_XXS.basalt",
       "alias": "flash-next",
       "kv": "int8",
-      "parallel": 4,
+      "max-running": 4,
       "max-context": 262144,
       "gpu": "0",
       "vision": "dynamic"
