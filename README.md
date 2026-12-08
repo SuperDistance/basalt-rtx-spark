@@ -50,6 +50,7 @@ speed with four concurrent requests, and no request freezing while a cold prompt
 - **1.8× llama.cpp's single-chat decode on the same quant.** On `UD-IQ3_XXS` one chat decodes at 120.9 against
   66.4 tok/s, four chats give 187.2 against 142.0, and a cold 2K prompt reads at 2,791 against 1,757 tok/s. The
   `NVFP4` pack adds the fastest four-chat output (239.7 tok/s) and prompt read (5,049 tok/s, 2.9× llama.cpp).
+  Native vLLM for RTX Spark (0.2.1, on vLLM 0.32) does not load Qwen4-35B-A3B yet, so it has no column here.
 - **Sized for 48 and 64 GB machines.** Capped at a 32 GiB GPU budget, as on a 64 GB machine, `NVFP4` keeps 96% of its
   single-chat and four-chat speed. A 32 GB machine runs `UD-IQ3_XXS` on 16 GiB of GPU memory and 6 GiB of RAM at
   94.8 tok/s for one chat. Flags for each size are in the [setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split).
