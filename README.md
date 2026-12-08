@@ -15,7 +15,7 @@ speed with four concurrent requests, and no request freezing while a cold prompt
 ![CUDA sm_121](https://img.shields.io/badge/CUDA-sm__121-426417)
 
 **[⬇ Download for Windows Arm64](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest)** ·
-[Quick start](#quick-start) · [Results](#results) · [Which quant?](#which-quant) · [How it gets its speed](#how-it-gets-its-speed)
+[Quick start](#quick-start) · [Results](#results) · [Which quant?](#which-quant) · [Qwen4-35B-A3B](#qwen4-35b-a3b-for-32-and-64-gb-machines) · [How it gets its speed](#how-it-gets-its-speed)
 
 <p>
   <a href="docs/showcase/realtime-chat"><img src="docs/showcase/realtime-chat/chat.webp" width="49%" alt="One chat streaming in real time on the laptop: 970 tokens in 9.29 s, 106 tok/s decode, first token 0.12 s."></a>
@@ -155,6 +155,49 @@ was 36.8–42.4 W and 38.4–41.4 W. The Arm64 port used FP16 KV for its NVFP4-D
 [Arm64 port fixtures](docs/arm64.md#speed-on-the-rtx-spark-n1x)
 
 </details>
+
+## Qwen4-35B-A3B for 32 and 64 GB machines
+
+Qwen4-35B-A3B (35B parameters, 3B active per token) runs on this project from v0.7.1-rtx-spark.1, with the DFlash 2
+block drafter. Its weights are about a third of Flash-Next's, so it fits machines with less memory.
+
+These runs are on the 128 GB laptop at a 64 GiB GPU / 64 GiB host split, December 6–8. The 32 and 16 GiB budgets cap
+the GPU with `--vram-reserve-mib` to stand in for smaller machines. The 32 GB rows also hold at most 6 GiB of experts
+in RAM (`--resident-budget-gib 6`) and read the rest from the model file.
+
+| Quant (pack) | GPU budget | Decode, chat / code / prose (tok/s) | 4 chats (tok/s) | First token | Prompt read, 2K (tok/s) | GPU memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `NVFP4` (published pack) | full | **117.0** / 137.2 / **109.9** | **239.7** | **169 ms** | **5,049** | 22.0 GiB |
+| `NVFP4` (published pack) | 32 GiB | 112.9 / 133.1 / 103.3 | 231.4 | 169 ms | 5,046 | 22.2 GiB |
+| `NVFP4` (published pack) | 16 GiB | 94.7 / 127.3 / 95.7 | 157.7 | 181 ms | 4,846 | 11.0 GiB |
+| `UD-IQ3_XXS` (Unsloth GGUF) | full | 120.9 / **156.9** / 96.4 | 187.2 | 251 ms | 2,791 | 21.0 GiB |
+| `UD-IQ3_XXS` (Unsloth GGUF) | 32 GiB | 117.7 / 154.8 / – | 189.6 | 251 ms | 2,816 | 18.3 GiB |
+| `UD-IQ3_XXS` (Unsloth GGUF) | 16 GiB | 103.3 / 137.8 / 90.7 | 128.9 | 269 ms | 2,692 | 13.6 GiB |
+| `UD-Q4_K_XL` (Unsloth GGUF) | full | 112.4 / 141.9 / 87.1 | 168.7 | 298 ms | 2,289 | 27.8 GiB |
+| `UD-Q4_K_XL` (Unsloth GGUF) | 32 GiB | 111.1 / 150.7 / – | 172.9 | 300 ms | 2,482 | 25.2 GiB |
+| `UD-Q4_K_XL` (Unsloth GGUF) | 16 GiB | 84.5 / 101.2 / 78.4 | 104.7 | 324 ms | 2,423 | 10.6 GiB |
+| 32 GB machine · `UD-IQ3_XXS` | 16 GiB, 6 GiB RAM | **94.8 / 134.4 / 90.1** | **130.4** | **264 ms** | 2,709 | 13.8 GiB |
+| 32 GB machine · `NVFP4` | 16 GiB, 6 GiB RAM | 65.6 / 79.1 / 65.6 | 106.5 | 496 ms | **3,027** | 10.7 GiB |
+| 32 GB machine · `UD-Q4_K_XL` | 16 GiB, 6 GiB RAM | 62.2 / 94.0 / 56.8 | 88.8 | 774 ms | 1,683 | 9.7 GiB |
+| Reference: llama.cpp b13043 · `UD-IQ3_XXS` | full | 66.4 / 66.4 / 68.4 | 142.0 | 246 ms | 1,757 | 23.6 GiB |
+| Reference: llama.cpp b13043 · `UD-Q4_K_XL` | full | 62.4 / 64.3 / 64.8 | 102.8 | 253 ms | 1,838 | 30.4 GiB |
+
+- **Which quant.** With 32 GiB or more for the GPU, the published `NVFP4` pack serves four chats fastest and reads
+  prompts 1.8–2.2× as fast as the GGUF quants; `UD-IQ3_XXS` decodes one chat fastest on chat and code. On a 32 GB machine
+  pick `UD-IQ3_XXS`: its smaller experts keep more of the model in the 16 GiB GPU budget and 6 GiB of RAM, so it
+  decodes 1.4–1.7× as fast as `NVFP4` there.
+- **Against llama.cpp**, on the same laptop and quant: 1.8–2.4× the single-chat decode on chat and code and
+  1.3–1.4× on prose (`UD-IQ3_XXS` and `UD-Q4_K_XL`), and 1.3–1.6× four-chat output, with less GPU memory.
+- **Same output with drafting on.** At the full and 32 GiB budgets the greedy text is identical with DFlash 2 on and
+  off and from run to run. At 16 GiB some experts are computed by the CPU and their placement moves between runs, so
+  the text can differ between runs; upstream documents this ([greedy identity](docs/precision/quality.md#greedy-identity)).
+- **How measured.** BetterBench pieces (decode by prompt type, four chats, a 2K cold prompt), each started on a cool
+  GPU, INT8 KV, DFlash 2 drafting, one card. Decode is the median output rate of each scenario. The 32 GB rows ran
+  on this 128 GB laptop with the caps above, not on a 32 GB machine; Windows counted 14.4 GiB (IQ3) and 24.3 GiB
+  (NVFP4) of engine working set, including model-file pages it can drop. GPU memory is the whole device after load.
+  Packs: [NVFP4](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) ·
+  [Unsloth GGUFs](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), converted with `convert.py` ·
+  [model guide](docs/models/qwen4-35b-a3b.md)
 
 ## How it gets its speed
 
