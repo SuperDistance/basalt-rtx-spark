@@ -152,9 +152,31 @@ free RAM with 8 GiB to spare. `--idle-unload` ends the process instead.
 
 With several models, [`--model-cache-mib`](configuration/models.md#parking-models-in-ram) keeps a model the router switches away from asleep in RAM in the same way, so its next turn wakes it instead of loading it.
 
+### Parking to the model file (Windows, RTX Spark)
+
+Windows has no driver suspend, and on a unified-memory laptop such as the RTX Spark N1X the RAM Windows sees is smaller
+than the expert cache, so the sleep above is not available there. Flash-Next on one card parks to its model file
+instead: the engine unmaps its expert cache and drops the prompt path's FP16 copies, which hands most of its GPU memory
+back to the machine, and keeps its process, dense weights, slots and conversations. Waking maps the same addresses
+again and reads every slot's expert back from the model file, then checks one slot against the file, so the expert
+cache holds exactly what it held before and replies are unchanged. `--idle-sleep`, `POST /sleep` and `/wake`, and
+`park-on-swap` all use it. The pinned RAM copy of the other experts goes back to Windows too when it is host VMM
+memory (it keeps its addresses), and waking reads it back from the model file in the same pass.
+
+From a shell, `basalt park` waits for the running requests (up to `--wait`, 600 s by default) and parks the model.
+Requests that arrive while it is parked wait in the queue (a streaming client gets keep-alives) and run in their order
+after `basalt unpark`; a client that hangs up gives its place up. `--reject` answers them `503` instead, and
+`--wake-on-request` lets the next request wake the model. `basalt status` prints loaded, parked or unloaded. Each
+takes `--port`, `--host` and `--api-key`.
+
 ### External GPU ownership: `POST /sleep` and `POST /wake`
 
-Send an empty JSON object (`{}`), with `Content-Type: application/json` and the configured API key. These controls use
+Send an empty JSON object (`{}`), with `Content-Type: application/json` and the configured API key. `/sleep` also
+takes `wait_s` (0 to 3600): it then waits up to that long for the running and queued requests, refusing new ones with
+`503` meanwhile, instead of answering `409` at once; `queue: true`, which keeps the requests that arrive from then
+until `/wake` in the queue instead of answering `503`, and runs them in their order once the model is awake (also when
+the sleep fails); and `hold: false`, which lets the next request wake the model as an idle sleep does instead of
+holding it until `/wake`. These controls use
 same-origin/trusted-origin checks as `/load`. `/sleep` checkpoints the current model through the same Linux driver
 suspend path as idle sleep and stops its vision sidecar. `200 {"status": "asleep"}` confirms that both have released
 their VRAM. Its process, RAM and conversations remain. Repeated sleep/wake calls are idempotent.

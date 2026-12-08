@@ -9,6 +9,7 @@
 
 #include "basalt/core/pinned.hpp"
 #include "basalt/core/loader.hpp"
+#include "basalt/core/vmm.hpp"
 #include "basalt/core/ram_load.hpp"
 #include "basalt/platform/file.hpp"
 #include "basalt/platform/direct_file.hpp"
@@ -1513,6 +1514,54 @@ bool FileExpertSource::unpin_complement(std::string& err) {
     unpinned_ = true;
     pin_units_.clear();   // laid out again at the next WAKE (adaptive swaps may have moved blobs since)
     pin_state_.reset();
+    return true;
+}
+
+uint64_t FileExpertSource::parkable_ram_bytes() const {
+    return complement_ready_ && complement_allocation_.allocation_pinned() &&
+                   complement_arena_ == complement_allocation_.data() ? complement_allocation_.capacity() : 0;
+}
+
+bool FileExpertSource::park_ram(std::string& err) {
+    if (ram_parked_) return true;
+    if (parkable_ram_bytes() == 0) { err = "the RAM copy is not host VMM memory"; return false; }
+    if (!staged_.empty() || exchange_live() || !homes_pending_.empty()) {
+        err = "an exchange with the RAM copy is under way";
+        return false;
+    }
+    repin_join();
+    if (!vmm::unmap_host(complement_allocation_.data(), complement_allocation_.capacity())) {
+        err = "the driver kept part of the RAM copy";   // (what it released is mapped again at the UNPARK)
+        ram_parked_ = true;
+        return false;
+    }
+    ram_parked_ = true;
+    return true;
+}
+
+bool FileExpertSource::plan_unpark_ram(LoadPlan& plan, uint64_t& bytes, std::string& err) {
+    bytes = 0;
+    if (!ram_parked_) return true;
+    // a range the driver kept at the PARK is unmapped first, so the whole copy is mapped again in one piece
+    (void) vmm::unmap_host(complement_allocation_.data(), complement_allocation_.capacity());
+    if (!vmm::remap_host(complement_allocation_.data(), complement_allocation_.capacity())) {
+        err = "the RAM copy could not be mapped again (RAM or commit is short)";
+        return false;
+    }
+    ram_parked_ = false;
+    const int load_file = fd_ >= 0 ? plan.file_fd(fd_) : plan.file(path_);
+    for (int64_t layer = 0; layer < n_layers_; ++layer)
+        for (int64_t expert = 0; expert < n_expert_; ++expert) {
+            const uint64_t off = complement_offsets_[(size_t) layer * (size_t) n_expert_ + (size_t) expert];
+            if (off == kNoComplement || off >= complement_bytes_) continue;   // a home or the top arena: not unmapped
+            LoadItem it;
+            it.file = load_file;
+            it.off = file_off_ + layer_offsets_[(size_t) layer] + (uint64_t) expert * layer_blob_bytes_[(size_t) layer];
+            it.bytes = layer_blob_bytes_[(size_t) layer];
+            it.host = complement_allocation_.data() + off;
+            bytes += it.bytes;
+            plan.add(it);
+        }
     return true;
 }
 

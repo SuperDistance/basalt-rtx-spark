@@ -13,10 +13,11 @@ namespace basalt::models::qwen4exp::serve {
 namespace {
 
 // The engine's face as a loaded model: what the shared server asks of a model besides its sessions.  The start itself ran
-// before (the engine's own placement of every byte), so plan and attach have nothing left to do.
+// before (the engine's own placement of every byte), so plan and attach have nothing left to do.  PARK and UNPARK are
+// the engine's (park.cpp).
 class QfnModel final : public basalt::model::LoadedModel {
 public:
-    QfnModel(int64_t n_vocab, int64_t n_embd, int64_t n_layers) {
+    QfnModel(QfnEngine& engine, int64_t n_vocab, int64_t n_embd, int64_t n_layers) : e_(engine) {
         desc_.arch = "qwen4exp";
         desc_.n_vocab = n_vocab;
         desc_.n_embd = n_embd;
@@ -30,8 +31,11 @@ public:
     basalt::model::Result attach(const basalt::model::LoadRequest&, std::vector<std::unique_ptr<basalt::model::ModelSession>>&) override {
         return {basalt::model::Status::Error, "qwen4exp starts through its own load"};
     }
+    uint64_t parkable_weight_bytes() const override { return e_.parkable_weight_bytes(); }
+    basalt::model::Result park_weights(bool down) override { return e_.park_weights(down); }
 
 private:
+    QfnEngine& e_;
     basalt::model::ModelDesc desc_;
 };
 
@@ -182,7 +186,7 @@ void QfnEngine::warm_prompt_path(QfnSession& s) {
 int QfnEngine::serve() {
     const int n = std::max(o.batch, 1);
     basalt::model::Started started;
-    started.model = std::make_unique<QfnModel>(n_vocab, g.n_embd, g.n_layers);
+    started.model = std::make_unique<QfnModel>(*this, n_vocab, g.n_embd, g.n_layers);
     for (int b = 0; b < n; ++b) started.sessions.push_back(std::make_unique<QfnSession>(*this, b));
     const basalt::model::ModelAdapter* adapter = basalt::model::find_adapter("qwen4exp");
     if (adapter == nullptr) {

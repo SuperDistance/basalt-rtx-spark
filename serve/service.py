@@ -859,7 +859,10 @@ class Service:
                 if self.vision is not None and hasattr(self.vision, "unload"):
                     self.vision.unload()
             parked = (out or {}).get("parked_weights_bytes", 0)
-            detail = f"{parked / 2 ** 30:.1f} GiB of weights in RAM" if parked else "its VRAM is free"
+            to_file = getattr(self.engine, "info", {}).get("park_to") == "file"
+            detail = (f"{parked / 2 ** 30:.1f} GiB of VRAM handed back (read again from the model file when it wakes)"
+                      if parked and to_file else f"{parked / 2 ** 30:.1f} GiB of weights in RAM" if parked
+                      else "its VRAM is free")
             next_action = "POST /wake reclaims it" if external else "the next request wakes it"
             print(f"[server] model asleep{f' after {idle_for:.0f} s idle' if idle_for else ''} in {time.time() - t:.1f} s: "
                   f"{detail}, {next_action}", flush=True)
