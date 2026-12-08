@@ -6,6 +6,10 @@ Run **Qwen3.8-Flash-Next**, a ~120B-parameter mixture-of-experts model, entirely
 **105 tok/s** for one chat, **125 tok/s** across four, a **0.27 s** first token, at about **58 W** for CPU and GPU
 together, and nothing leaves the machine.
 
+**New: Qwen4-35B-A3B** (35B parameters, 3B active per token), the pick for RTX Spark machines with 48 to 64 GB. On
+its `NVFP4` pack it decodes **117 tok/s** for one chat and **240 tok/s** across four, and reads a cold prompt at
+**5,049 tok/s**, in about 22 GiB of GPU memory. [Qwen4-35B-A3B](#qwen4-35b-a3b)
+
 **The goal:** the fastest Qwen3.8-Flash-Next on RTX Spark devices running Windows on Arm, while keeping decent decode
 speed with four concurrent requests, and no request freezing while a cold prompt joins.
 
@@ -38,6 +42,19 @@ speed with four concurrent requests, and no request freezing while a cold prompt
   time and batched.
 - **Drop-in API.** OpenAI- and Anthropic-compatible endpoints, so chat apps and coding agents connect unchanged.
   Image input is on: send images the way those APIs do.
+
+### Qwen4-35B-A3B
+
+![Qwen4-35B-A3B on this project, by pack and machine size. Single-chat decode on the chat scenario: NVFP4 117.0 output tok/s (128 GB laptop) and 112.9 (32 GiB GPU budget, a 64 GB machine); UD-IQ3_XXS 120.9 (128 GB) and 94.8 (16 GiB GPU and 6 GiB of experts in RAM, a 32 GB machine). Native llama.cpp b13043 on the 128 GB laptop: 66.4 on UD-IQ3_XXS and 62.4 on UD-Q4_K_XL. Four-chat output: 239.7, 231.4, 187.2 and 130.4 against 142.0 and 102.8. Cold prompt reads at the 2K target: 5,049, 5,046, 2,791 and 2,709 against 1,757 and 1,838.](benchmarks/img/a3b-overview.svg)
+
+- **1.8× llama.cpp's single-chat decode on the same quant.** On `UD-IQ3_XXS` one chat decodes at 120.9 against
+  66.4 tok/s, four chats give 187.2 against 142.0, and a cold 2K prompt reads at 2,791 against 1,757 tok/s. The
+  `NVFP4` pack adds the fastest four-chat output (239.7 tok/s) and prompt read (5,049 tok/s, 2.9× llama.cpp).
+- **Sized for 48 and 64 GB machines.** Capped at a 32 GiB GPU budget, as on a 64 GB machine, `NVFP4` keeps 96% of its
+  single-chat and four-chat speed. A 32 GB machine runs `UD-IQ3_XXS` on 16 GiB of GPU memory and 6 GiB of RAM at
+  94.8 tok/s for one chat. Flags for each size are in the [setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split).
+- **Same output with drafting on.** With the whole model on the GPU, greedy text is identical with the DFlash 2
+  drafter on and off. [All quants, budgets and how they were measured](#qwen4-35b-a3b-for-32-and-64-gb-machines)
 
 ## Quick start
 
