@@ -29,6 +29,8 @@ void QfnEngine::dense_f16_build() {
         for (const char* name : kNames) {
             const basalt::core::WeightRef* r = v.get(name);
             if (r == nullptr || r->native_data == nullptr || r->native_type < 0) continue;
+            // a form the dequantizer does not take (an NVFP4 pack's dense weights) has its own product, not an FP16 copy
+            if (!basalt::kernels::dequant_f16_supported(r->native_type)) continue;
             refs.push_back(r);
             total += ((uint64_t) r->ne0 * (uint64_t) r->ne1 * 2 + 255) / 256 * 256;
         }
