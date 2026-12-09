@@ -40,7 +40,7 @@ def engine_labels(labels: list[str]) -> tuple[list[str], list[str], int]:
     names = [label.rsplit(" (", 1)[0] if label.endswith(")") else label for label in labels]
     packs = [label[len(name):].strip(" ()") for label, name in zip(labels, names)]
     count = next((i for i, name in enumerate(names) if name != names[0]), len(names))
-    return names, packs, count if count > 1 and all(packs[:count]) else 0
+    return names, packs, count if (count > 1 or count < len(names)) and all(packs[:count]) else 0
 
 
 def grouped_rates(title, unit, groups, series, path, names, packs, project_count):
@@ -157,7 +157,7 @@ def bars(title: str, unit: str, groups: list[str], series: list[tuple[str, list[
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def overview(runs: list[tuple[str, dict]], path: Path, depth: int = 2000) -> None:
+def overview(runs: list[tuple[str, dict]], path: Path, depth: int = 2000, subject: str = "BetterBench") -> None:
     """Compare output generation and cold prompt reading with a separate scale for each rate."""
     rows = [(label, run) for label, run in runs if run["weighted"] is not None]
     if not rows:
@@ -165,15 +165,15 @@ def overview(runs: list[tuple[str, dict]], path: Path, depth: int = 2000) -> Non
     metrics = [("Decode · 1 stream", "weighted output tok/s", [run["weighted"] for _, run in rows], ".2f")]
     four = [run["conc"].get(4) for _, run in rows]
     if any(rate is not None for rate in four):
-        metrics.append(("Decode · 4 streams", "aggregate output tok/s", four, ".1f"))
+        metrics.append(("Decode · 4 streams", "4 chats, sampled · tok/s", four, ".1f"))
     prefill = [run["prefill"].get(depth) for _, run in rows]
     if any(rate is not None for rate in prefill):
         metrics.append(("Cold prefill", f"input tok/s · {depth // 1000}K target", prefill, ",.0f"))
 
-    title = ("BetterBench · single-stream decode" if len(metrics) == 1 else
-             "BetterBench · decode and cold prefill" if len(metrics) == 2 and prefill[0] is not None else
-             "BetterBench · decode, four streams and cold prefill" if len(metrics) == 3 else
-             "BetterBench · decode at one and four streams")
+    title = (f"{subject} · single-stream decode" if len(metrics) == 1 else
+             f"{subject} · decode and cold prefill" if len(metrics) == 2 and prefill[0] is not None else
+             f"{subject} · decode, four streams and cold prefill" if len(metrics) == 3 else
+             f"{subject} · decode at one and four streams")
     names, packs, peer_start = engine_labels([label for label, _ in rows])
     grouped = peer_start > 0
     label_width = max(224, 36 + 8 * max(map(len, names)))
@@ -230,6 +230,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--prefix", default="compare")
+    ap.add_argument("--overview-title", default="BetterBench", help="what the overview's title names first, e.g. the model")
     ap.add_argument("--overview-depth", type=int, default=2000, help="cold prefill target in the overview")
     ap.add_argument("pairs", nargs="+", help="result.json label, repeated")
     a = ap.parse_args()
@@ -237,7 +238,8 @@ def main() -> int:
         sys.exit("plot: give each result file a label")
     runs = [(a.pairs[i + 1], load(Path(a.pairs[i]))) for i in range(0, len(a.pairs), 2)]
     a.out.mkdir(parents=True, exist_ok=True)
-    overview(runs, a.out / f"{a.prefix}-overview.svg", a.overview_depth)
+    name = f"{a.prefix}-overview.svg" if a.overview_depth == 2000 else f"{a.prefix}-overview-{a.overview_depth // 1000}k.svg"
+    overview(runs, a.out / name, a.overview_depth, a.overview_title)
     scen = [c for c in SCENARIOS if any(c in r["decode"] for _, r in runs)]
     bars("Single-stream decode by scenario (median)", "tok/s", scen,
          [(n, [r["decode"].get(c) for c in scen]) for n, r in runs], a.out / f"{a.prefix}-decode.svg")
