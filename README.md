@@ -56,7 +56,7 @@ guidance to pick the model and quant that fit your machine.
 
 - **About 2× llama.cpp and TensorFold on this laptop.** One chat: 126.7 tok/s against 66.4 and 67.8. A cold 16K
   prompt: 7,350 tok/s against 2,038 and 3,670. Native vLLM for RTX Spark does not load this model yet.
-- **Which pack.** Basalt's `NVFP4` on 64 and 128 GB, Unsloth's `UD-IQ3_XXS` on 32 GB; `setup.cmd` picks for you.
+- **Which pack.** `setup.cmd` downloads Basalt's `NVFP4`. On 32 GB, Unsloth's `UD-IQ3_XXS`, converted yourself, is faster.
   [Setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split) · [model guide](docs/models/qwen4-35b-a3b.md)
 - **Same output with drafting on**, with the whole model on the GPU.
 
