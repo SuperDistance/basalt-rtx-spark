@@ -29,7 +29,7 @@ guidance to pick the model and quant that fit your machine.
 
 *Left: [one chat in real time](docs/showcase/realtime-chat), 106 tok/s. Right: an [animated orbital transfer](docs/showcase/orbital-transfer) Flash-Next wrote from one prompt in 123 s.*
 
-![Single-chat decode: 105.44 output tok/s on IQ3 (the best of five decode runs; their median is 104.17), 94.26 on NVIDIA FP4-Local and 95.37 on NVFP4-DQ6_K. On the same laptop the Arm64 port (November 24, IQ3) reaches 84.05, TensorFold 60.82 and native vLLM 55.39 (both NVIDIA FP4-Local), and native llama.cpp 46.49 (UD-IQ3_XXS). The second column shows four-chat output: 125.3, 106.1 and 105.2 for this project against 85.2, 98.1, 105.6 and 68.6. The third shows cold prompt reads at the 64K target: 2,404 tok/s on IQ3, against 1,999 for the Arm64 port, 1,933 for TensorFold, 2,264 for vLLM and 767 for llama.cpp.](benchmarks/img/engines-overview.svg)
+![Single-chat decode: 105.44 output tok/s on IQ3 (the best of five decode runs; their median is 104.17), 94.26 on NVIDIA FP4-Local and 95.37 on NVFP4-DQ6_K. On the same laptop the Arm64 port (November 24, IQ3) reaches 84.05, TensorFold 60.82 and native vLLM 55.39 (both NVIDIA FP4-Local), and native llama.cpp 46.49 (UD-IQ3_XXS). The second column shows four-chat output: 125.3, 106.1 and 105.2 for this project against 85.2, 98.1, 105.6 and 68.6. The third shows cold prompt reads at the 64K target: 2,404 tok/s on IQ3, against 1,999 for the Arm64 port, 1,933 for TensorFold, 2,264 for vLLM and 767 for llama.cpp.](benchmarks/img/engines-overview-64k.svg)
 
 - **Faster than the other engines on this laptop, on the same quant.** One chat decodes 1.7× as fast as native vLLM
   and 1.55× as fast as TensorFold on NVIDIA FP4-Local (94.26 against 55.39 and 60.82 tok/s), and 2.3× as fast as
@@ -46,7 +46,7 @@ guidance to pick the model and quant that fit your machine.
 
 ### Qwen4-35B-A3B
 
-![Qwen4-35B-A3B on this project, Basalt's NVFP4 pack on the 128 GB laptop, against TensorFold and llama.cpp. Single-chat decode on the chat scenario: 126.7 output tok/s, against 67.8 for TensorFold c05d9ff3 with its unmerged Qwen4-35B-A3B commits on RadixArk's NVFP4, and 66.4 and 62.4 for native llama.cpp b13043 on UD-IQ3_XXS and UD-Q4_K_XL. Four-chat output, BetterBench's sampled chats: 257.9 against 162.9, 142.0 and 102.8. Cold prompt reads at the 16K target: 7,350 against 3,670, 1,970 and 2,038.](benchmarks/img/a3b-overview.svg)
+![Qwen4-35B-A3B on this project, Basalt's NVFP4 pack on the 128 GB laptop, against TensorFold and llama.cpp. Single-chat decode on the chat scenario: 126.7 output tok/s, against 67.8 for TensorFold c05d9ff3 with its unmerged Qwen4-35B-A3B commits on RadixArk's NVFP4, and 66.4 and 62.4 for native llama.cpp b13043 on UD-IQ3_XXS and UD-Q4_K_XL. Four-chat output, BetterBench's sampled chats: 257.9 against 162.9, 142.0 and 102.8. Cold prompt reads at the 16K target: 7,350 against 3,670, 1,970 and 2,038.](benchmarks/img/a3b-overview-16k.svg)
 
 | Machine | Pack | Decode, conv / struct / prose (tok/s) | 4 code streams (tok/s) | Prompt read, 16K / 32K / 64K (tok/s) | Weights on the GPU |
 | --- | --- | ---: | ---: | ---: | ---: |

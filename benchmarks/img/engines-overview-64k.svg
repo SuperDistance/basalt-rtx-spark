@@ -31,7 +31,7 @@
 <rect x="252" y="444" width="147" height="6" rx="3" fill="#293b46"/>
 <rect x="252" y="444" width="64.82" height="6" rx="3" fill="#a8c1d0"/>
 <text x="418" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Decode · 4 streams</text>
-<text x="418" y="76" font-size="12" fill="#b7c9d0">aggregate output tok/s</text>
+<text x="418" y="76" font-size="12" fill="#b7c9d0">4 chats, sampled · tok/s</text>
 <text x="418" y="130" font-size="21" font-weight="700" fill="#a6ed60">125.3</text>
 <rect x="418" y="136" width="147" height="6" rx="3" fill="#293b46"/>
 <rect x="418" y="136" width="147.00" height="6" rx="3" fill="#a6ed60"/>
