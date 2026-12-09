@@ -125,7 +125,7 @@ Each model is served under two names from one loaded copy, so each request picks
 
 Check the names your server lists at `http://127.0.0.1:8080/v1/models` (`start.cmd` prints both), and pick one per
 request, or per chat in the web UI. The vector is a per-layer refusal direction, removed by projection
-(`data/control-vectors`): [Radiance's](https://codeberg.org/StillDeadcode/radiance) for Flash-Next (layers 4 to 44,
+(`data/control-vectors`): [Cudecnik's](https://huggingface.co/Cudecnik/Qwen3.8-Flash-Next-refusal-projection) for Flash-Next (layers 4 to 44,
 Qwen Community License) and [alesha-pro's](https://huggingface.co/alesha-pro/Qwen4-35B-A3B-Uncensored-GGUF) for
 Qwen4-35B-A3B (layers 1 to 39, Apache 2.0). The plain name writes the same text as a server without the vector. The
 vector is one switch for the whole engine, so requests for the two names take turns: requests for one name run
@@ -307,8 +307,8 @@ and in removing serving stalls like the one above.
   this fork started from.
 - The projects and models Basalt credits in [README.basalt.md](README.basalt.md) and
   [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES): Qwen's model, Unsloth's UD-IQ3_XXS quantization, and more.
-- [Radiance](https://codeberg.org/StillDeadcode/radiance): the Flash-Next refusal vector file behind the uncensored
-  model name, shipped unchanged; no Radiance code is used (Qwen Community License).
+- [Cudecnik](https://huggingface.co/Cudecnik/Qwen3.8-Flash-Next-refusal-projection): the Flash-Next refusal vector
+  file behind its uncensored model name, shipped unchanged (Qwen Community License).
 - [alesha-pro](https://huggingface.co/alesha-pro/Qwen4-35B-A3B-Uncensored-GGUF): the Qwen4-35B-A3B refusal vector file
   behind its uncensored model name, shipped unchanged (Apache 2.0).
 

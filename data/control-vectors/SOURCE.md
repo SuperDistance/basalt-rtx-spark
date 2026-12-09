@@ -1,7 +1,7 @@
 # Control vectors
 
-`Qwen3.8-Flash-Next-refusal-projection.gguf` is Radiance's Qwen3.8-Flash-Next control vector
-(`data/vectors/qwen4exp-control-vector.gguf` at codeberg.org/StillDeadcode/radiance, commit 855c1b0), unchanged. It is a
+`Qwen3.8-Flash-Next-refusal-projection.gguf` is Cudecnik's Qwen3.8-Flash-Next control vector
+(huggingface.co/Cudecnik/Qwen3.8-Flash-Next-refusal-projection, revision 1886570, SHA-256 ef0724c5…312b), unchanged. It is a
 per-layer refusal direction in llama.cpp's control-vector format, applied as a projection on layers 4 to 44
 (`--control-vector FILE --control-vector-layer-range 4 44 --cvec-mode project`: `h -= (h.v) v`, with `v` of unit length).
 It is under the Qwen Community License 1.0 (`LICENSE.qwen-community-1.0.txt`).
