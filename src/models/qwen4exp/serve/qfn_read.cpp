@@ -547,18 +547,32 @@ bool QfnRead::read_part(int64_t a0, int64_t b0, std::string& e) {
     return ok;
 }
 
-void QfnEngine::release_kept_own() {
+void QfnEngine::release_kept_own(bool small_too) {
     QfnRead rd(*this, nullptr, nullptr, 0);
-    for (PfPart& p : pf_parts) rd.free_own(p);
+    for (PfPart& p : pf_parts)
+        if (small_too || !own_held_small(p)) rd.free_own(p);
 }
 
 bool QfnRead::finish(const std::vector<uint32_t>& hist, std::string& e) {
     if (!(rt_.pf_parts.size() == 1 && rt_.begin_loan_return(rt_.pf_parts[0], hist)) && !refill(e)) return false;
     rt_.loan_part_complete_ = false;
-    // a read's own memory goes back: the elastic KV prices its ceiling on the free VRAM, so between requests it must not hold any
+    // a read's own memory goes back unless it is small (kKeepOwnMax): the elastic KV counts a held region as free VRAM
+    // and kv_fit gives it back before the cache shrinks for a grow
     if (!rt_.keep_own_)
-        for (PfPart& p : rt_.pf_parts) free_own(p);
+        for (PfPart& p : rt_.pf_parts)
+            if (!rt_.own_held_small(p)) free_own(p);
     return true;
+}
+
+bool QfnEngine::own_held_small(const PfPart& p) const {
+    return p.own != nullptr && p.own_bytes <= kKeepOwnMax;
+}
+
+uint64_t QfnEngine::held_own_bytes() const {
+    uint64_t b = 0;
+    for (const PfPart& p : pf_parts)
+        if (own_held_small(p)) b += p.own_bytes;
+    return b;
 }
 
 }  // namespace basalt::models::qwen4exp::serve

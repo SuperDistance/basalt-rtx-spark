@@ -11,6 +11,9 @@
 #include <string>
 
 namespace basalt::prefill {
+
+// the smallest PLE sub-batch the prompt path warms cuBLAS for on a thread beside its first chunk
+constexpr int64_t kPleWarmMin = 1024;
 using namespace detail;
 
 bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::string& err) {
@@ -43,10 +46,12 @@ bool Prefill::Run::execute() {
     if (ple_batch) {
         const int64_t hd = basalt::kernels::ple_hc_dim();
         const int64_t sb_max = (int64_t) (m.region_bytes / ((uint64_t) (3 * hd + N + 4) * 4 + (uint64_t) N * 2 + 4096));
+        // A sub-batch under kPleWarmMin rows is not warmed: its own launch loads the kernel in less time than the warm-up's
+        // thread takes, and that thread's allocation, free and handle teardown synchronize the device under the chunk.
         for (int64_t c0 = 0; c0 < n; c0 += chunk_len(c0)) {
             const int64_t cl = chunk_len(c0), sb = std::min(cl, sb_max);
             for (const int64_t rows : {sb, cl % sb})
-                if (rows > 0 && rows != 4096 && rows != 16384 && rows != 32768) basalt::prefill::Gemm::warm_ple_products(rows);
+                if (rows >= kPleWarmMin && rows != 4096 && rows != 16384 && rows != 32768) basalt::prefill::Gemm::warm_ple_products(rows);
         }
     }
     for (int64_t c0 = 0; c0 < n; c0 += chunk_len(c0)) {

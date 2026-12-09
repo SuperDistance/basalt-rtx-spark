@@ -25,6 +25,7 @@ int64_t QfnEngine::kv_ceiling() {
     if (kv_floor <= 0) return -1;
     size_t free_b = 0, total_b = 0;
     basalt::core::device_mem_info(&free_b, &total_b);
+    free_b += (size_t) held_own_bytes();   // a read region held between reads goes back before a grow that needs it
     int64_t spare = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20) - pool_headroom());
     if (dense_f16 != nullptr) spare += (int64_t) dense_f16_bytes;   // kv_fit takes the FP16 copies back first
     if (xcache.segmented()) {
@@ -136,6 +137,7 @@ bool QfnEngine::kv_drain(std::string& e) {
 // layer's most-routed expert that no GPU holds and RAM does
 bool QfnEngine::cache_regrow(std::string& e) {
     if (!xcache.segmented() || xcache.mapped_bytes() >= xcache.full_bytes()) return true;
+    release_kept_own();   // the expert slots come before a held read region
     // Wait briefly if session_kv_map just ran on a paged driver so free-VRAM telemetry includes those new KV mappings.
     if (basalt::platform::gpu_memory_pages() && kv_mapped_at != decltype(kv_mapped_at){} &&
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - kv_mapped_at).count() < 15.0) {
@@ -299,6 +301,10 @@ bool QfnEngine::kv_fit(basalt::core::SessionState& s, int64_t cells, std::string
         return (int64_t) free_b - reserve_b;
     };
     int64_t room = read_room();
+    if (add > room && held_own_bytes() > 0) {   // a read region held between reads goes back before the cache shrinks
+        release_kept_own();
+        room = read_room();
+    }
     if (!shrink && add > room) { e.clear(); return false; }
     // the prompt path's FP16 copies go first: they are made again between requests once the room is back
     if (add > room && dense_f16 != nullptr) {
@@ -477,8 +483,13 @@ bool QfnEngine::graph_room(uint64_t bytes, std::string& e, const char* what, con
         e = std::string(what) + ": the free VRAM query failed (" + cudaGetErrorString(me) + ")";
         return false;
     }
-    const int64_t room = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20));
+    int64_t room = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20));
     const int64_t add = (int64_t) bytes;
+    if (add > room && held_own_bytes() > 0) {   // a held read region goes back before anything else does
+        release_kept_own();
+        if (basalt::core::device_mem_info(&free_b, &total_b) != cudaSuccess) (void) cudaGetLastError();
+        room = std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20));
+    }
     if (add <= room || !xcache.segmented()) return true;
     // a slot's own allocation waits beside slots that keep every expert resident, as its KV grow does (kv_fit)
     if (const int others = self != nullptr ? resident_peers(*self) : 0; others > 0) {

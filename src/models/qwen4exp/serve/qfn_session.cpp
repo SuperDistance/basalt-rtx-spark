@@ -478,6 +478,11 @@ Result QfnSession::prefill_chunk(const basalt::model::PrefillRequest& r) {
 }
 
 void QfnSession::end_prompt() {
+    // A new request's drafter state starts over, as 0.6.2's slot_init did (QfnSlotSession::reset at each admission):
+    // otherwise the cumulative threshold (cum_), the acceptance share and the drafted state of the slot's last reply
+    // carry into the next. The prompt read on this slot's session ends once per request (and on its yield or refusal,
+    // when no reply runs here)
+    reset();
     if (!reading_) return;
     reading_ = false;
     std::string err;

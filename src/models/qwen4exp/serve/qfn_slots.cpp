@@ -137,6 +137,7 @@ uint64_t QfnEngine::slot_room_wanted(int b, int64_t positions) {
 int64_t QfnEngine::room_above_reserve() const {
     size_t free_b = 0, total_b = 0;
     basalt::core::device_mem_info(&free_b, &total_b);
+    free_b += (size_t) held_own_bytes();   // a held read region goes back before a grow that needs it (kv_fit)
     return std::max<int64_t>(0, (int64_t) free_b - ((int64_t) o.vram_reserve_mib << 20) - pool_headroom());
 }
 

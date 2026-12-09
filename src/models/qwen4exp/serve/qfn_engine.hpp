@@ -373,7 +373,13 @@ private:
     static constexpr size_t kHeadBytes = 3 * sizeof(int32_t) + (size_t) kVisMaxImages * sizeof(VisImg);
     std::vector<SlotVision> vis_slot{};
     bool embedding_read_ = false;      ///< the read in hand is a picture's rows (its picture is already in the slot's list)
-    void release_kept_own();
+    void release_kept_own(bool small_too = true);   ///< false: a region kKeepOwnMax holds stays
+    // A read's own region of at most this many bytes stays held between reads: taking and giving back its memory
+    // costs a short prompt's read more than the read itself (a device sync and the new pages' first touch).  The
+    // elastic KV counts the held bytes as free and kv_fit gives them back before it would shrink the cache or refuse.
+    static constexpr uint64_t kKeepOwnMax = 1ull << 30;
+    bool own_held_small(const PfPart& p) const;
+    uint64_t held_own_bytes() const;   ///< the bytes the read regions held between reads hold (counted as free VRAM)
     bool keep_own_ = false;            ///< another admission's read follows at once: a read keeps its own buffers for it (round_begin gives them back)
     bool read_no_split_ = false;       ///< the read in hand needs the main card alone (pictures, a slot's own table rows)
     int64_t mrope_cells() const { return o.max_context + 64; }
