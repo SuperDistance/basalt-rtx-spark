@@ -35,7 +35,7 @@ speed with four concurrent requests, and no request freezing while a cold prompt
   llama.cpp on `UD-IQ3_XXS` (105.44 against 46.49). [Results](#results)
 - **No frozen chats.** A 35K-token prompt joining three running chats starts answering in 17 s, and no chat pauses for
   more than 0.8 s. llama.cpp (on `UD-IQ4_XS`) paused the chats for 2.9 s and took 46 s. [Join test](benchmarks/results/2026-11-26-n1x-join-and-sparkdash)
-- **A native Windows app.** No Linux, WSL or Docker: unzip, run `setup.cmd`, run `start.cmd`.
+- **A native Windows app.** No Linux, WSL or Docker: unzip, run `setup.cmd`, run `start.cmd`. Setup picks the model and quant for your memory.
 - **Made for unified memory.** It places the model across the GPU's share and system RAM by itself, at whatever memory
   split your laptop uses, and leaves a share of the RAM free for your other apps.
 - **Faster, same output.** Every engine change is checked to give the same greedy text as before, one request at a
@@ -74,18 +74,20 @@ speed with four concurrent requests, and no request freezing while a cold prompt
 
 ## Quick start
 
-You need an RTX Spark N1X laptop (128 GB measured; [smaller machines](docs/rtx-spark-setup.md#choose-a-model-and-memory-split)),
-a current NVIDIA driver, the ARM64 Visual C++ runtime, Python 3.12+, and about 120 GB of free disk.
+You need an RTX Spark machine with 32 GB or more, a current NVIDIA driver, the ARM64 Visual C++ runtime, Python 3.12+,
+and free disk for the model: about 115 GB for Flash-Next, 48 GB for Qwen4-35B-A3B.
 
 1. Download the Windows Arm64 ZIP from [Releases](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest) and
    extract it. The CUDA libraries are inside.
-2. Run `setup.cmd`. It creates the Python environment and offers to download the default quant, `UD-IQ3_XXS` (about
-   82 GiB).
-3. Run `start.cmd`, then open `http://127.0.0.1:8080/` for the web UI, or point any OpenAI client at
-   `http://127.0.0.1:8080/v1` (model `flash-next`, any API key).
+2. Run `setup.cmd`. It creates the Python environment, reads how much memory the machine has and how much of it the
+   GPU gets, and recommends a model, quant and port: Qwen3.8-Flash-Next `UD-IQ3_XXS` on a 128 GB machine,
+   Basalt's Qwen4-35B-A3B `NVFP4` on 32 to 64 GB. It writes `basalt_config.json` and offers to download the pack.
+3. Run `start.cmd`. It prints the address and model name to use: the web UI at `http://127.0.0.1:8080/`, and the
+   OpenAI- and Anthropic-compatible API at `http://127.0.0.1:8080/v1` (any API key) with the default port. To switch
+   model, quant or port later, run `start.cmd --setup`.
 
-The first start writes the model's n-gram table beside it (about 29 GB, once). Flash-Next gets four slots of up to
-262,144 tokens each and an INT8 KV cache that grows on demand.
+The first start writes the model's n-gram table beside it, once (about 29 GB for Flash-Next, 11 GB for
+Qwen4-35B-A3B). Each model gets four slots and an INT8 KV cache.
 [Setup guide and building from source](docs/rtx-spark-setup.md) ·
 [Engine changes](docs/rtx-spark-setup.md#what-changed-from-basalt) · [Quality measurements](docs/precision/)
 

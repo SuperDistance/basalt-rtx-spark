@@ -47,7 +47,7 @@ jobs:
               assert hashlib.file_digest(stream, "sha256").hexdigest() == digest
           with zipfile.ZipFile(archive) as package:
               assert package.testzip() is None
-              for name in ("setup.cmd", "start.cmd", "basalt_config.json", "serve/server.py",
+              for name in ("setup.cmd", "start.cmd", "onboard.py", "basalt_config.json", "serve/server.py",
                            "requirements.txt", "LICENSE", "THIRD_PARTY_LICENSES", "licenses/NVIDIA-CUDA-EULA.txt"):
                   package.getinfo(f"{top}/{name}")
               for name in ("basalt.exe", "basalt-bench.exe", "basalt-probe.exe", "basalt-vision.exe",

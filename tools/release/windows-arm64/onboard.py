@@ -1,0 +1,273 @@
+"""First-run setup of a basalt-rtx-spark release: reads this machine's memory and GPU share, recommends Qwen4-35B-A3B or
+Qwen3.8-Flash-Next with a quant and a port, writes basalt_config.json and offers to download the pack.
+
+The recommendations follow docs/rtx-spark-setup.md ("Choose a model and memory split"). Only packs published by Basalt
+are offered for download.
+
+    python onboard.py                 ask, write the config, offer the download
+    python onboard.py --dry-run       print what it detects and the config it would write; change nothing
+    python onboard.py --yes           take the recommendation and the suggested port without asking
+    python onboard.py --check         exit 1 (and say which) if a pack basalt_config.json names is missing
+    python onboard.py --info          print the configured model name and port (for start.cmd)
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import textwrap
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONFIG = HERE / "basalt_config.json"
+MODELS = HERE / "models"
+GIB = 1 << 30
+
+
+@dataclass
+class Choice:
+    key: str
+    title: str
+    quant: str
+    repo: str
+    file: str
+    size_gib: float
+    ple_gib: float         # the n-gram table the engine writes beside the pack on its first start
+    alias: str
+    entry: dict = field(default_factory=dict)
+    engine: dict = field(default_factory=dict)
+    why: str = ""
+
+    @property
+    def path(self) -> Path:
+        return MODELS / self.file
+
+
+def flash_next() -> Choice:
+    return Choice(
+        key="flash-next", title="Qwen3.8-Flash-Next", quant="UD-IQ3_XXS",
+        repo="jesdga/Qwen3.8-Flash-Next-Basalt", file="Qwen3.8-FN-UD-IQ3_XXS.basalt", size_gib=81.6, ple_gib=26.8, alias="flash-next",
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"},
+        engine={"spec": 8})
+
+
+def a3b() -> Choice:
+    return Choice(
+        key="qwen4-35b-a3b", title="Qwen4-35B-A3B", quant="NVFP4 (Basalt's pack)",
+        repo="jesdga/Qwen4-35B-A3B-Basalt", file="Qwen4-35B-A3B-NVFP4.basalt", size_gib=32.0, ple_gib=10.7, alias="qwen4-35b-a3b",
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"})
+
+
+@dataclass
+class Machine:
+    installed_gib: float   # the whole machine, GPU share included
+    host_gib: float        # what Windows has after the GPU's share
+    gpu_name: str
+    gpu_gib: float         # the GPU's share, as nvidia-smi reports it
+    free_disk_gib: float
+
+
+def detect() -> Machine:
+    installed = host = 0.0
+    if os.name == "nt":
+        kb = ctypes.c_ulonglong(0)
+        if ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(kb)):
+            installed = kb.value / (1 << 20)
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                        ("avail", ctypes.c_ulonglong), ("page_total", ctypes.c_ulonglong),
+                        ("page_avail", ctypes.c_ulonglong), ("virt_total", ctypes.c_ulonglong),
+                        ("virt_avail", ctypes.c_ulonglong), ("ext", ctypes.c_ulonglong)]
+        st = Status()
+        st.length = ctypes.sizeof(Status)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+            host = st.total / GIB
+    gpu_name, gpu = "", 0.0
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=20).stdout
+        for line in out.splitlines():
+            name, _, mib = line.rpartition(",")
+            if mib.strip().isdigit():
+                gpu_name, gpu = name.strip(), int(mib) / 1024
+                break
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if installed == 0.0:
+        installed = host + gpu
+    return Machine(installed, host, gpu_name, gpu, shutil.disk_usage(MODELS if MODELS.is_dir() else HERE).free / GIB)
+
+
+def recommend(m: Machine) -> tuple[list[Choice], str]:
+    """The two options, recommended first, and a note on the machine's size."""
+    fn, small = flash_next(), a3b()
+    size = m.installed_gib
+    if size >= 100:
+        fn.why = "fits this machine: about 105 tok/s for one chat and 125 across four on a 128 GB laptop"
+        small.why = "lighter: about 22 GiB of GPU memory, 117 tok/s for one chat, 240 across four"
+        return [fn, small], "128 GB class"
+    fn.why = "needs a 128 GB machine: its 82 GiB pack does not fit here"
+    if size >= 40:
+        small.why = "about 22 GiB of GPU memory: 113-133 tok/s for one chat, 231 across four at a 32 GiB share"
+        if m.gpu_gib and m.gpu_gib < 30:
+            small.entry["max-context"] = 65536
+        return [small, fn], "48-64 GB class"
+    small.entry.update({"max-context": 65536, "resident-budget-gib": 6})
+    del small.entry["vision"]   # the vision tower's memory is not spared at a 16 GiB share; add it by hand if wanted
+    small.why = ("at most 6 GiB of experts in RAM, the rest read from the model file: about 66-79 tok/s for one "
+                 "chat. The setup guide's UD-IQ3_XXS conversion is faster here (95-134) but has no ready-made pack")
+    if size >= 28:
+        return [small, fn], "32 GB class"
+    small.why = "may not fit: " + small.why
+    return [small, fn], "under 32 GB: the setup guide suggests a small llama.cpp model instead of Basalt"
+
+
+def port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def suggest_port(start: int = 8080) -> int:
+    for p in range(start, start + 20):
+        if port_free(p):
+            return p
+    return start
+
+
+def ask(prompt: str, default: str, auto: bool) -> str:
+    if auto or not sys.stdin.isatty():
+        print(f"{prompt}{default}")
+        return default
+    try:
+        got = input(prompt).strip()
+    except EOFError:
+        print()
+        got = ""
+    return got or default
+
+
+def config_for(c: Choice, port: int) -> dict:
+    entry = {"model": f"models/{c.file}", "alias": c.alias, **c.entry}
+    cfg = {"version": 2, "models": [entry], "server": {"port": port}}
+    if c.engine:
+        cfg["engine"] = dict(c.engine)
+    return cfg
+
+
+def check() -> int:
+    try:
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"basalt_config.json cannot be read: {e}")
+        return 1
+    missing = [x.get("model", "") for x in cfg.get("models", []) if not (HERE / x.get("model", "")).is_file()]
+    for x in missing:
+        print(f"Model pack not found: {x}")
+    return 1 if missing else 0
+
+
+def info() -> int:
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    e = cfg["models"][0]
+    print(e.get("alias") or Path(e["model"]).stem, cfg.get("server", {}).get("port", 8080))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--yes", action="store_true", help="take the recommendation and the suggested port")
+    ap.add_argument("--dry-run", action="store_true", help="print the detection and the config; change nothing")
+    ap.add_argument("--no-download", action="store_true", help="write the config only")
+    ap.add_argument("--check", action="store_true", help="exit 1 if a configured pack is missing")
+    ap.add_argument("--info", action="store_true", help="print the configured model name and port")
+    ap.add_argument("--assume-gib", type=float, help=argparse.SUPPRESS)        # test the rules for another machine size
+    ap.add_argument("--assume-gpu-gib", type=float, help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    if a.check:
+        return check()
+    if a.info:
+        return info()
+
+    m = detect()
+    if a.assume_gib:
+        m.installed_gib = a.assume_gib
+    if a.assume_gpu_gib:
+        m.gpu_gib = a.assume_gpu_gib
+    print()
+    print("Basalt RTX Spark setup")
+    print(f"  Memory: {m.installed_gib:.0f} GiB in this machine, {m.gpu_gib:.0f} GiB of it for the GPU"
+          + (f" ({m.gpu_name})" if m.gpu_name else " (no NVIDIA GPU found by nvidia-smi)"))
+    print(f"  Free space for models: {m.free_disk_gib:.0f} GiB")
+    options, note = recommend(m)
+    print(f"  Size: {note}")
+    print()
+    for i, c in enumerate(options, 1):
+        have = "  [downloaded]" if c.path.is_file() else f"  [{c.size_gib:.0f} GiB download]"
+        tag = "  (recommended)" if i == 1 and m.installed_gib >= 28 else ""
+        print(f"  [{i}] {c.title} {c.quant}{tag}{have}")
+        print(textwrap.fill(c.why, 112, initial_indent="      ", subsequent_indent="      "))
+    print()
+    pick = ask("Model [1]: ", "1", a.yes or a.dry_run)
+    if pick not in ("1", "2"):
+        print(f"No option {pick}.")
+        return 1
+    c = options[int(pick) - 1]
+    if c.key == "flash-next" and m.installed_gib < 100:
+        sure = ask("Flash-Next needs a 128 GB machine. Configure it anyway? [y/N] ", "n", a.yes or a.dry_run)
+        if sure.lower() != "y":
+            return 1
+
+    port = suggest_port()
+    if port != 8080:
+        print(f"Port 8080 is in use; {port} is free.")
+    got = ask(f"Port [{port}]: ", str(port), a.yes or a.dry_run)
+    if not got.isdigit() or not 1 <= int(got) <= 65535:
+        print(f"Not a port: {got}")
+        return 1
+    port = int(got)
+    if not port_free(port):
+        print(f"Port {port} is in use now; the server will not start on it until it is free.")
+
+    cfg = config_for(c, port)
+    text = json.dumps(cfg, indent=2) + "\n"
+    if a.dry_run:
+        print("\nbasalt_config.json would be:\n" + text)
+        return 0
+    if CONFIG.is_file() and CONFIG.read_text(encoding="utf-8") != text:
+        shutil.copyfile(CONFIG, CONFIG.with_suffix(".json.bak"))
+        print("The previous configuration is kept as basalt_config.json.bak.")
+    CONFIG.write_text(text, encoding="utf-8")
+    print(f"Wrote basalt_config.json: {c.title} {c.quant} on port {port}, model name \"{c.alias}\".")
+
+    if c.path.is_file() or a.no_download:
+        return 0
+    need = c.size_gib + c.ple_gib + 4
+    if m.free_disk_gib < need:
+        print(f"The pack and the n-gram table the server writes beside it on its first start need about {need:.0f} GiB "
+              f"free, and this drive has {m.free_disk_gib:.0f} GiB. "
+              f"Free some space, then run start.cmd --setup again, or download {c.file} from "
+              f"https://huggingface.co/{c.repo} into the models folder.")
+        return 1
+    # an unattended run (no console) downloads only with --yes
+    got = ask(f"Download {c.file} ({c.size_gib:.0f} GiB) now? [Y/n] ", "y" if a.yes or sys.stdin.isatty() else "n", a.yes)
+    if got.lower() not in ("y", "yes"):
+        print(f"Download it later into the models folder: https://huggingface.co/{c.repo}")
+        return 0
+    hf = Path(sys.executable).with_name("hf.exe")
+    cmd = [str(hf) if hf.is_file() else "hf", "download", c.repo, c.file, "--local-dir", str(MODELS)]
+    return subprocess.call(cmd)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

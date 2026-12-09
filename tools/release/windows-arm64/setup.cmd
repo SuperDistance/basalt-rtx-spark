@@ -1,6 +1,7 @@
 @echo off
 rem One-time setup of a basalt-rtx-spark release on Windows on Arm64: checks the Visual C++ runtime and Python, makes the
-rem server's .venv beside bin\, and offers to download the model pack into models\.  Run it from the unzipped folder.
+rem server's .venv beside bin\, then runs onboard.py: it recommends a model, quant and port for this machine's memory and
+rem offers to download the pack into models\.  Run it from the unzipped folder.
 setlocal
 cd /d "%~dp0"
 
@@ -25,16 +26,13 @@ if not exist ".venv\Scripts\python.exe" (
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt huggingface_hub || goto fail
 echo Python environment ready.
 
-if exist "models\Qwen3.8-FN-UD-IQ3_XXS.basalt" goto done
-echo.
-set /p GET="Download the model pack now (Qwen3.8-FN-UD-IQ3_XXS, about 82 GiB)? [y/N] "
-if /i not "%GET%"=="y" goto done
-".venv\Scripts\hf.exe" download jesdga/Qwen3.8-Flash-Next-Basalt Qwen3.8-FN-UD-IQ3_XXS.basalt --local-dir models || goto fail
+rem pick the model, quant and port for this machine, write basalt_config.json and offer the pack's download
+".venv\Scripts\python.exe" onboard.py || goto fail
 
 :done
 echo.
-echo Setup done. Start the server with start.cmd, then open http://127.0.0.1:8080/
-echo (the API is at http://127.0.0.1:8080/v1, model "flash-next").
+echo Setup done. Start the server with start.cmd; it prints the address and the model name.
+echo To pick another model, quant or port later: start.cmd --setup
 call :hold
 exit /b 0
 
