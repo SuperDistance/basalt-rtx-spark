@@ -22,7 +22,10 @@ public:
     int window_rows_class(int rows) const override;
     bool timed_windows() const override { return false; }
     bool measured_rounds() const override { return false; }   // one group a round (batch_groups): no split from measured times
-    bool full_draft_windows() const override { return true; }
+    // The 0.6.2 batch plan (batch_round's own_window branch): at most 5 rows a slot with 2-5 slots, the round's rows by
+    // fair shares within 16 (96 past 4096 positions). Full draft windows gave each of 4 slots up to 8 rows at --spec 8,
+    // and the rows past 5 were accepted at about 0.44 tokens a row against the ~0.62 a verified row costs
+    bool full_draft_windows() const override { return false; }
     std::pair<int, int> routed_experts() const override;
     basalt::model::Result round_begin(int running) override;
     basalt::model::Result decode_kept(basalt::model::ModelSession* const* sessions, const int* kept, int n) override;

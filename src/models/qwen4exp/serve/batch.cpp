@@ -23,8 +23,8 @@ uint64_t QfnEngine::row_hash(int t) {
 // experts file) are queued from a worker thread beside the windows, so no window waits for one.
 bool QfnEngine::round_begin(int running, std::string& e) {
     if (loan_return_.residency_pending && !finish_loan_return(true, e)) return false;
-    if (!keep_own_ && reading_.empty()) {   // the buffers a read kept for the admission that followed it
-        release_kept_own();
+    if (!keep_own_ && reading_.empty()) {   // the buffers a read kept for the admission that followed it (a small region stays)
+        release_kept_own(false);
     }
     const Clock::time_point rb0 = Clock::now();
     if (last_window_end_ != Clock::time_point{}) bt_gap += std::chrono::duration<double, std::milli>(rb0 - last_window_end_).count();
