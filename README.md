@@ -10,8 +10,9 @@ together, and nothing leaves the machine.
 Basalt's `NVFP4` pack it decodes **117 tok/s** for one chat and **240 tok/s** across four, and reads a cold prompt at
 **5,049 tok/s**, in about 22 GiB of GPU memory. [Qwen4-35B-A3B](#qwen4-35b-a3b)
 
-**The goal:** the fastest Qwen3.8-Flash-Next on RTX Spark devices running Windows on Arm, while keeping decent decode
-speed with four concurrent requests, and no request freezing while a cold prompt joins.
+**The goal:** a customized engine that serves Qwen3.8-Flash-Next and Qwen4-35B-A3B at top speed on RTX Spark machines
+running Windows on Arm: the fastest single-chat decode and prompt reads, up to four streams at once, and benchmarks and
+guidance to pick the model and quant that fit your machine.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Windows on Arm64](https://img.shields.io/badge/Windows-Arm64-0078D4)
