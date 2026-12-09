@@ -61,7 +61,7 @@ def a3b() -> Choice:
     return Choice(
         key="qwen4-35b-a3b", title="Qwen4-35B-A3B", quant="NVFP4 (Basalt's pack)",
         repo="jesdga/Qwen4-35B-A3B-Basalt", file="Qwen4-35B-A3B-NVFP4.basalt", size_gib=32.0, ple_gib=10.7, alias="qwen4-35b-a3b",
-        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0"})
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"})
 
 
 @dataclass
@@ -120,6 +120,7 @@ def recommend(m: Machine) -> tuple[list[Choice], str]:
             small.entry["max-context"] = 65536
         return [small, fn], "48-64 GB class"
     small.entry.update({"max-context": 65536, "resident-budget-gib": 6})
+    del small.entry["vision"]   # the vision tower's memory is not spared at a 16 GiB share; add it by hand if wanted
     small.why = ("at most 6 GiB of experts in RAM, the rest read from the model file: about 66-79 tok/s for one "
                  "chat. The setup guide's UD-IQ3_XXS conversion is faster here (95-134) but has no ready-made pack")
     if size >= 28:

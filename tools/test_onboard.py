@@ -19,20 +19,21 @@ def machine(total, gpu):
                            free_disk_gib=500)
 
 
-@pytest.mark.parametrize("total,gpu,first,ctx,budget", [
-    (128, 64, "flash-next", 262144, None),
-    (128, 96, "flash-next", 262144, None),
-    (64, 32, "qwen4-35b-a3b", 262144, None),
-    (48, 24, "qwen4-35b-a3b", 65536, None),
-    (32, 16, "qwen4-35b-a3b", 65536, 6),
+@pytest.mark.parametrize("total,gpu,first,ctx,budget,vision", [
+    (128, 64, "flash-next", 262144, None, "dynamic"),
+    (128, 96, "flash-next", 262144, None, "dynamic"),
+    (64, 32, "qwen4-35b-a3b", 262144, None, "dynamic"),
+    (48, 24, "qwen4-35b-a3b", 65536, None, "dynamic"),
+    (32, 16, "qwen4-35b-a3b", 65536, 6, None),
 ])
-def test_recommendation_by_size(total, gpu, first, ctx, budget):
+def test_recommendation_by_size(total, gpu, first, ctx, budget, vision):
     options, _ = onboard.recommend(machine(total, gpu))
     assert len(options) == 2 and options[0].key == first
     assert {o.key for o in options} == {"flash-next", "qwen4-35b-a3b"}
     entry = onboard.config_for(options[0], 8080)["models"][0]
     assert entry["max-context"] == ctx
     assert entry.get("resident-budget-gib") == budget
+    assert entry.get("vision") == vision
     assert entry["kv"] == "int8" and entry["max-running"] == 4
 
 
