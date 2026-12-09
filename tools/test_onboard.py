@@ -37,6 +37,16 @@ def test_recommendation_by_size(total, gpu, first, ctx, budget, vision):
     assert entry["kv"] == "int8" and entry["max-running"] == 4
 
 
+@pytest.mark.parametrize("total,gpu,ram", [(128, 80, True), (128, 64, True), (64, 32, True), (48, 24, False),
+                                           (32, 16, False)])
+def test_a3b_holds_its_ngram_table_in_ram_when_the_host_has_room(total, gpu, ram):
+    options, _ = onboard.recommend(machine(total, gpu))
+    a3b = next(o for o in options if o.key == "qwen4-35b-a3b")
+    fn = next(o for o in options if o.key == "flash-next")
+    assert (a3b.entry.get("ple-io") == "ram") is ram
+    assert "ple-io" not in fn.entry   # Flash-Next keeps the SSD reads until it is measured
+
+
 def test_config_shape():
     fn = onboard.recommend(machine(128, 64))[0][0]
     cfg = onboard.config_for(fn, 8081)

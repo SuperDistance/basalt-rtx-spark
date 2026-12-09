@@ -117,24 +117,36 @@ def detect() -> Machine:
     return Machine(installed, host, gpu_name, gpu, shutil.disk_usage(MODELS if MODELS.is_dir() else HERE).free / GIB)
 
 
+PLE_RAM_SPARE_GIB = 16   # host RAM left for Windows and other apps after the n-gram table is locked in RAM
+
+
+def ple_in_ram(c: Choice, m: Machine) -> None:
+    """Hold the model's n-gram table in RAM (--ple-io ram) when the host keeps PLE_RAM_SPARE_GIB beside it: on
+    Qwen4-35B-A3B it decodes 2-8% faster and reads a 32K prompt 11% faster than the default SSD reads."""
+    if m.host_gib - c.ple_gib >= PLE_RAM_SPARE_GIB:
+        c.entry["ple-io"] = "ram"
+
+
 def recommend(m: Machine) -> tuple[list[Choice], str]:
     """The two options, recommended first, and a note on the machine's size."""
     fn, small = flash_next(), a3b()
+    if m.installed_gib >= 40:
+        ple_in_ram(small, m)
     size = m.installed_gib
     if size >= 100:
         fn.why = "fits this machine: about 105 tok/s for one chat and 125 across four on a 128 GB laptop"
-        small.why = "lighter: about 22 GiB of GPU memory, 117 tok/s for one chat, 240 across four"
+        small.why = "lighter: about 19 GiB of weights on the GPU, 127 tok/s for one chat, 258 across four"
         return [fn, small], "128 GB class"
     fn.why = "needs a 128 GB machine: its 82 GiB pack does not fit here"
     if size >= 40:
-        small.why = "about 22 GiB of GPU memory: 113-133 tok/s for one chat, 231 across four at a 32 GiB share"
+        small.why = "about 19 GiB of weights on the GPU: 131 tok/s for one chat, 344 across four code streams at a 32 GiB share"
         if m.gpu_gib and m.gpu_gib < 30:
             small.entry["max-context"] = 65536
         return [small, fn], "48-64 GB class"
     small.entry.update({"max-context": 65536, "resident-budget-gib": 6})
     del small.entry["vision"]   # the vision tower's memory is not spared at a 16 GiB share; add it by hand if wanted
     small.why = ("at most 6 GiB of experts in RAM, the rest read from the model file: about 66-79 tok/s for one "
-                 "chat. The setup guide's UD-IQ3_XXS conversion is faster here (95-134) but has no ready-made pack")
+                 "chat. The setup guide's UD-IQ3_XXS conversion is faster here (114-241) but has no ready-made pack")
     if size >= 28:
         return [small, fn], "32 GB class"
     small.why = "may not fit: " + small.why
