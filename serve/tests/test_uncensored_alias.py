@@ -60,6 +60,13 @@ class UncensoredAlias(unittest.TestCase):
         self.assertIs(self.chat("qwen-uncensored", experimental_speed_projection=False), False)
         self.assertIs(self.chat("qwen", experimental_speed_projection=True), True)
 
+    def test_the_raw_completion_route_follows_the_name_too(self):
+        self.start("qwen-uncensored")
+        for model, on in (("qwen", False), ("qwen-uncensored", True)):
+            code, _ = self.call("POST", "/v1/completions", {"model": model, "prompt": "hi", "max_tokens": 8})
+            self.assertEqual(code, 200)
+            self.assertIs(self.svc.engine.requests[-1][1].get("experimental_speed_projection"), on)
+
     def test_without_the_option_nothing_is_set(self):
         self.start(None)
         code, body = self.call("GET", "/v1/models")
