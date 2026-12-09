@@ -1,6 +1,5 @@
 // src/ngram/ple_reader.cpp - see include/basalt/ngram/ple_reader.hpp.
 #include "basalt/ngram/ple_reader.hpp"
-#include "basalt/core/load_progress.hpp"
 #include "basalt/core/spin_wait.hpp"
 #include "basalt/log.hpp"
 #include "basalt/platform/file.hpp"
@@ -82,15 +81,12 @@ bool write_copy(const std::string& src, uint64_t offset, uint64_t bytes, const s
     bool ok = in >= 0 && out >= 0 && buf != nullptr;
     if (!ok) why = "cannot open " + part;
     const uint64_t total = round_page(bytes);
-    basalt::core::LoadProgress prog("ngram-copy", total);   // the server's own row: a copy on disk, not a RAM load
     for (uint64_t at = 0; ok && at < total; at += COPY_CHUNK) {
         const uint64_t n = std::min(COPY_CHUNK, total - at), have = std::min(n, bytes - std::min(bytes, at));
         if (have < n) std::memset(buf + have, 0, (size_t) (n - have));
         ok = platform::pread_all(in, buf, have, offset + at) && platform::pwrite_all(out, buf, n, at);
         if (!ok) why = "cannot write " + part;
-        prog.add(n);
     }
-    prog.finish();
     if (in >= 0) platform::close_fd(in);
     if (out >= 0) ok = platform::sync_fd(out) && ok;
     if (out >= 0) platform::close_fd(out);

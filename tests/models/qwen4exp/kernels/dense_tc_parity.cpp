@@ -362,8 +362,7 @@ bool parity(const Case& c, cudaStream_t s) {
         ok = ok && k;
     }
     std::printf("%-12s %5d x %5d  T-columns bitwise: %s (%lld diff, %lld nonfinite; T 9..16 vs 8-column launches: %lld "
-                "columns differ)  vs native: max|d| %.3e  max|d|/max|ref| %.3e  rms %.3e  %s
-",
+                "columns differ)  vs native: max|d| %.3e  max|d|/max|ref| %.3e  rms %.3e  %s\n",
                 c.name, c.n_in, c.n_out, bits == 0 ? "yes" : "NO", bits, nonfinite, nt, maxd, maxd / std::max(maxr, 1e-30),
                 rms, ok ? "PASS" : "FAIL");
     cudaFree(dw); cudaFree(xq); cudaFree(dx); cudaFree(yref); cudaFree(yt); cudaFree(y8);

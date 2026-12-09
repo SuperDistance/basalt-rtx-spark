@@ -304,7 +304,7 @@ bool MtpDrafter::store_source(int id, int64_t cells, ConversationKvSource& out, 
                 std::memset(d, 0, (size_t) k);
                 return k == n || read(o + k, d + k, n - k);
             };
-        part = conversation_bytes_over_ring(std::move(part), store_at((int) id, i, 0), lay[i].page_bytes, store_ps_, ring, below, n1);
+        part = conversation_bytes_over_ring(std::move(part), store_at((int) id, i, 0), lay[i].page_bytes, store_pb_[i], ring, below, n1);
         part.read = [read = std::move(part.read), device = device_](uint64_t o, uint8_t* d, uint64_t n) {
             const OnDevice on_device(device);
             return read(o, d, n);
