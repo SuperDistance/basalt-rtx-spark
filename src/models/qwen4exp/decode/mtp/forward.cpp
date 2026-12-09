@@ -397,13 +397,28 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
                         : basalt::kernels::q6k_proxy_top1(proxy_, rows_mapped_ ? head_->weights() : (const void*) dhead_, xq_,
                                                           (int) nv, n_tier1_, dvocab_, out_ids_, probs_, proxy_scratch_, cs,
                                                           rows_mapped_, rdp, T);
-                if (ok) return true;
-                err = "mtp: a batched draft's head refused its rows";
-                return false;
+                if (ok) return true;   // refused (nothing launched): the heads below take the rows, as a one-row step's do
             }
-            if (head_->i8() != nullptr) {   // its rows are rounded from the mixer's again, over xq_'s
-                err = "mtp: a batched draft's head refused its rows";
-                return false;
+            auto onehot_rows = [&] {
+                if (rdp == nullptr) return;
+                constexpr int Q = basalt::kernels::kDraftDrawQ;
+                for (int t = 0; t < T; ++t) {
+                    const basalt::kernels::DraftDrawArgs row_draw{m_draw_rows_ + t, step_ + (size_t) t * 4,
+                                                                 m_qids_rows_ + (size_t) t * Q, m_qp_rows_ + (size_t) t * Q};
+                    basalt::kernels::draft_q_onehot(out_ids_ + t, row_draw, cs);
+                }
+            };
+            if (head_->i8() != nullptr) {
+                // The int8 head rounds its rows from the mixer's floats (sample_) into the plane kept for xq_, so the
+                // row-by-row loop below (row t of xq_) cannot serve it: the T rows are rounded in one pass, column t
+                // of the plane from row t of sample_, and the head reads the T columns together (at most
+                // kDraftRowsMax = 8, what w8a8_head_rows takes), as a one-row step does for its one row.
+                static_assert(kDraftRowsMax <= 8, "w8a8_head_rows takes at most 8 columns");
+                if (T > logit_rows()) { err = "mtp: a batched draft's rows exceed the draft head's logits"; return false; }
+                project_head(xq_, head_logits_, T);
+                pick_head(head_logits_, T, out_ids_, probs_);
+                onehot_rows();
+                return true;
             }
             const size_t xb = native_q8_1_bytes((int) N, 1);
             for (int t = 0; t < T; ++t) {

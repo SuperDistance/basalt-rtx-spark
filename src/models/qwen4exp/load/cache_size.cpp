@@ -296,14 +296,28 @@ int cache_size(Context& context) {
                 const size_t pb = (size_t) 1 << 30;
                 cudaDeviceSynchronize();
                 size_t f0 = 0, f1 = 0, t0 = 0;
-                basalt::core::device_mem_info(&f0, &t0);
+                // The rate is read as the device's own memory moves (gpu_mem_info), not from device_mem_info: on an
+                // integrated GPU that one counts this process's page-locked host memory in full as device memory in
+                // use (the OS's usage figure), though the pages are system RAM and not the carve-out, so the probe
+                // read 1 GiB per GiB and the whole RAM copy of the experts came out of the expert cache.  What a pin
+                // does take there is commit: charged below against the commit room alone.
+                basalt::core::gpu_mem_info(&f0, &t0);
+                int64_t device_charge = 0;
                 if (cudaHostAlloc(&probe, pb, cudaHostAllocMapped | cudaHostAllocPortable) == cudaSuccess) {
-                    basalt::core::device_mem_info(&f1, &t0);
+                    basalt::core::gpu_mem_info(&f1, &t0);
                     cudaFreeHost(probe);
                     const double per_gib = f0 > f1 ? (double) (f0 - f1) : 0.0;
-                    late_b += (int64_t) (per_gib * (double) pinned / (double) pb);
+                    device_charge = (int64_t) (per_gib * (double) pinned / (double) pb);
                 }
                 cudaGetLastError();
+                // free_b is the smaller of the device's free memory and the commit room: the pinned bytes come out of
+                // the commit room, so they cost the cache only what the commit room does not have beyond the device
+                int64_t commit_charge = 0;
+                if (memory.commit_room != UINT64_MAX) {
+                    const uint64_t slack = memory.commit_room > memory.device_free ? memory.commit_room - memory.device_free : 0;
+                    commit_charge = pinned > slack ? (int64_t) (pinned - slack) : 0;
+                }
+                late_b += std::max(device_charge, commit_charge);
             }
         }
         o.first_request_bytes = first_b;
