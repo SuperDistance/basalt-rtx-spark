@@ -157,7 +157,7 @@ def bars(title: str, unit: str, groups: list[str], series: list[tuple[str, list[
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def overview(runs: list[tuple[str, dict]], path: Path, depth: int = 2000) -> None:
+def overview(runs: list[tuple[str, dict]], path: Path, depth: int = 2000, subject: str = "BetterBench") -> None:
     """Compare output generation and cold prompt reading with a separate scale for each rate."""
     rows = [(label, run) for label, run in runs if run["weighted"] is not None]
     if not rows:
@@ -170,10 +170,10 @@ def overview(runs: list[tuple[str, dict]], path: Path, depth: int = 2000) -> Non
     if any(rate is not None for rate in prefill):
         metrics.append(("Cold prefill", f"input tok/s · {depth // 1000}K target", prefill, ",.0f"))
 
-    title = ("BetterBench · single-stream decode" if len(metrics) == 1 else
-             "BetterBench · decode and cold prefill" if len(metrics) == 2 and prefill[0] is not None else
-             "BetterBench · decode, four streams and cold prefill" if len(metrics) == 3 else
-             "BetterBench · decode at one and four streams")
+    title = (f"{subject} · single-stream decode" if len(metrics) == 1 else
+             f"{subject} · decode and cold prefill" if len(metrics) == 2 and prefill[0] is not None else
+             f"{subject} · decode, four streams and cold prefill" if len(metrics) == 3 else
+             f"{subject} · decode at one and four streams")
     names, packs, peer_start = engine_labels([label for label, _ in rows])
     grouped = peer_start > 0
     label_width = max(224, 36 + 8 * max(map(len, names)))
@@ -230,6 +230,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--prefix", default="compare")
+    ap.add_argument("--overview-title", default="BetterBench", help="what the overview's title names first, e.g. the model")
     ap.add_argument("--overview-depth", type=int, default=2000, help="cold prefill target in the overview")
     ap.add_argument("pairs", nargs="+", help="result.json label, repeated")
     a = ap.parse_args()
@@ -238,7 +239,7 @@ def main() -> int:
     runs = [(a.pairs[i + 1], load(Path(a.pairs[i]))) for i in range(0, len(a.pairs), 2)]
     a.out.mkdir(parents=True, exist_ok=True)
     name = f"{a.prefix}-overview.svg" if a.overview_depth == 2000 else f"{a.prefix}-overview-{a.overview_depth // 1000}k.svg"
-    overview(runs, a.out / name, a.overview_depth)
+    overview(runs, a.out / name, a.overview_depth, a.overview_title)
     scen = [c for c in SCENARIOS if any(c in r["decode"] for _, r in runs)]
     bars("Single-stream decode by scenario (median)", "tok/s", scen,
          [(n, [r["decode"].get(c) for c in scen]) for n, r in runs], a.out / f"{a.prefix}-decode.svg")
