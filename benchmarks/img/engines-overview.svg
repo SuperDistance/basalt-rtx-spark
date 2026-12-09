@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="762" height="466" viewBox="0 0 762 466" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <title id="title">BetterBench · decode, four streams and cold prefill</title>
-<desc id="desc">Decode · 1 stream: Basalt RTX Spark (UD-IQ3_XXS) 105.44 tok/s, Basalt RTX Spark (NVIDIA FP4-Local) 94.26 tok/s, Basalt RTX Spark (NVFP4-DQ6_K) 95.37 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 84.05 tok/s, TensorFold (NVIDIA FP4-Local) 60.82 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 55.39 tok/s, Native llama.cpp (UD-IQ3_XXS) 46.49 tok/s. Decode · 4 streams: Basalt RTX Spark (UD-IQ3_XXS) 125.3 tok/s, Basalt RTX Spark (NVIDIA FP4-Local) 106.1 tok/s, Basalt RTX Spark (NVFP4-DQ6_K) 105.2 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 85.2 tok/s, TensorFold (NVIDIA FP4-Local) 98.1 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 105.6 tok/s, Native llama.cpp (UD-IQ3_XXS) 68.6 tok/s. Cold prefill: Basalt RTX Spark (UD-IQ3_XXS) 1,928 tok/s, Basalt RTX Spark (NVIDIA FP4-Local) 1,715 tok/s, Basalt RTX Spark (NVFP4-DQ6_K) 1,706 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 967 tok/s, TensorFold (NVIDIA FP4-Local) 1,946 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 1,779 tok/s, Native llama.cpp (UD-IQ3_XXS) 844 tok/s</desc>
+<desc id="desc">Decode · 1 stream: Basalt RTX Spark (UD-IQ3_XXS) 105.44 tok/s, Basalt RTX Spark (NVIDIA FP4-Local) 94.26 tok/s, Basalt RTX Spark (NVFP4-DQ6_K) 95.37 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 84.05 tok/s, TensorFold (NVIDIA FP4-Local) 60.82 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 55.39 tok/s, Native llama.cpp (UD-IQ3_XXS) 46.49 tok/s. Decode · 4 streams: Basalt RTX Spark (UD-IQ3_XXS) 125.3 tok/s, Basalt RTX Spark (NVIDIA FP4-Local) 106.1 tok/s, Basalt RTX Spark (NVFP4-DQ6_K) 105.2 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 85.2 tok/s, TensorFold (NVIDIA FP4-Local) 98.1 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 105.6 tok/s, Native llama.cpp (UD-IQ3_XXS) 68.6 tok/s. Cold prefill: Basalt RTX Spark (UD-IQ3_XXS) 2,404 tok/s, Basalt RTX Spark (NVIDIA FP4-Local) 2,561 tok/s, Basalt RTX Spark (NVFP4-DQ6_K) 2,660 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 1,999 tok/s, TensorFold (NVIDIA FP4-Local) 1,933 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 2,264 tok/s, Native llama.cpp (UD-IQ3_XXS) 767 tok/s</desc>
 <rect width="762" height="466" rx="12" fill="#101e26"/>
 <text x="22" y="32" font-size="23" font-weight="700" fill="#f0f6f5">BetterBench · decode, four streams and cold prefill</text>
 <rect x="10" y="84" width="742" height="157" rx="7" fill="#1b382f"/>
@@ -54,28 +54,28 @@
 <rect x="418" y="444" width="147" height="6" rx="3" fill="#293b46"/>
 <rect x="418" y="444" width="80.56" height="6" rx="3" fill="#a8c1d0"/>
 <text x="584" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Cold prefill</text>
-<text x="584" y="76" font-size="12" fill="#b7c9d0">input tok/s · 2K target</text>
-<text x="584" y="130" font-size="21" font-weight="700" fill="#a6ed60">1,928</text>
+<text x="584" y="76" font-size="12" fill="#b7c9d0">input tok/s · 64K target</text>
+<text x="584" y="130" font-size="21" font-weight="700" fill="#a6ed60">2,404</text>
 <rect x="584" y="136" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="136" width="145.62" height="6" rx="3" fill="#a6ed60"/>
-<text x="584" y="177" font-size="21" font-weight="700" fill="#7fdbca">1,715</text>
+<rect x="584" y="136" width="132.86" height="6" rx="3" fill="#a6ed60"/>
+<text x="584" y="177" font-size="21" font-weight="700" fill="#7fdbca">2,561</text>
 <rect x="584" y="183" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="183" width="129.55" height="6" rx="3" fill="#7fdbca"/>
-<text x="584" y="224" font-size="21" font-weight="700" fill="#acd9aa">1,706</text>
+<rect x="584" y="183" width="141.52" height="6" rx="3" fill="#7fdbca"/>
+<text x="584" y="224" font-size="21" font-weight="700" fill="#acd9aa">2,660</text>
 <rect x="584" y="230" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="230" width="128.86" height="6" rx="3" fill="#acd9aa"/>
-<text x="584" y="297" font-size="21" font-weight="700" fill="#a8c1d0">967</text>
+<rect x="584" y="230" width="147.00" height="6" rx="3" fill="#acd9aa"/>
+<text x="584" y="297" font-size="21" font-weight="700" fill="#a8c1d0">1,999</text>
 <rect x="584" y="303" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="303" width="73.07" height="6" rx="3" fill="#a8c1d0"/>
-<text x="584" y="344" font-size="21" font-weight="700" fill="#a8c1d0">1,946</text>
+<rect x="584" y="303" width="110.49" height="6" rx="3" fill="#a8c1d0"/>
+<text x="584" y="344" font-size="21" font-weight="700" fill="#a8c1d0">1,933</text>
 <rect x="584" y="350" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="350" width="147.00" height="6" rx="3" fill="#a8c1d0"/>
-<text x="584" y="391" font-size="21" font-weight="700" fill="#a8c1d0">1,779</text>
+<rect x="584" y="350" width="106.84" height="6" rx="3" fill="#a8c1d0"/>
+<text x="584" y="391" font-size="21" font-weight="700" fill="#a8c1d0">2,264</text>
 <rect x="584" y="397" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="397" width="134.42" height="6" rx="3" fill="#a8c1d0"/>
-<text x="584" y="438" font-size="21" font-weight="700" fill="#a8c1d0">844</text>
+<rect x="584" y="397" width="125.10" height="6" rx="3" fill="#a8c1d0"/>
+<text x="584" y="438" font-size="21" font-weight="700" fill="#a8c1d0">767</text>
 <rect x="584" y="444" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="444" width="63.74" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="584" y="444" width="42.36" height="6" rx="3" fill="#a8c1d0"/>
 <text x="28" y="131" font-size="18" font-weight="600" fill="#f0f6f5">UD-IQ3_XXS</text>
 <text x="28" y="178" font-size="18" font-weight="600" fill="#f0f6f5">NVIDIA FP4-Local</text>
 <text x="28" y="225" font-size="18" font-weight="600" fill="#f0f6f5">NVFP4-DQ6_K</text>
