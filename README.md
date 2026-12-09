@@ -71,10 +71,14 @@ guidance to pick the model and quant that fit your machine.
   `convert.py`: [GGUFs](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). On a 32 GB machine pick `UD-IQ3_XXS`: its
   smaller experts keep more of the model on the GPU. Flags for each size are in the
   [setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split) · [model guide](docs/models/qwen4-35b-a3b.md)
-- **The n-gram table in RAM.** On 64 and 128 GB machines `start.cmd` holds the pack's 10.7 GiB n-gram table in RAM
-  (`--ple-io ram`) instead of reading it from the SSD: 8% faster on conversation, 10% on prose and 11% on a 32K
-  prompt read. Run `grant-lock-pages.ps1` from the release folder once as administrator, then sign out and in, so the
-  table sits on 2 MiB pages; without it the engine uses ordinary pages.
+- **The n-gram table in RAM.** Each token looks up rows of 90 bytes at hashed, scattered places in the pack's
+  10.7 GiB n-gram table. By default those rows are read from the SSD. On 64 and 128 GB machines `start.cmd` holds the
+  table in RAM instead (`--ple-io ram`), and the GPU gathers the rows straight from it: 8% faster on conversation, 10%
+  on prose and 11% on a 32K prompt read. With 4 KB pages the table spans about 2.8 million pages, so almost every
+  scattered lookup misses the GPU's address-translation cache; on 2 MiB pages it spans about 5,500, and Windows never
+  pages them out. Run `grant-lock-pages.ps1` from the release folder once as administrator, then sign out and in, to
+  allow 2 MiB pages; without it the engine uses ordinary pages. (Measured as a whole, RAM on 2 MiB pages against the
+  SSD; the pages' own share was not measured apart.)
 - **Same output with drafting on.** With the whole model on the GPU, greedy text is identical with the DFlash 2 and
   MTP drafters, with drafting off, one request at a time and four at once, and from run to run. On a 32 GB machine
   some experts are computed by the CPU and their placement moves between runs, so the text can differ between runs,
@@ -151,6 +155,11 @@ Decode and prompt reads are in tokens per second, and first token is for a short
   ZIP (v0.4.1-rtx-spark.3), TensorFold, vLLM and llama.cpp on November 28. The Arm64 port row is from November 24,
   when it drew 49 W and Basalt 46–48 W; Basalt still led it by 10%.
 - **Prompt reads** are cold, at the 2K and 64K targets (about 1,550 and 47,100 actual tokens).
+- **On v0.7.2-rtx-spark.1** (December 9, one run, at an 80 GiB GPU / 48 GiB host split with `start.cmd`'s settings:
+  262K context, INT8 KV, images on): decode 95.8 / 105.5 / 88.1 tok/s on the chat, code and prose scenarios, against
+  96.6 / 100.3 / 85.1 in the November 27 run; 113.2 tok/s across four chats; a 598 ms first token; and cold prompt
+  reads of 1,156 / 2,759 tok/s at 2K / 64K. Decode and long prompt reads hold or improve; the first token and short
+  reads are slower at this split and these settings. A rerun at the 96 GiB split with the November 27 method follows.
 
 [November 27 runs](benchmarks/results/2026-11-27-n1x-main-rerun) ·
 [November 25 runs](benchmarks/results/2026-11-25-n1x-rerun) ·
