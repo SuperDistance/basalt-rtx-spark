@@ -3,7 +3,7 @@
 
     python benchmarks/plot.py --out benchmarks/img --prefix paired A.json "Label A" B.json "Label B" [...]
 
-Writes <prefix>-overview.svg (weighted decode and median cold prefill at the 2K target), <prefix>-decode.svg (single-stream decode by scenario), <prefix>-concurrency.svg (aggregate output at each
+Writes <prefix>-overview.svg (weighted decode and median cold prefill at the 2K target, or --overview-depth), <prefix>-decode.svg (single-stream decode by scenario), <prefix>-concurrency.svg (aggregate output at each
 concurrency) and <prefix>-prefill.svg (prefill by prompt depth) into --out, and prints a markdown table of the
 per-scenario decode medians and the weighted median. Standard library only. The first file is drawn as the subject;
 compare only runs made in the same power state (benchmarks/README.md).
@@ -157,7 +157,7 @@ def bars(title: str, unit: str, groups: list[str], series: list[tuple[str, list[
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def overview(runs: list[tuple[str, dict]], path: Path) -> None:
+def overview(runs: list[tuple[str, dict]], path: Path, depth: int = 2000) -> None:
     """Compare output generation and cold prompt reading with a separate scale for each rate."""
     rows = [(label, run) for label, run in runs if run["weighted"] is not None]
     if not rows:
@@ -166,9 +166,9 @@ def overview(runs: list[tuple[str, dict]], path: Path) -> None:
     four = [run["conc"].get(4) for _, run in rows]
     if any(rate is not None for rate in four):
         metrics.append(("Decode · 4 streams", "aggregate output tok/s", four, ".1f"))
-    prefill = [run["prefill"].get(2000) for _, run in rows]
+    prefill = [run["prefill"].get(depth) for _, run in rows]
     if any(rate is not None for rate in prefill):
-        metrics.append(("Cold prefill", "input tok/s · 2K target", prefill, ",.0f"))
+        metrics.append(("Cold prefill", f"input tok/s · {depth // 1000}K target", prefill, ",.0f"))
 
     title = ("BetterBench · single-stream decode" if len(metrics) == 1 else
              "BetterBench · decode and cold prefill" if len(metrics) == 2 and prefill[0] is not None else
@@ -230,13 +230,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--prefix", default="compare")
+    ap.add_argument("--overview-depth", type=int, default=2000, help="cold prefill target in the overview")
     ap.add_argument("pairs", nargs="+", help="result.json label, repeated")
     a = ap.parse_args()
     if len(a.pairs) % 2:
         sys.exit("plot: give each result file a label")
     runs = [(a.pairs[i + 1], load(Path(a.pairs[i]))) for i in range(0, len(a.pairs), 2)]
     a.out.mkdir(parents=True, exist_ok=True)
-    overview(runs, a.out / f"{a.prefix}-overview.svg")
+    overview(runs, a.out / f"{a.prefix}-overview.svg", a.overview_depth)
     scen = [c for c in SCENARIOS if any(c in r["decode"] for _, r in runs)]
     bars("Single-stream decode by scenario (median)", "tok/s", scen,
          [(n, [r["decode"].get(c) for c in scen]) for n, r in runs], a.out / f"{a.prefix}-decode.svg")

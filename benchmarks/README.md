@@ -60,7 +60,7 @@ From the repository root, regenerate the charts with PowerShell.
 $new = 'benchmarks/results/2026-11-27-n1x-main-rerun'
 $run = 'benchmarks/results/2026-11-24-n1x-cooled-release'
 $ref = 'benchmarks/results/2026-11-28-n1x-reference-engines'
-python benchmarks/plot.py --out benchmarks/img --prefix engines `
+python benchmarks/plot.py --out benchmarks/img --prefix engines --overview-depth 64000 `
   "$new/main-iq3-headline/results.json" 'Basalt RTX Spark (UD-IQ3_XXS)' `
   "$new/main-fp4-local/results.json" 'Basalt RTX Spark (NVIDIA FP4-Local)' `
   "$new/main-dq6k/results.json" 'Basalt RTX Spark (NVFP4-DQ6_K)' `
