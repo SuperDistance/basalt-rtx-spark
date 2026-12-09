@@ -454,7 +454,8 @@ __device__ __forceinline__ float dtc_out(float v, const uint8_t* w, int n_out, s
 }
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
-// block blk of nblk; smem: smem_bytes<TYPE, S, MT, KS, NCT>() bytes, 128-byte aligned.  NCT n-tiles of 8 columns.
+// block blk of nblk; smem: smem_bytes<TYPE, S, MT, KS, NCT>() bytes, 128-byte aligned: the ring, the warp sums and, for
+// IQ3_S, the codebook.  NCT n-tiles of 8 columns.
 template<int TYPE, int S, int MT, int KS, int NCT>
 __device__ __forceinline__ void dense_tc_block(int blk, int nblk, uint8_t* smem, const uint8_t* __restrict__ w,
                                                const uint8_t* __restrict__ x, float* __restrict__ y, int n_in,
@@ -490,6 +491,13 @@ __device__ __forceinline__ void dense_tc_block(int blk, int nblk, uint8_t* smem,
         if (q < nunits) issue(q);
         commit();
     }
+    // IQ3_S: the codebook after the warp sums; in for every thread at the first unit's __syncthreads
+    const uint32_t* grid = nullptr;
+    if constexpr (TYPE == 21) {
+        uint32_t* gw = reinterpret_cast<uint32_t*>(red + (NT / 32) * 16 * KC);
+        for (int i = tid; i < 512; i += NT) gw[i] = iq3s_grid[i];
+        grid = gw;
+    }
     pdl_wait();
     const uint32_t* tbl = reinterpret_cast<const uint32_t*>(dtc_iq4nl);
     uint32_t t0 = 0, t1 = 0, t2 = 0, t3 = 0;
@@ -516,7 +524,7 @@ __device__ __forceinline__ void dense_tc_block(int blk, int nblk, uint8_t* smem,
             slot + (16 * mt + g) * RS + ((uintptr_t) (w + (size_t) rA * row_bytes + (size_t) c * CB) & 15) + sbi * SB,
             slot + (16 * mt + g + 8) * RS + ((uintptr_t) (w + (size_t) rB * row_bytes + (size_t) c * CB) & 15) +
                 sbi * SB};
-        half_sb_terms_n<TYPE, NCT>(acc, p, n, t, xf, t0, t1, t2, t3);
+        half_sb_terms_n<TYPE, NCT>(acc, p, n, t, xf, t0, t1, t2, t3, grid);
         if (c == nchunk - 1) {   // the tile: each m-tile's warp sums, added in warp order (hb, then ks)
             store_warp_sums<NCT>(red + wp * 16 * KC, acc, g, t);
 #pragma unroll
@@ -559,8 +567,9 @@ __global__ void __launch_bounds__(MT * KS * 128) dense_tc_kernel(const uint8_t* 
 // w / 4, w / 4 + 2, ... in order; a row's eight warp sums are added as
 // ((w0 + w4) + (w1 + w5)) + ((w2 + w6) + (w3 + w7)).
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
-// block blk of nblk (256 threads); smem: 128 + 4096 NCT + 2 tiles of 16 rs bytes, 128-byte aligned.  rs: the staged
-// rows' stride - the row's bytes (one bulk copy per tile) or more (one per row, DEC_DTC2 & 32: one_row_stride)
+// block blk of nblk (256 threads); smem: tile_smem_bytes<TYPE, NCT>(rs) = 128 + 4096 NCT (+ 2048: the IQ3_S codebook)
+// + 2 tiles of 16 rs bytes, 128-byte aligned.  rs: the staged rows' stride - the row's bytes (one bulk copy per tile) or
+// more (one per row, DEC_DTC2 & 32: one_row_stride)
 template<int TYPE, int NCT>
 __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* smem, const uint8_t* __restrict__ w,
                                                     const uint8_t* __restrict__ x, float* __restrict__ y, int n_in,
@@ -568,7 +577,8 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
     constexpr int SB = Fmt<TYPE>::SB, CB = 2 * SB, KC = kMaxCols * NCT;
     uint64_t* bar = reinterpret_cast<uint64_t*>(smem);
     float* red = reinterpret_cast<float*>(smem + 128);   // [warp][row][column]
-    uint8_t* slots = smem + 128 + 8 * 16 * KC * 4;
+    uint32_t* gw = reinterpret_cast<uint32_t*>(smem + 128 + 8 * 16 * KC * 4);   // IQ3_S: the codebook
+    uint8_t* slots = reinterpret_cast<uint8_t*>(gw) + (TYPE == 21 ? 2048 : 0);
     const int tid = threadIdx.x, wp = tid >> 5, lane = tid & 31, g = lane >> 2, t = lane & 3;
     const int hb = wp & 3, sbi = hb >> 1, n = hb & 1;
     const int nchunk = n_in / 512, nb32 = n_in / 32;
@@ -614,6 +624,11 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
                              "r"((uint32_t) row_bytes), "r"(bb) : "memory");
         }
     };
+    const uint32_t* grid = nullptr;
+    if constexpr (TYPE == 21) {   // in for every thread at the __syncthreads below
+        for (int i = tid; i < 512; i += 256) gw[i] = iq3s_grid[i];
+        grid = gw;
+    }
     if (wp == 0) {
         if (lane == 0) {
             for (int q = 0; q < 2; ++q)
@@ -654,7 +669,7 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
 #pragma unroll
                 for (int k4 = 0; k4 < 4; ++k4) xfrag_load(xf[j], k4, 16 * c + 4 * hb + k4, j, g, t, x, nb32, ncols);
             const uint8_t* const p[2] = {rowA + c * CB, rowB + c * CB};
-            half_sb_terms_n<TYPE, NCT>(acc, p, n, t, xf, t0, t1, t2, t3);
+            half_sb_terms_n<TYPE, NCT>(acc, p, n, t, xf, t0, t1, t2, t3, grid);
         }
         store_warp_sums<NCT>(red + wp * 16 * KC, acc, g, t);
         if (i == mine - 1) pdl_launch_dependents();
@@ -1325,7 +1340,14 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_kernel(PairMat m0, Pair
 
 template<int TYPE, int S, int MT, int KS, int NCT>
 size_t smem_bytes() {
-    return (size_t) S * 16 * MT * row_stride(KS * Fmt<TYPE>::SB) + (size_t) MT * KS * 4 * 16 * kMaxCols * NCT * 4;
+    return (size_t) S * 16 * MT * row_stride(KS * Fmt<TYPE>::SB) + (size_t) MT * KS * 4 * 16 * kMaxCols * NCT * 4 +
+           (TYPE == 21 ? 2048 : 0);
+}
+
+// dense_tc_tile_block's shared memory at a row stride of rs
+template<int TYPE, int NCT>
+constexpr int tile_smem_bytes(int rs) {
+    return 128 + 8 * 16 * kMaxCols * NCT * 4 + (TYPE == 21 ? 2048 : 0) + 2 * 16 * rs;
 }
 
 int sm_count() {
@@ -1382,8 +1404,9 @@ template<int TYPE, int NCT>
 void launch_tile(const void* w, const void* x, float* y, int n_in, int n_out, int ncols, cudaStream_t s) {
     const int row_bytes = (n_in / 256) * Fmt<TYPE>::SB;
     const int rs = row_bytes;
-    // (the tile layout's two tiles take at most 90 KiB, so two n-tiles' warp sums still fit in the 99 KiB opt-in)
-    const int smem = 128 + 8 * 16 * kMaxCols * NCT * 4 + 2 * 16 * rs;
+    // (the tile layout's two tiles take at most 90 KiB, so two n-tiles' warp sums still fit in the 99 KiB opt-in;
+    // IQ3_S's codebook beside them: launch_cols)
+    const int smem = tile_smem_bytes<TYPE, NCT>(rs);
     static std::atomic<bool> attr[64];
     const int dev = opt_in_device("dense_tc_tile");
     if (!attr[dev].load(std::memory_order_acquire)) {
@@ -1439,7 +1462,6 @@ void launch_one(const void* w, const void* x, float* y, int n_in, int n_out, int
 template<int TYPE>
 DenseTcLayout layout_of(const void* w, int n_in, int n_out) {
     if (one_ok<TYPE>(w, n_in, n_out)) return DenseTcLayout::one;
-    if (TYPE == 21) return DenseTcLayout::none;   // IQ3_S takes only the one-tile path
     if (((uintptr_t) w & 15) == 0 && 2 * 16 * (n_in / 256) * Fmt<TYPE>::SB <= 90 * 1024) return DenseTcLayout::tile;
     return n_in % 1024 == 0 && (n_out + 15) / 16 < sm_count() ? DenseTcLayout::split2 : DenseTcLayout::split1;
 }
@@ -1447,27 +1469,33 @@ DenseTcLayout layout_of(const void* w, int n_in, int n_out) {
 template<int TYPE, int NCT>
 void launch(const void* w, const void* x, float* y, int n_in, int n_out, int ncols, cudaStream_t s) {
     static_assert(NCT == 1 || NCT == 2, "one or two n-tiles");
+    static_assert(tile_smem_bytes<TYPE, 1>(90 * 1024 / 32) <= 99 * 1024, "two tiles (and the codebook) fit the opt-in");
     static_assert(128 + 24 * 16 * kCallCols * 4 + 2048 <= 99 * 1024, "the one-tile path fits two n-tiles");
     const DenseTcLayout l = layout_of<TYPE>(w, n_in, n_out);
-    if (l == DenseTcLayout::one) {
-        launch_one<TYPE, 24, NCT>(w, x, y, n_in, n_out, ncols, s);
-        return;
-    }
-    if constexpr (TYPE == 21) {
-        basalt::log::error("basalt", "dense_tc: IQ3_S n_in %d n_out %d needs the one-tile path", n_in, n_out);
-        std::exit(1);
-    } else {
-        if (l == DenseTcLayout::tile) launch_tile<TYPE, NCT>(w, x, y, n_in, n_out, ncols, s);
-        else if (l == DenseTcLayout::split2) launch_s<TYPE, 3, 1, 2, NCT>(w, x, y, n_in, n_out, ncols, s);
-        else launch_s<TYPE, 3, 1, 1, NCT>(w, x, y, n_in, n_out, ncols, s);
-    }
+    if (l == DenseTcLayout::one) launch_one<TYPE, 24, NCT>(w, x, y, n_in, n_out, ncols, s);
+    else if (l == DenseTcLayout::tile) launch_tile<TYPE, NCT>(w, x, y, n_in, n_out, ncols, s);
+    else if (l == DenseTcLayout::split2) launch_s<TYPE, 3, 1, 2, NCT>(w, x, y, n_in, n_out, ncols, s);
+    else launch_s<TYPE, 3, 1, 1, NCT>(w, x, y, n_in, n_out, ncols, s);
 }
 
 // up to kMaxCols columns one n-tile, up to kCallCols two on each weight pass (every column the bits of one n-tile)
 template<int TYPE>
 void launch_cols(const void* w, const void* x, float* y, int n_in, int n_out, int ncols, cudaStream_t s) {
-    if (ncols > kMaxCols) launch<TYPE, 2>(w, x, y, n_in, n_out, ncols, s);
-    else launch<TYPE, 1>(w, x, y, n_in, n_out, ncols, s);
+    if (ncols > kMaxCols) {
+        // IQ3_S keeps its codebook beside the warp sums: where two n-tiles' sums would not fit the tile layout's
+        // opt-in with it, the columns go in two passes of one n-tile (a column's bits are those of one n-tile anyway)
+        if (TYPE == 21 && layout_of<TYPE>(w, n_in, n_out) == DenseTcLayout::tile &&
+            tile_smem_bytes<TYPE, 2>((n_in / 256) * Fmt<TYPE>::SB) > 99 * 1024) {
+            const size_t xrow = (size_t) (n_in / 32) * 36;   // a q8_1 row
+            launch<TYPE, 1>(w, x, y, n_in, n_out, kMaxCols, s);
+            launch<TYPE, 1>(w, (const uint8_t*) x + (size_t) kMaxCols * xrow, y + (size_t) kMaxCols * n_out, n_in, n_out,
+                            ncols - kMaxCols, s);
+            return;
+        }
+        launch<TYPE, 2>(w, x, y, n_in, n_out, ncols, s);
+    } else {
+        launch<TYPE, 1>(w, x, y, n_in, n_out, ncols, s);
+    }
 }
 
 // the wide int8-row launch (dense_tc_wide_nb_kernel) of one matrix (m1.n_out 0) or a pair; the tree as the shape takes
@@ -1535,11 +1563,11 @@ void launch_wide_one(const void* w, const void* x, float* y, int n_in, int n_out
 
 bool dense_tc_supported(int t, int n_in) noexcept {
     return n_in > 0 && n_in % 512 == 0 &&
-           (t == 12 || t == 13 || t == 14 || t == 23 || t == 11 || t == 42 || t == 8 || t == kNativeI8Row);
+           (t == 12 || t == 13 || t == 14 || t == 23 || t == 21 || t == 11 || t == 42 || t == 8 || t == kNativeI8Row);
 }
 
 bool dense_tc_supported(int t, int n_in, int n_out, const void* w) noexcept {
-    if (t == 21) return n_in > 0 && n_in % 512 == 0 && n_out > 0 && one_ok<21>(w, n_in, n_out);
+    if (w == nullptr || n_out < 1 || ((uintptr_t) w & 3) != 0) return false;
     return dense_tc_supported(t, n_in);
 }
 

@@ -18,12 +18,14 @@ if not defined SETUP ".venv\Scripts\python.exe" onboard.py --check || set "SETUP
 if defined SETUP ".venv\Scripts\python.exe" onboard.py || goto fail
 rem every pack basalt_config.json names must exist before the engine starts loading
 ".venv\Scripts\python.exe" onboard.py --check || goto fail
-for /f "usebackq tokens=1,2" %%A in (`".venv\Scripts\python.exe" onboard.py --info`) do (
+for /f "usebackq tokens=1,2,3" %%A in (`".venv\Scripts\python.exe" onboard.py --info`) do (
   set "ALIAS=%%A"
   set "PORT=%%B"
+  set "UNCENSORED=%%C"
 )
 echo Starting the server with "%ALIAS%". When it prints "weights loaded", open http://127.0.0.1:%PORT%/ in a browser,
 echo or point an OpenAI or Anthropic client at http://127.0.0.1:%PORT%/v1 with the model "%ALIAS%".
+if not "%UNCENSORED%"=="-" echo The same model also answers as "%UNCENSORED%": that name runs it with the refusal vector, without refusals.
 echo To change the model, quant or port later: start.cmd --setup
 "bin\basalt.exe" serve --config basalt_config.json %ARGS%
 if errorlevel 1 goto fail

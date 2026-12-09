@@ -43,12 +43,12 @@ a "cublas64_13.dll was not found" dialog, which waits for a click while ctest wa
 
 ### Linux Arm64
 
-Needs CUDA 13, GCC 13+ and CMake 3.24+, as on x86.
+Linux needs CUDA 13, GCC 13+, CMake 3.24+ and Ninja, as on x86.
 
 ```sh
 export CUDACXX=/usr/local/cuda/bin/nvcc
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=all
-cmake --build build -j
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=all -DBUILD_TESTING=ON
+cmake --build build
 ctest --test-dir build -L cpu -LE avx512 -j 8 --output-on-failure
 ```
 
@@ -64,8 +64,19 @@ The tests that need a GPU run on the machine as they do on x86. The AVX tests an
 
 ### Windows on Arm
 
-No release archive: build as in [building on Windows](platforms.md#building-on-windows), from an Arm64 developer prompt
-(`vcvarsarm64.bat`) with the CUDA 13 toolkit for Windows on Arm (13.5 and MSVC 19.52 tested), and serve with an Arm64 Python.
+Needs CUDA 13.4 or newer (CUDA's support for Windows on Arm begins with 13.4, its `windows-arm64` packages with 13.4.1; 13.5 and
+MSVC 19.52 are tested) and an MSVC toolchain with the Arm64 compilers. From an Arm64 developer prompt, or after
+`vcvarsarm64.bat`, as in [building on Windows](platforms.md#building-on-windows):
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=all -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build -L cpu -LE avx512 -j 8 --output-on-failure
+```
+
+The prompt is what chooses the architecture on Windows: an x64 prompt builds an x86-64 binary, which then refuses this GPU at
+start. The NEON kernels are the same sources under MSVC as under GCC, and CMake finds the toolkit's `lib/arm64` import libraries
+itself. Serve it with an Arm64 Python.
 
 ## What an Arm64 build changes
 
@@ -131,8 +142,9 @@ reports the prompt read and the decode; `fixtures` sends basalt-bench's requests
 
 ## Benchmarks
 
-NVML reads an integrated GPU's name only: no memory size, power limit or PCIe link. `basalt-bench --hardware` shows it as
-`integrated`, and an Arm CPU is named by its core types from `/proc/cpuinfo` (`10x Cortex-A725 + 10x Cortex-X925`). A
+NVML reads little of an integrated GPU: on Linux its name only, no memory size, power limit or PCIe link.
+`basalt-bench --hardware` shows such a card as `integrated`, and an Arm CPU is named by its core types from `/proc/cpuinfo`
+(`10x Cortex-A725 + 10x Cortex-X925`); Windows names it from the registry instead (`NVIDIA RTX Spark N1X, 20 cores`). A
 `--community` row records the machine's memory as the GPU's and takes its power from `--power-label W`, which it requires on an
 integrated GPU (the SoC's limit is the system's, not the GPU's) and refuses beside a discrete card.
 

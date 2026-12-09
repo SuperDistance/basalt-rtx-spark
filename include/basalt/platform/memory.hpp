@@ -160,8 +160,9 @@ struct AdapterMemory {
 /// looked up once.
 bool adapter_memory(const char* luid, uint32_t node_mask, AdapterMemory& m);
 
-// Portable registrations consume each WDDM adapter's non-local budget. Host VMM instead backs the CPU tier
-// without registering the same pages on every adapter; other platforms keep their existing allocation path.
+// Portable registrations consume each WDDM adapter's host-side non-local budget where it has one; an adapter with no
+// dedicated video memory has none, and there the driver's own refusal is the limit. Host VMM instead backs the
+// CPU tier without registering the same pages on every adapter; other platforms keep their existing allocation path.
 #if defined(_WIN32)
 inline constexpr bool kBoundHostRegistration = true;
 inline constexpr bool kPreferHostVmm = true;
@@ -225,6 +226,10 @@ uint64_t available_memory();
 /// The same reading for page-locked memory: HostMemory::pinnable, or the OS reading less the CMA pageblocks where that
 /// fails.
 uint64_t pinnable_memory();
+/// What the OS could still commit, as a note for a failed allocation's message: "; <free> of commit charge free out of
+/// <limit> (RAM plus page file), <ram> of RAM".  Windows charges GPU allocations and page-locked RAM to that limit, so
+/// the note tells a full commit charge from a lack of RAM.  Empty where allocations are not charged to a commit limit.
+std::string commit_headroom_note();
 
 /// The OS's commit limit, where it keeps one (Windows): `limit` is the most memory that may be committed (RAM plus page
 /// file, which a system-managed page file can grow), `available` what may be committed now. A committed allocation

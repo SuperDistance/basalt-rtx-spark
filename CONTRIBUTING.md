@@ -36,6 +36,7 @@ This fork runs Qwen3.8-Flash-Next and Qwen3.8-27B natively on RTX Spark N1X lapt
    - Report the N1X memory split, pack, placement, KV and draft settings, concurrency, Windows power mode and cooling profile. Record GPU power, clocks and temperature during the measured phase. Include the driver’s power limit when available. If it is unavailable, label the measured rails and averaging window. [Power methodology](benchmarks/results/2026-11-24-n1x-verified-default/power-method.md)
    - Exercise the applicable shipped defaults. Run BetterBench and the feature coverage workloads, including a cold fourth request arriving during three active decodes. Record join time to first token and the longest incumbent stall. [Feature coverage](benchmarks/feature-coverage.md)
    - A/B comparisons alternate the two builds in the same session (ABBA), with the expert tiers pinned to the same placement in both. Numbers taken in different sessions drift and aren't comparable.
+   - A PR making a performance claim includes verifiable ABBA evidence: the exact candidate and baseline revisions, command and configuration, the four measurements in run order, and the GPU power limit and expert placement. Include the raw output or a durable artifact link so reviewers can check the comparison without requesting it later.
    - Numbers are cold first runs of the real engine, at a placement real users get. A gain that only exists with experts spilled to the SSD is not a headline.
    - A claim that something can't get faster comes with a per-step breakdown against the measured hardware limit.
    - Keep warm-up and fixture order as `basalt-bench` defines them.
@@ -52,9 +53,12 @@ This fork runs Qwen3.8-Flash-Next and Qwen3.8-27B natively on RTX Spark N1X lapt
 - No personal names or serving configurations in commit messages, comments or docs.
 - Ported or adapted work keeps its original authors as `Co-Authored-By` lines.
 - Never amend or force-push shared branches; add new commits.
+- Before opening a PR, search open PRs and issues for the same change. If one already covers it, contribute there or coordinate before opening another.
 - No notes, scratch files or generated reports in the repo.
 - Docs: no file over 300 lines; split a longer topic into a folder of files; keep docs short, stateless and free of duplication. Web UI text uses proper casing ("Basalt") and no em dashes.
-- A PR description lists: what changed, the parity results, the microbench and `basalt-bench` before/after (with the power limit), and the quality-check result.
+- A PR description lists: what changed, the parity results, the microbench and `basalt-bench` before/after (with the power limit), and the quality-check result. Link or attach the underlying evidence; summary claims alone are not sufficient.
+- Performance evidence includes the candidate and baseline revisions, command and configuration, the ABBA measurements in run order, power limit and expert placement, plus raw output or a durable artifact link.
+- For changed numerics, include the full quality-suite results (not only `--smoke`): exact command, candidate and baseline revisions, reference name and checksum, mean KLD, top-1 agreement and PPL ratio with error bars, and raw output or a durable artifact link. The [Basalt quality dataset](https://huggingface.co/datasets/jesdga/basalt-quality-v2/tree/main) and [KLD bases dataset](https://huggingface.co/datasets/jesdga/basalt-kld-bases) hold the published quality data and reference bases.
 
 ## Other ways to help
 

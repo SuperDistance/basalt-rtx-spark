@@ -83,6 +83,25 @@ RATE_MIN_SPAN_S = 0.25      # below this span there is no rate yet: use the mean
 DEBUG = False            # --debug: one line per request plus the raw model text
 
 
+class Outcome(str):
+    """A refusal's status (still a plain str to compare: "busy", "no ram", ...) with its reason and numbers, which the
+    HTTP body carries: `reason` text and `fields` (e.g. ram_free_mib, state_mib, keep_mib)."""
+
+    def __new__(cls, status: str, reason: str | None = None, **fields):
+        out = super().__new__(cls, status)
+        out.reason, out.fields = reason, fields
+        return out
+
+
+class RamShort(ValueError):
+    """The RAM check's refusal to hold a sleeping engine's GPU state: the message and the numbers in `fields`."""
+
+    def __init__(self, free_mib: int, state_mib: int, keep_mib: int, floor: bool = False):
+        self.fields = {"ram_free_mib": free_mib, "state_mib": state_mib, "keep_mib": keep_mib}
+        super().__init__(f"RAM: {free_mib} MiB free, {state_mib} MiB of GPU state to hold and "
+                         f"{'the ' if floor else ''}{keep_mib} MiB {'floor ' if floor else ''}to keep")
+
+
 class Service:
     loading = booting = False                      # a load or wake runs; the start-up load runs
     load_kind = "weights"                               # what the running load is: "weights" or "wake"
@@ -97,6 +116,7 @@ class Service:
         value = "loading" if self.loading else "loaded" if self.loaded() else "unloaded"
         parked = getattr(self.engine, "native_parked_bytes", 0) if value == "loaded" else 0
         return {"id": self.model, "object": "model", "created": int(self.started_at), "owned_by": "basalt",
+                "source": "preset",
                 "status": {"value": value},
                 "asleep": getattr(self.engine, "asleep", False) is True,
                 **({"parked_weights_bytes": parked} if parked else {}),
@@ -168,9 +188,21 @@ class Service:
     def literals(self, value) -> None:
         self._literals = value
 
+    def uncensored_entry(self) -> dict | None:
+        """The /v1/models row of --uncensored-alias: this model's own row under that name; None without one."""
+        if not self.uncensored_name:
+            return None
+        return {**self.model_entry(), "id": self.uncensored_name}
+
+    def projection_for(self, req: dict, requested) -> None:
+        """With --uncensored-alias, a request that leaves experimental_speed_projection out gets it from the name it
+        asked for: on for the uncensored name, off for every other (the refusal vector is the uncensored name's)."""
+        if self.uncensored_name and isinstance(req, dict) and req.get("experimental_speed_projection") is None:
+            req["experimental_speed_projection"] = requested == self.uncensored_name
+
     def served_names(self) -> list[str]:
         """The model names a request may use: the one /v1/models lists, and the model file's own name."""
-        names = [self.model]
+        names = [self.model] + ([self.uncensored_name] if self.uncensored_name else [])
         path = getattr(self.engine, "model_path", None)
         if isinstance(path, str) and path:
             names.append(path.replace("\\", "/").rsplit("/", 1)[-1])
@@ -182,6 +214,14 @@ class Service:
                  dialect: Dialect | None = None, video_max_tokens: int = VIDEO_MAX_TOKENS,
                  more_samplers: bool = False, gbnf_grammar: bool = False):
         self.engine, self.model, self.vision = engine, model_name, vision
+        self.uncensored_name: str | None = None   # --uncensored-alias: the name that runs with the refusal vector
+        # A loaded control vector has one switch for the whole engine, which every running slot shares: requests that
+        # want it on and requests that want it off never run together (_projection_gate). False: no vector loaded.
+        self.projection_gate: bool = False
+        self.proj_cv = threading.Condition()
+        self.proj_on: bool | None = None                # the setting the running requests share
+        self.proj_running = 0
+        self.proj_waiting = {True: 0, False: 0}
         # the tokenizer and the chat template may be `Lazy`: built by the first request that needs one (a start with
         # many models builds none), and so are the control texts read from the tokenizer
         self._tok, self._template, self._literals, self._marks = tokenizer, template, None, None
@@ -254,6 +294,7 @@ class Service:
         self.answer_room: str | int = "auto"             # answer reserve when thinking: "auto" or a fixed token count (0: none)
         self.reasoning_effort: str | None = None         # effort for a request that names none (None: the template's)
         self.thinking_loop_tokens = 256                  # one token repeated this often in the thinking ends it (0: off)
+        self.thinking_max_codeblocks = 0                 # complete ``` code blocks in thinking before ending it (0: off)
         self.force_call_on_reopen = False                # tools offered, no call or answer yet, and the model opens a second thinking block: close it and force a call
         self.anthropic_think_unasked = True               # "anthropic_thinking": "on_request" -> False
         self._stop_ids = None
@@ -465,8 +506,7 @@ class Service:
     def _ensure_loaded(self):
         if self.stopping.is_set():
             raise EngineDied("the server is stopping")
-        if getattr(self.engine, "asleep", False) is True:
-            self._wake()
+        woke = getattr(self.engine, "asleep", False) is not True or self._wake()
         if self.loaded():
             if self._vision_down():
                 print("[server] restarting the vision encoder", flush=True)
@@ -502,7 +542,7 @@ class Service:
         if self.stopping.is_set():                      # shutdown began while the hook or the VRAM wait ran
             raise EngineDied("the server is stopping")
         again = bool(getattr(self.engine, "known_ctx", 0))   # a first load says nothing: the load bars do
-        if not again:
+        if not again or not woke:                            # (nor the load after a failed wake: _wake said it)
             pass
         elif getattr(self.engine, "unloaded", False):
             print("[server] loading the model again", flush=True)
@@ -652,6 +692,47 @@ class Service:
                 return False
             yield "ping", None
 
+    def _projection_gate(self, sampling, cancel):
+        """With a control vector loaded, a request waits here, with keep-alives, until the running requests share its
+        setting (experimental_speed_projection, on when absent): the engine's switch is one for every slot, so a stock
+        and a steered request may not run at once. A request whose setting is running waits too while the other
+        setting waits, so a switch is not held off. True: admitted (_projection_release at its end), False: cancelled
+        while it waited, None: no vector, no gate."""
+        if not self.projection_gate:
+            return None
+        on = (sampling or {}).get("experimental_speed_projection") is not False
+        with self.proj_cv:
+            self.proj_waiting[on] += 1
+        try:
+            while True:
+                with self.proj_cv:
+                    if self._projection_fits(on):
+                        return True
+                    self.proj_cv.wait(timeout=QUEUE_BEAT_S)
+                    if self._projection_fits(on):
+                        return True
+                if cancel.is_set():
+                    return False
+                yield "ping", None
+        finally:
+            with self.proj_cv:
+                self.proj_waiting[on] -= 1
+                self.proj_cv.notify_all()
+
+    def _projection_fits(self, on: bool) -> bool:
+        """Under proj_cv: admit a request of setting `on` now (and count it) when nothing runs, or its setting runs
+        and the other one is not waiting."""
+        if self.proj_running == 0 or (self.proj_on == on and self.proj_waiting[not on] == 0):
+            self.proj_on = on
+            self.proj_running += 1
+            return True
+        return False
+
+    def _projection_release(self) -> None:
+        with self.proj_cv:
+            self.proj_running -= 1
+            self.proj_cv.notify_all()
+
     def vram_state(self) -> dict:
         """The queued and the last applied resize, for /v1/status."""
         with self.vram_cv:
@@ -748,7 +829,7 @@ class Service:
         moved there."""
         return self.engine.held_mib()
 
-    def park_refusal(self, floor_mib: int) -> str | None:
+    def park_refusal(self, floor_mib: int) -> ValueError | None:
         """Why this engine may not be held asleep (RAM): the sleep's own margin, and the RAM floor once its state is
         in RAM; None when it may."""
         why = self._sleep_fits()
@@ -756,7 +837,7 @@ class Service:
             return why
         avail, state = available_ram_mib(), self._gpu_state_mib()
         if avail is not None and state is not None and avail - state < floor_mib:
-            return f"RAM: {avail} MiB free, {state} MiB of GPU state to hold and the {floor_mib} MiB floor to keep"
+            return RamShort(avail, state, floor_mib, floor=True)
         return None
 
     def evict(self):
@@ -766,8 +847,9 @@ class Service:
             if self.vision is not None and hasattr(self.vision, "unload"):
                 self.vision.unload()
 
-    def _wake(self):
-        """Wake a sleeping engine (caller holds fifo); a failed wake ends it and the next start loads it again."""
+    def _wake(self) -> bool:
+        """Wake a sleeping engine (caller holds fifo). False: the wake failed and the engine was ended, so the caller
+        loads it again at once, with no wait; the one line here says so."""
         t = time.time()
         kind = "weight restore" if getattr(self.engine, "native_parked_bytes", 0) else "driver restore"
         try:
@@ -776,8 +858,10 @@ class Service:
             print(f"[server] error: the model cannot wake: {e}", flush=True)
             raise GpuBusy(f"the model cannot wake: {e}") from None
         except (ValueError, EngineDied) as e:
-            print(f"[server] warning: waking the model failed ({e}); loading it again", flush=True)
-            return
+            log = getattr(self.engine, "log_path", None)
+            print(f"[server] warning: waking the model failed ({e}); loading it again now{', log ' + log if log else ''}",
+                  flush=True)
+            return False
         print(f"[server] model awake in {time.time() - t:.1f} s ({kind} {self.engine.restore_s:.1f} s)",
               flush=True)
         if self.vram_reserve is not None and hasattr(self.engine, "vram"):   # a POST /v1/vram that came while it slept
@@ -785,6 +869,7 @@ class Service:
                 self.engine.vram(self.vram_reserve)
             except (ValueError, EngineDied) as e:
                 print(f"[server] warning: VRAM reserve of {self.vram_reserve} MiB not applied ({e})", flush=True)
+        return True
 
     WAKE_VRAM_WAIT_S = 15.0                              # for memory just released elsewhere
 
@@ -817,15 +902,15 @@ class Service:
         request wakes it unless `external` holds it until POST /wake. `fits()` replaces the RAM check (it says why the state may not be held, None if it may).
         "asleep", "not loaded", "busy", "no ram" or "unsupported"."""
         if not hasattr(self.engine, "sleep") or not self.engine.can_sleep():
-            return "unsupported"
+            return Outcome("unsupported", "this engine cannot sleep")
         if self.stopping.is_set():                      # shutdown: the engine is being ended, not put to sleep
-            return "busy"
+            return Outcome("busy", "the server is shutting down")
         if not self.fifo.acquire(blocking=False):
-            return "busy"
+            return Outcome("busy", "the engine is in use")
         ctl = getattr(self.engine, "ctl", None) if getattr(self.engine, "batch", 0) else None
         if ctl is not None and not ctl.acquire(blocking=False):
             self.fifo.release()
-            return "busy"
+            return Outcome("busy", "the engine's batch control lines are in use")
         try:
             if not self.engine.alive():
                 return "not loaded"
@@ -837,12 +922,12 @@ class Service:
                 return "asleep"
             with self.status_lock:
                 if self.live_reqs or self.status.get("busy") or self.status.get("queued"):
-                    return "busy"
+                    return Outcome("busy", "a request is running or queued")
             if idle_for is not None and time.time() - (self.last_request_at or self.started_at) < idle_for:
-                return "busy"
+                return Outcome("busy", f"not idle for {idle_for:g} s yet")
             # an idle sleep the engine refused is tried again after the next request, not on every round
             if idle_for is not None and self.sleep_refused_at == (self.last_request_at or self.started_at):
-                return "unsupported"
+                return Outcome("unsupported", "the engine refused an idle sleep after the last request")
             t = time.time()
             try:
                 out = self.engine.sleep(ram_check=fits or self._sleep_fits)
@@ -853,7 +938,10 @@ class Service:
                 if idle_for is not None:
                     self.sleep_refused_at = self.last_request_at or self.started_at
                 print(f"[server] warning: the model stays awake ({e})", flush=True)
-                return "no ram" if "RAM" in str(e) else "unsupported"
+                if isinstance(e, RamShort) or "RAM" in str(e):
+                    return Outcome("no ram", "the GPU state would not fit in RAM" if isinstance(e, RamShort) else str(e),
+                                   **getattr(e, "fields", {}))
+                return Outcome("unsupported", str(e))
             if external:
                 self.external_sleep = True
                 if self.vision is not None and hasattr(self.vision, "unload"):
@@ -888,17 +976,18 @@ class Service:
         finally:
             self.fifo.release()
 
-    def _sleep_fits(self) -> str | None:
-        """Whether the GPU memory the engine still holds fits in RAM with the margin left; None if so, else why not."""
+    def _sleep_fits(self) -> ValueError | None:
+        """Whether the GPU memory the engine still holds fits in RAM with the margin left; None if so, else why not
+        (a RamShort carrying the numbers)."""
         pid = getattr(getattr(self.engine, "proc", None), "pid", None)
         used = vram.process_mib(pid) if pid else None    # the engine's own memory: what the driver moves to RAM
         if used is None:
             used = self.used_vram_mib()
         avail = available_ram_mib()
         if used is None or avail is None:
-            return None if avail is not None else "RAM unreadable"
+            return None if avail is not None else ValueError("RAM unreadable")
         if avail - used < self.SLEEP_RAM_MARGIN_MIB:
-            return f"RAM: {avail} MiB free, {used} MiB of GPU state to hold and {self.SLEEP_RAM_MARGIN_MIB} MiB to keep"
+            return RamShort(avail, used, self.SLEEP_RAM_MARGIN_MIB)
         return None
 
     def used_vram_mib(self) -> int | None:
@@ -1024,7 +1113,8 @@ class Service:
     def _prefill_tok_s_mean(self):
         """Engine-reported mean over newly read tokens, excluding the cached prefix."""
         with self.status_lock:
-            reading = self.status.get("busy") and self.status.get("first_token") is None
+            many = [st for st, _ in self.live_reqs.values()] or [self.status]
+            reading = any(s.get("busy") and s.get("first_token") is None for s in many)
         return getattr(self.engine, "prefill_tok_s_mean", None) if reading else 0.0
 
     def slot_stats(self) -> dict:
@@ -1523,20 +1613,25 @@ class Service:
                 if getattr(self.vision, "in_engine", False) or self._vision_down():
                     self.ensure_loaded()
                 try:
+                    started = time.monotonic()
                     if not videos:
-                        self.embeddings.path, counts = self.vision.encode(datas)
-                        return counts
-                    jobs = [(item["type"], data, None if item["type"] == "image" else
-                             {"max_tokens": self.video_max_tokens, **{k: item[k] for k in ("fps", "max_frames") if k in item}})
-                            for item, data in zip(media, datas)]
-                    self.embeddings.path, results = self.vision.encode_media(jobs)
-                    return results
+                        self.embeddings.path, results = self.vision.encode(datas)
+                    else:
+                        jobs = [(item["type"], data, None if item["type"] == "image" else
+                                 {"max_tokens": self.video_max_tokens, **{k: item[k] for k in ("fps", "max_frames") if k in item}})
+                                for item, data in zip(media, datas)]
+                        self.embeddings.path, results = self.vision.encode_media(jobs)
+                    ms = (time.monotonic() - started) * 1000
                 except ValueError as e:                 # a refused image or video: the client gets the 400, the log says why
                     print(f"[server] error: {e}", flush=True)
                     raise
         finally:
             with self.images_lock:
                 self.images_waiting -= held
+        tokens = sum(r for r in results if isinstance(r, int))
+        print(f"[server] images={len(images)} videos={len(videos)} image_tokens={tokens} "
+              f"vision_mode={self.vision.mode} media_ms={ms:.1f}", flush=True)
+        return results
 
     def _expand_images(self, ids: list[int], counts: list[int]) -> list[int]:
         """Each image's pad expanded to one per image token; a pad not after <|vision_start|> is message text."""
@@ -1769,8 +1864,24 @@ class Service:
                 yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
                                "reasoning_tokens": 0}
                 return
+            try:
+                proj = yield from self._projection_gate(sampling, cancel)   # a stock and a steered request never mix
+            except BaseException:
+                with self.status_lock:
+                    self.status["queued"] -= 1
+                    self.waiting.pop(id(wait_key), None)
+                raise
+            if proj is False:
+                with self.status_lock:
+                    self.status["queued"] -= 1
+                    self.waiting.pop(id(wait_key), None)
+                yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
+                               "reasoning_tokens": 0}
+                return
             # batch slots run requests concurrently, so no fifo
             turn = contextlib.ExitStack()
+            if proj:
+                turn.callback(self._projection_release)
             if not getattr(self.engine, "batch", 0):
                 # A request waiting for the single turn sends a keep-alive now and then, so a client with a stream idle
                 # timeout does not abort a healthy queued request; one that left while queued gives its place up.
@@ -1785,11 +1896,13 @@ class Service:
                         else:
                             yield "ping", None
                 except BaseException:                    # the consumer closed us at a ping: no longer queued
+                    turn.close()                         # the projection gate's place, if it holds one
                     with self.status_lock:
                         self.status["queued"] -= 1
                         self.waiting.pop(id(wait_key), None)
                     raise
                 if not got:                              # cancelled while queued
+                    turn.close()
                     with self.status_lock:
                         self.status["queued"] -= 1
                         self.waiting.pop(id(wait_key), None)
@@ -1851,6 +1964,7 @@ class Service:
                     quoted, quoted_n, marker = False, 0, ""   # the answer ended inside a quote: its marker is text
                     pt_settled = False                  # the engine's PT line was applied to the total cap
                     run_id, run_n = None, 0             # the token the thinking is repeating, and how often in a row
+                    think_fences, think_fence_carry = 0, ""  # ``` fences counted across token boundaries in reasoning
                     reply_at = None                     # the prompt's token count where this reply's own tokens begin (once a pass continues it)
                     for ev in opening:
                         yield "event", ev
@@ -1880,7 +1994,8 @@ class Service:
                         n_pass0 = n
                         seg, wrap, leaving = [], False, False   # this pass's tokens; budget reached; consumer left
                         over = False                    # the budget was reached in a pass it does not cap: stopping soon
-                        looped = False                  # the wrap is for a repeated token, not the budget
+                        looped = False                  # the wrap is for a repeated token or code-block limit, not the budget
+                        loop_reason = ""                # human-readable reason for the loop/stagnation wrap log line
                         reopened = False                # the wrap is for a second thinking block: write a forced call
                         asked = False                   # the wrap is the client's answer now
                         drained = False                 # the pass ran to the engine's DONE
@@ -1989,9 +2104,28 @@ class Service:
                                 if stops is not None and stops.hit is not None:
                                     finish = "stop"         # gen.close() below STOPs the engine
                                     break
-                                if (self.thinking_loop_tokens and run_n >= self.thinking_loop_tokens
+                                think_stagnated = ""
+                                if parser.state != "reasoning":
+                                    if think_fences or think_fence_carry:
+                                        think_fences, think_fence_carry = 0, ""
+                                elif self.thinking_max_codeblocks and piece:
+                                    scan = think_fence_carry + piece
+                                    pos_f = 0
+                                    while True:
+                                        idx_f = scan.find("```", pos_f)
+                                        if idx_f < 0:
+                                            break
+                                        think_fences += 1
+                                        pos_f = idx_f + 3
+                                    rem_f = scan[pos_f:]
+                                    think_fence_carry = rem_f[-2:] if rem_f.endswith("`") else ""
+                                    if (think_fences // 2) >= self.thinking_max_codeblocks and (think_fences % 2) == 0:
+                                        think_stagnated = f"completed {think_fences // 2} code blocks"
+                                if (((self.thinking_loop_tokens and run_n >= self.thinking_loop_tokens) or think_stagnated)
                                         and parser.state == "reasoning" and not parser.buf and not detok.pending()):
                                     wrap = looped = True
+                                    loop_reason = think_stagnated or f"repeated one token {run_n} times"
+                                    think_fences, think_fence_carry = 0, ""
                                     break
                                 if reopen_force:
                                     if any(ev.kind in ("tool_start", "tool_call")
@@ -2145,7 +2279,7 @@ class Service:
                             if asked:
                                 print(f"[server] answer now: closing the thinking after {thinking_n} tokens", flush=True)
                             elif looped:
-                                print(f"[server] thinking repeated one token {run_n} times, ending it", flush=True)
+                                print(f"[server] thinking {loop_reason or f'repeated one token {run_n} times'}, ending it", flush=True)
                             elif reopened:
                                 print(f"[server] thinking reopened after {thinking_n} tokens with no answer or call, closing it and forcing a call", flush=True)
                             else:
@@ -2289,7 +2423,7 @@ class Service:
                             self._note_best(self.history[-1])
                             fresh = getattr(self.engine, "last", None)
                             if fresh is not None and fresh is not before:      # a DONE line arrived for this request
-                                timings = request_timings(seen, n, last)
+                                timings = request_timings(seen, n, last, windows=windows, window_tokens=window_tokens)
                                 self.last_timings = dict(timings, at=int(time.time())) if timings else None
                             self.last_request_at = time.time()
                             now = time.time()
@@ -2376,7 +2510,23 @@ class Service:
                 yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
                                "prompt_tokens": len(ids)}
                 return
+            try:
+                proj = yield from self._projection_gate(sampling, cancel)   # a stock and a steered request never mix
+            except BaseException:
+                with self.status_lock:
+                    self.status["queued"] -= 1
+                    self.waiting.pop(id(wait_key), None)
+                raise
+            if proj is False:
+                with self.status_lock:
+                    self.status["queued"] -= 1
+                    self.waiting.pop(id(wait_key), None)
+                yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
+                               "prompt_tokens": len(ids)}
+                return
             turn = contextlib.ExitStack()
+            if proj:
+                turn.callback(self._projection_release)
             if not par:
                 got = False
                 try:
@@ -2389,11 +2539,13 @@ class Service:
                         else:
                             yield "ping", None
                 except BaseException:
+                    turn.close()                         # the projection gate's place, if it holds one
                     with self.status_lock:
                         self.status["queued"] -= 1
                         self.waiting.pop(id(wait_key), None)
                     raise
                 if not got:
+                    turn.close()
                     with self.status_lock:
                         self.status["queued"] -= 1
                         self.waiting.pop(id(wait_key), None)
@@ -2561,7 +2713,7 @@ class Service:
                             self._note_best(self.history[-1])
                             fresh = getattr(self.engine, "last", None)
                             if fresh is not None and fresh is not before:
-                                timings = request_timings(seen, n, last)
+                                timings = request_timings(seen, n, last, windows=windows, window_tokens=window_tokens)
                                 self.last_timings = dict(timings, at=int(time.time())) if timings else None
                             self.last_request_at = time.time()
                             now = time.time()
@@ -2649,14 +2801,14 @@ def done_line(slot: int | None, prompt_total: int, generated: int, finish: str, 
     groups.append("end=" + ("cancelled" if cancelled or finish == "cancel" else finish))
     if hit is not None:
         groups.append(f"hit={hit * 100:.1f}%")
-        if pcie is not None:
-            groups.append(f"pcie={pcie * 100:.1f}%")
-        if ssd:
-            groups.append(f"ssd={ssd * 100:.1f}%")
+    if pcie is not None:
+        groups.append(f"pcie={pcie * 100:.1f}%")
+    if ssd is not None:
+        groups.append(f"ssd={ssd * 100:.1f}%")
     return f"[server] {slot_tag(slot)} done  " + "  ".join(groups)
 
 
-def request_timings(prompt_tokens: int, generated: int, last: dict) -> dict | None:
+def request_timings(prompt_tokens: int, generated: int, last: dict, *, windows: int = 0, window_tokens: int = 0) -> dict | None:
     """A request's `timings` in llama.cpp's names from the engine's DONE figures; None without an engine clock."""
     if last.get("prompt_ms") is None:
         return None
@@ -2669,6 +2821,7 @@ def request_timings(prompt_tokens: int, generated: int, last: dict) -> dict | No
             "predicted_n": generated, "predicted_ms": round(decode_ms, 1),
             "predicted_per_token_ms": round(decode_ms / decoded, 3) if decoded else None,
             "predicted_per_second": round(decoded / (decode_ms / 1000), 1) if decoded and decode_ms > 0 else None,
+            **({"decode_windows": windows, "decode_window_tokens": window_tokens} if windows else {}),
             # draft counts only when reported
             **({"draft_n": int(last["drafts_offered"]), "draft_n_accepted": int(last["drafts_accepted"])}
                if last.get("drafts_offered") is not None else {})}

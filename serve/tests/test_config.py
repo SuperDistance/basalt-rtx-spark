@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from serve.models import spark_slot_defaults  # noqa: E402
 from serve.config import (  # noqa: E402
     CONFIG_VERSION,
+    ENGINE_PATHS,
     ENGINE_VALUE_FORMS,
     ENTRY_OPTIONS,
     MODEL_OPTIONS,
@@ -46,6 +47,7 @@ from serve.security import exposed_without_key  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 TMP = tempfile.TemporaryDirectory()
+posix_only = unittest.skipUnless(os.name == "posix", "POSIX paths and symlinks")
 
 
 def write(text: str, name: str | None = None) -> str:
@@ -106,10 +108,31 @@ class ConfigFile(unittest.TestCase):
     def test_paths_are_relative_to_the_file(self):
         p = conf({"server": {"tokenizer": "tok"}, "models": [{"model": "m/x.basalt"}]})
         cfg = load_config_file(p, build_parser())
-        here = Path(p).resolve().parent
+        here = Path(os.path.abspath(p)).parent
         self.assertEqual(cfg.server_argv, ["--tokenizer", str(here / "tok")])
         self.assertEqual(cfg.models[0].argv, ["--model", str(here / "m" / "x.basalt")])
         self.assertEqual(cfg.models[0].path, str(here / "m" / "x.basalt"))
+
+    @posix_only
+    def test_paths_are_relative_to_the_name_not_a_symlink_target(self):
+        # a config reached through a symlink (a Hugging Face cache snapshot, say): its relative paths resolve beside
+        # the name, where its files are, not beside the symlink's target
+        real, named = Path(TMP.name) / "real-link", Path(TMP.name) / "named-link"
+        real.mkdir(exist_ok=True)
+        named.mkdir(exist_ok=True)
+        (real / "config.json").write_text(json.dumps({"version": 2, "models": [{"model": "m.basalt"}]}))
+        (named / "config.json").symlink_to(real / "config.json")
+        cfg = load_config_file(str(named / "config.json"), build_parser())
+        self.assertEqual(cfg.models[0].path, str(named / "m.basalt"))
+    def test_a_control_vector_is_relative_to_the_file(self):
+        p = conf({"engine": {"control-vector": "v/a.gguf"},
+                  "models": [{"model": "x.basalt"}, {"model": "y.basalt", "control-vector": "v/b.gguf",
+                                                     "uncensored-alias": "y-uncensored"}]})
+        cfg = load_config_file(p, build_parser())
+        here = Path(p).resolve().parent
+        self.assertEqual(cfg.models[0].shared_words, ["--control-vector", str(here / "v" / "a.gguf")])
+        self.assertEqual(cfg.models[1].own_words, ["--control-vector", str(here / "v" / "b.gguf")])
+        self.assertIn("y-uncensored", cfg.models[1].argv)
 
     def test_the_exact_shape(self):
         p = conf({"engine": {"conversation-cache-disk-mib": 32768, "idle-sleep": 300, "pool-workers": 8, "vram-reserve-mib": 500},
@@ -177,7 +200,7 @@ class ConfigFile(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             load_config_file(p, ap)
         words = str(cm.exception).split("upgrade: ", 1)[1].split()       # a command that runs as printed
-        self.assertEqual((words[0], words[2], words[3]), ("python3", str(Path(p).resolve()), "-o"))
+        self.assertEqual((words[0], words[2], words[3]), ("python3", str(Path(os.path.abspath(p))), "-o"))
         self.assertTrue(Path(words[1]).is_file())
         self.assertTrue(words[4].endswith(".v2.json"))
         with self.assertRaisesRegex(ValueError, "this is a v3 config; this Basalt reads v2"):
@@ -626,7 +649,11 @@ class EveryOption(unittest.TestCase):
             _, _, file_words, _ = parse([], {"engine": {flag: cfgv}})
             self.assertEqual(cli_words[:1], [flag], flag)
             self.assertEqual(cli_words[1:], ["5"] * takes_value, flag)
-            self.assertEqual(file_words, [flag, "5"] if takes_value else [flag], flag)
+            if flag[2:] in ENGINE_PATHS:                   # a file named in a config file is relative to it
+                self.assertEqual(file_words[0], flag)
+                self.assertTrue(os.path.isabs(file_words[1]) and file_words[1].endswith("5"), flag)
+            else:
+                self.assertEqual(file_words, [flag, "5"] if takes_value else [flag], flag)
             check_engine_flags(cli_words, known, "cli")
             check_engine_flags(file_words, known, "config")
 
@@ -737,6 +764,17 @@ class Startup(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn(f"[server] error: model: file not found: {gone} (--model)", r.stderr)
         self.assertNotIn("Errno", r.stderr)
+
+    def test_script_filter(self):
+        from serve.config import checked_sampling
+        from serve.engine.process import ProcessEngine
+        for mode in ("off", "auto", "ban-cjk"):
+            checked_sampling({"script_filter": mode})
+            self.assertIn(f"script_filter={mode}", ProcessEngine.sampling_keys({"script_filter": mode}))
+        checked_sampling({"script_filter": None})
+        self.assertNotIn("script_filter=", ProcessEngine.sampling_keys({}))
+        with self.assertRaisesRegex(ValueError, "script_filter"):
+            checked_sampling({"script_filter": "invalid"})
 
 
 if __name__ == "__main__":

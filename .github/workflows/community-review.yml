@@ -3,11 +3,9 @@ name: community review
 # Decides what happens to a community benchmark pull request: deterministic gate first, a model review only if the
 # gate passed, then labels, a comment or a squash merge. The privileged context never runs anything from the PR:
 # it checks out the base commit and reads the PR's run files as data through the API. See docs/ci/community-automerge.md.
+# Manual only: this fork's CI runs ci.yml (lint and the Arm64 builds) on its own.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "docs/community/**"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -167,7 +165,7 @@ jobs:
           echo "merge=$(jq -r .merge "$plan")" >> "${GITHUB_OUTPUT}"
         id: apply
 
-      # The merge uses a GitHub App token that is a bypass actor of the main ruleset; it exists only in these two steps.
+      # The merge uses a GitHub App token that is a bypass actor of the main ruleset (--admin takes the bypass); it exists only in these two steps.
       - name: App token for the merge
         id: app
         if: steps.apply.outputs.merge == 'true'
@@ -184,4 +182,4 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: gh pr merge "${PR}" --repo "${GITHUB_REPOSITORY}" --squash --match-head-commit "${HEAD_SHA}"
+        run: gh pr merge "${PR}" --repo "${GITHUB_REPOSITORY}" --squash --admin --match-head-commit "${HEAD_SHA}"

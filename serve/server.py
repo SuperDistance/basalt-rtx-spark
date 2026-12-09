@@ -249,7 +249,8 @@ def check_model(a, file_engine: list[str], cli_engine: list[str], used_argv: lis
         mode = a.vision
         spec = modelfile.ModelSpec(a.model, alias=a.alias, gpu=a.gpu,
                                    vision=False if a.mock_engine or mode == "off" else mode,
-                                   engine_words=tuple(file_engine + cli_engine))
+                                   engine_words=tuple(file_engine + cli_engine),
+                                   vision_exe=a.vision_exe)
         try:
             cfg.update(modelfile.model_config(spec, a.engine_bin))
         except (OSError, ValueError, KeyError) as e:
@@ -292,6 +293,11 @@ def check_model(a, file_engine: list[str], cli_engine: list[str], used_argv: lis
 TOKENIZER_NEEDED = ("vocab.json", "merges.txt", "token_type.json")
 
 
+def merge_lines(raw: bytes) -> list[str]:
+    """The merges of a model file's merges.txt, one per line; a file written with CRLF reads like one written with LF."""
+    return raw.decode("utf-8").replace("\r\n", "\n").split("\n")
+
+
 def tokenizer_of(files: dict):
     """The tokenizer the files describe: the byte one for none."""
     if "vocab.json" not in files:
@@ -301,7 +307,7 @@ def tokenizer_of(files: dict):
     tokens = [None] * len(vocab)
     for t, i in vocab.items():
         tokens[i] = t
-    merges = files["merges.txt"].decode("utf-8").split("\n")
+    merges = merge_lines(files["merges.txt"])
     types = json.loads(files["token_type.json"])
     pre = json.loads(files["tokenizer.json"].decode("utf-8")).get("pre", "qwen35") if "tokenizer.json" in files else "qwen35"
     return ST.Tokenizer(tokens, merges, types, pre=pre)
@@ -389,7 +395,7 @@ def build_model(a, cfg: dict, logs, multi: bool, known) -> Service:
         if cfg.get("vision"):
             mode = cfg["vision"].get("mode")
             if mode == "dynamic":
-                vision = EngineVision(cfg["vision"])
+                vision = EngineVision({**cfg["vision"], "media_cache": a.media_cache})
             else:
                 vision = Vision(cfg["vision"], log=cfg.get("log"), env=vision_env(env, mode), start=not multi)
         if a.lazy and not multi:
@@ -439,6 +445,8 @@ def build_model(a, cfg: dict, logs, multi: bool, known) -> Service:
     template = files["chat_template.jinja"].decode("utf-8") if "chat_template.jinja" in files else \
         (ROOT / "serve/chat_template.jinja").read_text(encoding="utf-8")
     dialect = dialect_for(cfg.get("arch"), template, cfg.get("chat_protocol"))
+    if cfg.get("tokenizer") is not None and "chat_template.jinja" not in files and dialect.uses_template_source:
+        print(tagged("model", f"{cfg.get('model_name', 'basalt')}: no chat template in pack; using bundled template"), flush=True)
     svc = Service(engine, tok, Lazy(lambda: dialect.template(template)),
                   model_name=cfg.get("model_name", "basalt"), vision=vision,
                   sampling_defaults=sampling_defaults, fit_max_tokens=a.fit_max_tokens, grammar=a.grammar,
@@ -446,6 +454,17 @@ def build_model(a, cfg: dict, logs, multi: bool, known) -> Service:
                   video_max_tokens=a.video_max_tokens or dialect.video_max_tokens or VIDEO_MAX_TOKENS,
                   more_samplers=more_samplers, gbnf_grammar=gbnf_grammar)
     svc.logs = logs
+    if a.uncensored_alias:
+        words = engine_args(cfg) if not a.mock_engine else []
+        if not a.mock_engine and not any(w in ("--control-vector", "--control-vector-scaled") for w in words):
+            raise ModelError(f"--uncensored-alias {a.uncensored_alias}: the model loads no refusal vector "
+                             "(--control-vector FILE)")
+        if a.uncensored_alias == svc.model:
+            raise ModelError(f"--uncensored-alias {a.uncensored_alias}: the same as the model's own name")
+        svc.uncensored_name = a.uncensored_alias
+    # one switch for every slot: stock and steered requests take turns (service._projection_gate)
+    svc.projection_gate = not a.mock_engine and any(
+        w in ("--control-vector", "--control-vector-scaled") for w in engine_args(cfg))
     svc.idle_unload_s = a.idle_unload or 0
     svc.idle_sleep_s = a.idle_sleep or 0
     svc.park_on_swap = bool(a.park_on_swap)
@@ -454,6 +473,7 @@ def build_model(a, cfg: dict, logs, multi: bool, known) -> Service:
     svc.answer_room = a.answer_room
     svc.reasoning_effort = a.reasoning_effort
     svc.thinking_loop_tokens = a.thinking_loop_tokens
+    svc.thinking_max_codeblocks = a.thinking_max_codeblocks
     svc.force_call_on_reopen = a.force_call_on_reopen
     svc.gpu_indices = gpus_in_play(cfg, engine_args(cfg) if not a.mock_engine else [])   # the cards /metrics reads
     svc.gpu_index = svc.gpu_indices[0]
@@ -471,8 +491,9 @@ def check_models(services: list[Service], pools: dict[Service, list[Service]] | 
     seen: dict[str, Service] = {}
     folders: dict[str, str] = {}
     for svc in services:
-        if seen.setdefault(svc.model, svc) is not svc:
-            raise ModelError(f"--config: {svc.model!r} names two models: give each its own alias")
+        for name in [svc.model] + ([svc.uncensored_name] if svc.uncensored_name else []):
+            if seen.setdefault(name, svc) is not svc:
+                raise ModelError(f"--config: {name!r} names two models: give each its own alias")
         for replica in pools.get(svc, [svc]):
             args = getattr(replica.engine, "spawn", (None, []))[1]
             where = flag_value(args, "--conversation-cache-dir")

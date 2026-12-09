@@ -99,6 +99,25 @@ Qwen4-35B-A3B). Each model gets four slots and an INT8 KV cache.
 [Setup guide and building from source](docs/rtx-spark-setup.md) ·
 [Engine changes](docs/rtx-spark-setup.md#what-changed-from-basalt) · [Quality measurements](docs/precision/)
 
+### Uncensored serving, out of the box
+
+Each model is served under two names from one loaded copy, so each request picks one:
+
+| Model name | What it runs |
+| --- | --- |
+| `flash-next`, `qwen4-35b-a3b` | the model as released |
+| `flash-next-uncensored`, `qwen4-35b-a3b-uncensored` | the same weights with a refusal vector: it answers what the model would refuse |
+
+Check the names your server lists at `http://127.0.0.1:8080/v1/models` (`start.cmd` prints both), and pick one per
+request, or per chat in the web UI. The vector is a per-layer refusal direction, removed by projection
+(`data/control-vectors`): [Radiance's](https://codeberg.org/StillDeadcode/radiance) for Flash-Next (layers 4 to 44,
+Qwen Community License) and [alesha-pro's](https://huggingface.co/alesha-pro/Qwen4-35B-A3B-Uncensored-GGUF) for
+Qwen4-35B-A3B (layers 1 to 39, Apache 2.0). The plain name writes the same text as a server without the vector. The
+vector is one switch for the whole engine, so requests for the two names take turns: requests for one name run
+together, and a request for the other name starts when they finish. A request can also set
+`"experimental_speed_projection": true` or `false` itself. To serve one name only, remove `uncensored-alias` and the
+`control-vector` lines from `basalt_config.json`.
+
 ## Results
 
 One 128 GB RTX Spark N1X with a 96 GB GPU allocation and physical cooling. Every row ran the same 392-request
@@ -269,6 +288,10 @@ and in removing serving stalls like the one above.
 - The projects and models Basalt credits in [README.basalt.md](README.basalt.md) and
   [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES): Qwen's model, Unsloth's UD-IQ3_XXS quantization, and more.
 - NVIDIA's `Qwen3.8-Flash-Next-FP4-Local` checkpoint (NVIDIA Open Model Agreement), converted here to `.basalt`.
+- [Radiance](https://codeberg.org/StillDeadcode/radiance): the Flash-Next refusal vector behind the uncensored model name
+  (Qwen Community License).
+- [alesha-pro](https://huggingface.co/alesha-pro/Qwen4-35B-A3B-Uncensored-GGUF): the Qwen4-35B-A3B refusal vector behind its
+  uncensored model name (Apache 2.0).
 
 ## License
 

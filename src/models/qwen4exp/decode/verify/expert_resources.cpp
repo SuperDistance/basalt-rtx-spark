@@ -30,14 +30,16 @@
 
 namespace basalt::core {
 
-bool Verifier::tile_layer(int64_t l) const {
-    if (!ar_on() || g_ == nullptr || g_->dense() || l < 0) return false;
+int Verifier::tile_type(int64_t l) const {
+    if (g_ == nullptr || g_->dense() || l < 0) return 0;
     const auto& lay = basalt::kernels::cpu::expert_layout();
-    if (!lay.native || (size_t) l >= lay.fmt.size()) return false;
+    if (!lay.native || (size_t) l >= lay.fmt.size() || lay.has_per_expert(l)) return 0;
     const auto& f = lay.fmt[(size_t) l];
+    if (f.n_embd != 2048 || f.n_ff != 512 || f.up_type != f.gu_type || f.d_type != f.gu_type) return 0;
     const basalt::kernels::NativeExpertLayout L = basalt::kernels::native_expert_layout(f.gu_type, f.d_type, f.n_embd, f.n_ff, 0.0f, f.up_type);
-    return f.gu_type == 40 && f.up_type == 40 && f.d_type == 40 && f.n_embd == 2048 && f.n_ff == 512 &&
-           L.bytes == basalt::kernels::moe::tail_offset(2048, 512) + 16;
+    if (f.gu_type == 40 && L.bytes == basalt::kernels::moe::tail_offset(2048, 512) + 16) return ar_on() ? 40 : 0;
+    if (f.gu_type == 46 && L.bytes == lay.blob_bytes(l)) return 46;
+    return 0;
 }
 using namespace verify_detail;
 
@@ -80,18 +82,34 @@ bool Verifier::dm_init(std::string& err) {
     const ModelGeometry& g = *g_;
     const auto& lay = basalt::kernels::cpu::expert_layout();
     const char* why = nullptr;
+    bool fine = false;   // the planner is off because nothing needs it
     // the peer card's kernel holds kVerifyDmMaxT rows; CUDA0's own planners kDmCap entries
     const bool peers = peer_ != nullptr || !xpeers_.empty();
+    const int64_t layer_end = le_ < 0 ? g.n_layers : le_;
+    // a split stage's slot table covers its own cache, and the upload reads every layer's slot ids, so a width the
+    // grouped kernels take on one card stays off here. 640-wide layers still join, as they do on a peer.
+    const bool split = lb_ != 0 || layer_end != g.n_layers;
     const int rows = peers ? (int) kVerifyDmMaxT : std::min((int) kVerifyDmMaxRows, (int) (kDmCap / std::max<int64_t>(1, ss_->k)));
+    // One card's whole model that starts with every expert in VRAM runs the zero-doorbell graph and takes the tail once
+    // some leave (refresh_ar), so its tail is built here all the same.  A stage of a layer split or beside a peer card
+    // keeps the host-planned doorbell graph for those windows (beside a peer the tail brings the head and mixer splits
+    // with it), and a forced zero-doorbell graph never leaves.
+    const bool leaves = !peers && !split && !ar_forced_;
     if (!lay.native) why = "the experts are not a native pack";
+    else if (all_resident_ && !leaves) { why = "every expert is resident"; fine = true; }
     else if (hits_.h_res == nullptr) why = "no host residency table";
     else if ((int64_t) std::min(max_t_, rows) * ss_->k > kDmCap) why = "the window is too large";   // (a batch window of more rows than a segment runs the host-planned tail)
     for (int64_t l = 0; why == nullptr && l < g.n_layers; ++l) {
         const auto& f = lay.fmt[(size_t) l];
-        if (!dec_moe_layer_ok(f, peers)) why = "an expert format the kernels do not cover";
+        if (!dec_moe_layer_ok(f, peers || split)) why = "an expert format the kernels do not cover";
+        // a split stage with no peer keeps the 640-wide tail: its slot table covers its own cache. NVFP4 2048 x 512
+        // joins when a peer card is present.
+        else if (split && !peers && f.n_ff != 640) why = "an expert format the kernels do not cover";
     }
     if (why != nullptr) {
-        basalt::log::warn("basalt verify", "the device-planned MoE tail is off: %s", why);
+        if (fine) basalt::log::info("basalt verify", "the device-planned MoE tail is not needed: %s", why);
+        else if (all_resident_ && lay.native) basalt::log::info("basalt verify", "the device-planned MoE tail is off: %s (every expert is resident)", why);
+        else basalt::log::warn("basalt verify", "the device-planned MoE tail is off: %s", why);
         if (route_tail_skip_ > 0) basalt::log::info("basalt verify", "route-tail-skip is off: it needs the device-planned MoE tail");
         if (route_prior_ > 0.0f) basalt::log::info("basalt verify", "route-prior is off: it needs the device-planned MoE tail");
         route_tail_skip_ = 0;
@@ -137,7 +155,8 @@ bool Verifier::dm_init(std::string& err) {
              basalt::core::device_copy(d->slot_off, hits_.slot_off, (size_t) hits_.n_slots * 8, cudaMemcpyHostToDevice) == cudaSuccess;
     if (ok)
         ok = cudaMalloc((void**) &d->ptab0, (size_t) LE * 8) == cudaSuccess &&
-             cudaMemset(d->ptab0, 0, (size_t) LE * 8) == cudaSuccess;
+             cudaMemset(d->ptab0, 0, (size_t) LE * 8) == cudaSuccess &&
+             basalt::kernels::dec_moe_table_load(cs_);   // dm_sync's table puts on the window's stream
     if (ok && diagnostics().wait_stats)
         ok = cudaMalloc((void**) &d->wstat, kDmStatWords * 8) == cudaSuccess &&
              cudaMemset(d->wstat, 0, kDmStatWords * 8) == cudaSuccess;
@@ -270,7 +289,10 @@ bool Verifier::dm_init(std::string& err) {
     const int64_t blob = (int64_t) lay.fmt[0].bytes, stride = dec_moe_stage_stride(blob);
     const int stage_slots = direct ? kDmStageMax :
         (int) std::min<int64_t>(kDmStageMax, (int64_t) (kStagingBlobs * (int64_t) lay.max_blob) / stride);
-    if (single && (direct || stage) && stage_slots >= 1) {
+    // Upstream 0.7.2 (#1248) dropped the copied share: on a discrete card the pool computes every miss.  Only the
+    // integrated GPU's direct share (nothing copied) is kept.
+    (void) stage;
+    if (single && direct && stage_slots >= 1) {
         // per layer: the pool's experts after its doorbell, the staged ones after the copy, their own launches and
         // the combine's wait for them
         std::vector<int32_t> kt;
@@ -306,7 +328,8 @@ bool Verifier::dm_init(std::string& err) {
         for (const DecMoe::XPeer& x : d->xp) served += ", then " + std::to_string(x.pblocks) + " on CUDA" + std::to_string(x.dev);
         served += ")";
     }
-    basalt::log::info("basalt verify", "the MoE tail planned on the device%s", served.c_str());
+    basalt::log::info("basalt verify", "the MoE tail planned on the device%s%s", served.c_str(),
+                 all_resident_ ? ", for the windows with experts out of VRAM" : "");
     if (d->warm != nullptr)
         basalt::log::info("basalt verify", "the CPU pool warms its likeliest next-layer expert between doorbells");
     if (d->stage_src != nullptr && d->stage_stride == 0)

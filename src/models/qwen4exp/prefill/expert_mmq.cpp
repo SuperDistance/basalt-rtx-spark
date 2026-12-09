@@ -5,6 +5,7 @@
 #include "basalt/models/qwen4exp/prefill/gemm.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/prefill/moe_fp4.hpp"
+#include "basalt/prefill/moe_mxfp8.hpp"
 #include "basalt/models/qwen4exp/prefill/kernels.hpp"
 #include "basalt/log.hpp"
 #include <algorithm>
@@ -14,9 +15,14 @@ namespace basalt::prefill {
 using namespace detail;
 
 void Prefill::Run::Chunk::Experts::Group::prepare_products() {
-    if (use_mmq) {
+    if (use_mmq || mx8_l) {
         // the layer's activations as q8_1 rows in expert order, straight from `mixed`
-        if (!fp4_l) mmq::quantize(m.mixed32(T, m.cs), m.src_dev, m.Xq, mmq_gt, N, N, T * K, m.cs);
+        if (mx8_l) {   // the activations as MXFP8, once per token: the gate/up product reads a row's token
+            const Mx8Ptrs xp = mx8_ptrs(m.Xq, m.H, m.Hq, m.GU, m.T);
+            mxfp8::quantize_tokens(m.mixed32(T, m.cs), T, N, N, xp.xa, m.cs);
+        } else if (!fp4_l) {
+            mmq::quantize(m.mixed32(T, m.cs), m.src_dev, m.Xq, mmq_gt, N, N, T * K, m.cs);
+        }
         // each group's rows: absolute bounds (gate/up reads the layer's rows), relative ones (down
         // reads the group's own quantized H)
         const size_t n = order.size(), ng = (n + MMQ_GROUP - 1) / MMQ_GROUP;
@@ -36,7 +42,7 @@ void Prefill::Run::Chunk::Experts::Group::prepare_products() {
                             cudaMemcpyHostToDevice, m.cs);
         }
         if (w16_l) {   // W4A16: the activations as BF16 rows, once per token (Xq holds T * K q8_1 rows: room enough)
-            fp4::to_bf16(m.mixed, T, N, N, m.Xq, m.cs);
+            fp4::to_bf16(m.mixed32(T, m.cs), T, N, N, m.Xq, m.cs);
         } else if (fp4_l) {   // the activations as FP4, once per token: the gate/up product reads a row's token
             const Fp4Ptrs fp = fp4_ptrs(m.Xq, m.Hq, m.T, m.g->n_expert);
             if (m.mixed32_ok) fp4::quantize_tokens(m.mixed, T, N, N, fp.a4x, fp.gsx, m.cs);
@@ -49,6 +55,7 @@ void Prefill::Run::Chunk::Experts::Group::prepare_products() {
 }
 
 void Prefill::Run::Chunk::Experts::Group::flush() {
+    if (mx8_l) { mx8_flush(); return; }
     if (fp4_l) { fp4_flush(); return; }
     if (gg.n <= gg.first) return;
     const auto& f = lay.fmt[(size_t) l];

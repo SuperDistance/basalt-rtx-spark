@@ -74,9 +74,10 @@ basalt::model::Result QfnEngine::probe_env(basalt::program::ProbeEnv& penv) {
 
 bool QfnEngine::sleep_cache(bool down, int64_t& slots_now, std::string& verr) {
     // Every peer card's tier goes too.  SLEEP then drops the RAM copy's registration with the driver (a process
-    // checkpoint would map the copy into every context again on restore); WAKE registers it again while
-    // all caches refill from the ranges already back.  A tier or a registration that cannot come back
-    // fails WAKE: the server then starts the engine again.
+    // checkpoint would map the copy into every context again on restore), once every card is idle: nothing queued
+    // may still read the copy, and an error a card holds fails the SLEEP here instead of the WAKE after it.  WAKE
+    // registers the copy again while all caches refill from the ranges already back.  A tier or a registration
+    // that cannot come back fails WAKE: the server then starts the engine again.
     if (!finish_loan_return(true, verr)) return false;
     std::string reply, uerr;
     const auto tp = Clock::now();
@@ -101,7 +102,7 @@ bool QfnEngine::sleep_cache(bool down, int64_t& slots_now, std::string& verr) {
                           "in %.0f ms", std::chrono::duration<double, std::milli>(Clock::now() - tp).count());
     }
     if (down && verr.empty()) src.drop_file_pins();
-    if (down && verr.empty() && src.complement_ready()) {
+    if (down && verr.empty() && cards_idle("SLEEP", verr) && src.complement_ready()) {
         const auto tu = Clock::now();
         if (src.unpin_complement(uerr))
             basalt::log::info("basalt serve", "SLEEP: the RAM copy's registration dropped in %.0f ms",
@@ -128,13 +129,14 @@ bool QfnEngine::sleep_cache(bool down, int64_t& slots_now, std::string& verr) {
                           down ? "gave VRAM back" : "is back",
                           std::chrono::duration<double, std::milli>(Clock::now() - tp).count());
     }
+    vram_line_ = reply;
     if (!down && verr.empty() && dense_f16_retry) dense_f16_build();   // the copies SLEEP dropped, once they fit again
     slots_now = gpu_slots();
     return verr.empty();
 }
 
 bool QfnEngine::vram_reserve(int64_t mib, int64_t& slots_now, std::string& e) {
-    const bool ok = vram_command(mib < 0 ? std::string("VRAM") : "VRAM " + std::to_string(mib), e, false, nullptr);
+    const bool ok = vram_command(mib < 0 ? std::string("VRAM") : "VRAM " + std::to_string(mib), e, false, &vram_line_);
     if (ok && dense_f16_retry) dense_f16_build();   // the copies a give-back dropped, once they fit again
     slots_now = gpu_slots();
     return ok;
@@ -159,6 +161,7 @@ QfnEngine::~QfnEngine() {
         const basalt::core::OnDevice on(st->dev);
         (void) cudaDeviceSynchronize();
     }
+    if (rows_host_ != nullptr) cudaFreeHost(rows_host_);   // after the streams: the copy into it is synchronous, but no stream may still read it
     for (PfPart& p : pf_parts) {   // a read beside the decoding slots that ended with its own memory still held
         if (p.own == nullptr) continue;
         const basalt::core::OnDevice on(p.dev);
@@ -229,7 +232,7 @@ std::string QfnEngine::info_words() {
                   (long long) ((srcp == &src ? (src.complement_ready() ? src.resident_bytes() : 0)
                                              : basalt::kernels::cpu::expert_layout().total) >> 20));
     // PARK hands the experts back to the model file (park.cpp), not to RAM: the server says so when it parks
-    return std::string(line) + (parkable_weight_bytes() > 0 ? "park_to=file " : "");
+    return std::string(line) + (parkable_weight_bytes() > 0 ? "park_to=file " : "") + kv_room_info;
 }
 
 // GPU staging from the model file's own pages: the experts no cache slot holds, registered with the driver up to
@@ -264,6 +267,7 @@ void QfnEngine::pin_file_experts() {
 // The engine's start: what loaded stays where it is; the verifier, the prompt path, the tiers and the slots' sessions are made
 // here, and the shared server takes over (it says READY once the sessions are prepared).
 int QfnEngine::init() {
+    (void) home_dev();   // capture CUDA0 here, on the engine's own thread, before a stage's OnDevice can make the first call
     if (const int code = init_prompt()) return code;
     pin_file_experts();   // before the verifier, which sizes its staging buffers by the expert aliases it can use
     if (const int code = init_verify()) return code;

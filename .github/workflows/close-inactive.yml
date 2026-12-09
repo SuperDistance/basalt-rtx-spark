@@ -7,9 +7,8 @@ name: close inactive
 # Bot comments, this workflow's own included, are ignored; label and edit events do not count as activity, and updated_at is
 # not used. Issues labelled keep-open, issues an open pull request of this repo references (read from the issue's timeline,
 # not from its status, which a closed pull request can leave at In progress), and pull requests are left alone.
+# Manual only: this fork's CI runs ci.yml (lint and the Arm64 builds) on its own.
 on:
-  schedule:
-    - cron: "41 6 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

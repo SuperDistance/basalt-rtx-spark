@@ -25,7 +25,7 @@ from pathlib import Path
 EXECUTABLES = ("basalt", "basalt-bench", "basalt-probe", "basalt-vision")
 TOOLS = ("tools/tokenizer.py", "tools/model_file.py", "tools/migrations/config_v1_to_v2.py")
 FILES = ("requirements.txt", "LICENSE", "THIRD_PARTY_LICENSES", "README.md")
-TREES = ("serve", "data/profiles", "data/draft-vocab", "data/bench", "docs")
+TREES = ("serve", "data/profiles", "data/draft-vocab", "data/bench", "data/control-vectors", "docs")
 SKIP_DIRS = {"__pycache__", "tests", "img", "community", "assets"}   # docs/img, docs/community, docs/assets are web-only
 SKIP_SUFFIXES = (".pyc",)
 CUDA_DLLS = ("cublas64_13.dll", "cublasLt64_13.dll")   # what basalt.exe loads (cudart is static); in the toolkit's bin\arm64 or bin
@@ -79,7 +79,8 @@ def members(root: Path, platform: str) -> list[tuple[Path, str, bool]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tag", required=True, help="the release tag, v<major>.<minor>.<patch>")
-    ap.add_argument("--platform", required=True, choices=("linux-x64", "linux-arm64", "windows-x64", "windows-arm64"))
+    ap.add_argument("--platform", required=True,
+                    choices=("linux-x64", "linux-arm64", "windows-x64", "windows-arm64"))
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="the built tree")
     ap.add_argument("--out", type=Path, default=Path("dist"))
     ap.add_argument("--cuda", type=Path, help="a CUDA 13 toolkit whose cuBLAS DLLs go into bin/ (Windows only)")

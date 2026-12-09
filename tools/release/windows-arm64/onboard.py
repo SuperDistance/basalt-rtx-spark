@@ -8,7 +8,7 @@ are offered for download.
     python onboard.py --dry-run       print what it detects and the config it would write; change nothing
     python onboard.py --yes           take the recommendation and the suggested port without asking
     python onboard.py --check         exit 1 (and say which) if a pack basalt_config.json names is missing
-    python onboard.py --info          print the configured model name and port (for start.cmd)
+    python onboard.py --info          print the configured model name, port and uncensored name (for start.cmd)
 """
 from __future__ import annotations
 
@@ -49,11 +49,22 @@ class Choice:
         return MODELS / self.file
 
 
+FLASH_NEXT_VECTOR = "data/control-vectors/Qwen3.8-Flash-Next-refusal-projection.gguf"
+A3B_VECTOR = "data/control-vectors/Qwen4-35B-A3B-refusal-projection.gguf"
+
+
+def uncensored(alias: str, vector: str, layers: list[int]) -> dict:
+    """The model entry's refusal vector and its second name: requests naming `alias`-uncensored run with the vector,
+    requests naming `alias` without it (data/control-vectors/SOURCE.md)."""
+    return {"uncensored-alias": f"{alias}-uncensored", "control-vector": vector,
+            "control-vector-layer-range": layers, "cvec-mode": "project"}
+
+
 def flash_next() -> Choice:
     return Choice(
         key="flash-next", title="Qwen3.8-Flash-Next", quant="UD-IQ3_XXS",
         repo="jesdga/Qwen3.8-Flash-Next-Basalt", file="Qwen3.8-FN-UD-IQ3_XXS.basalt", size_gib=81.6, ple_gib=26.8, alias="flash-next",
-        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"},
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic", **uncensored("flash-next", FLASH_NEXT_VECTOR, [4, 44])},
         engine={"spec": 8})
 
 
@@ -61,7 +72,8 @@ def a3b() -> Choice:
     return Choice(
         key="qwen4-35b-a3b", title="Qwen4-35B-A3B", quant="NVFP4 (Basalt's pack)",
         repo="jesdga/Qwen4-35B-A3B-Basalt", file="Qwen4-35B-A3B-NVFP4.basalt", size_gib=32.0, ple_gib=10.7, alias="qwen4-35b-a3b",
-        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"})
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic",
+               **uncensored("qwen4-35b-a3b", A3B_VECTOR, [1, 39])})
 
 
 @dataclass
@@ -180,7 +192,7 @@ def check() -> int:
 def info() -> int:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     e = cfg["models"][0]
-    print(e.get("alias") or Path(e["model"]).stem, cfg.get("server", {}).get("port", 8080))
+    print(e.get("alias") or Path(e["model"]).stem, cfg.get("server", {}).get("port", 8080), e.get("uncensored-alias") or "-")
     return 0
 
 
@@ -248,7 +260,9 @@ def main(argv: list[str] | None = None) -> int:
         shutil.copyfile(CONFIG, CONFIG.with_suffix(".json.bak"))
         print("The previous configuration is kept as basalt_config.json.bak.")
     CONFIG.write_text(text, encoding="utf-8")
-    print(f"Wrote basalt_config.json: {c.title} {c.quant} on port {port}, model name \"{c.alias}\".")
+    names = f"model name \"{c.alias}\"" + (f" (uncensored: \"{c.entry['uncensored-alias']}\")"
+                                          if c.entry.get("uncensored-alias") else "")
+    print(f"Wrote basalt_config.json: {c.title} {c.quant} on port {port}, {names}.")
 
     if c.path.is_file() or a.no_download:
         return 0

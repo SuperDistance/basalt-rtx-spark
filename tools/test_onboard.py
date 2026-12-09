@@ -61,3 +61,19 @@ def test_check_reports_a_missing_pack(tmp_path, monkeypatch, capsys):
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "Qwen4-35B-A3B-NVFP4.basalt").write_bytes(b"")
     assert onboard.check() == 0
+
+
+def test_each_model_has_the_uncensored_name_and_its_vector():
+    for choice, layers in ((onboard.flash_next(), [4, 44]), (onboard.a3b(), [1, 39])):
+        entry = onboard.config_for(choice, 8080)["models"][0]
+        assert entry["uncensored-alias"] == choice.alias + "-uncensored" and entry["cvec-mode"] == "project"
+        assert entry["control-vector-layer-range"] == layers
+        assert (SRC.parent.parent.parent.parent / entry["control-vector"]).is_file()   # shipped under data/control-vectors
+
+
+def test_info_names_the_uncensored_alias(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(onboard, "CONFIG", tmp_path / "basalt_config.json")
+    for choice, third in ((onboard.flash_next(), "flash-next-uncensored"), (onboard.a3b(), "qwen4-35b-a3b-uncensored")):
+        (tmp_path / "basalt_config.json").write_text(json.dumps(onboard.config_for(choice, 8080)), encoding="utf-8")
+        assert onboard.info() == 0
+        assert capsys.readouterr().out.split() == [choice.alias, "8080", third]

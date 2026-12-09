@@ -3,13 +3,9 @@ name: ui-screenshot
 # A pull request that changes the UI (anything under serve/web) is labelled `ui` and needs a screenshot in its
 # description or in one of its author's comments. Without one, the bot comments once; once a screenshot is there, that
 # comment is removed. Only metadata is read through the API; nothing from the pull request is checked out or run.
+# Manual only: this fork's CI runs ci.yml (lint and the Arm64 builds) on its own.
 on:
-  pull_request_target:
-    types: [opened, edited, synchronize, reopened]
-    paths:
-      - "serve/web/**"
-  issue_comment:
-    types: [created, edited]
+  workflow_dispatch:
 
 permissions: {}
 

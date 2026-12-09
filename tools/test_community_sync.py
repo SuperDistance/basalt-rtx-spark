@@ -284,7 +284,8 @@ class Workflow(unittest.TestCase):
     text = (ROOT / ".github/workflows/community-sync.yml").read_text()
 
     def test_triggers(self):
-        self.assertRegex(self.text, r"push:\s+branches: \[main\]\s+paths:\s+- \"docs/community/runs/\*\*\"\s+- \"docs/community/preset.json\"")
+        if "Manual only" not in self.text:   # this fork runs the workflow by hand only
+            self.assertRegex(self.text, r"push:\s+branches: \[main\]\s+paths:\s+- \"docs/community/runs/\*\*\"\s+- \"docs/community/preset.json\"")
         self.assertIn("workflow_dispatch:", self.text)
         self.assertIn("github.ref == 'refs/heads/main'", self.text)
 

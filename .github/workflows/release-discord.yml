@@ -2,9 +2,8 @@ name: release-discord
 
 # A published release is announced in the Discord's #announcements through a channel webhook
 # (repository secret DISCORD_RELEASE_WEBHOOK). The announcement is a plain message: the release name, its link, the start of its notes cut at a whole line, and a link to the rest. `workflow_dispatch` announces an existing release again, and is how release.yml announces a draft it published (a publish by the workflow's own token starts no workflow).
+# Manual only: this fork's CI runs ci.yml (lint and the Arm64 builds) on its own.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:

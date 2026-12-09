@@ -2,12 +2,8 @@ name: community sync
 
 # Mirrors the community run files into the Cloudflare D1 table the landing page reads. Every run rebuilds the table from
 # the files on main: no diff, so no drift. See tools/community_sync.py for how readers never see a half-filled table.
+# Manual only: this fork's CI runs ci.yml (lint and the Arm64 builds) on its own.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/community/runs/**"
-      - "docs/community/preset.json"
   workflow_dispatch:
 
 permissions:

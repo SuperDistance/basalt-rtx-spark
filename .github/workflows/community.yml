@@ -1,18 +1,8 @@
 name: community
 
 # Validates the community run files (docs/community/runs and preset.json) on pull requests and on main.
+# Manual only: this fork's CI runs ci.yml (lint and the Arm64 builds) on its own.
 on:
-  pull_request:
-    paths:
-      - "docs/community/**"
-      - "tools/check_benchmarks.py"
-      - ".github/workflows/community.yml"
-  push:
-    branches: [main]
-    paths:
-      - "docs/community/**"
-      - "tools/check_benchmarks.py"
-      - ".github/workflows/community.yml"
   workflow_dispatch:
 
 permissions:
