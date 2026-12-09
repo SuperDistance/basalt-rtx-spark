@@ -17,7 +17,7 @@ import llm_review as llm  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = gate.RUNS_PREFIX
-BASE = gate.read_tree(ROOT / "docs" / "community", "runs")   # {path relative to docs/community: text}
+BASE = gate.read_tree(ROOT / "tools" / "testdata" / "community", "runs")   # sample rows, {path relative to the folder: text}
 BASE = {"docs/community/" + k: v for k, v in BASE.items()}
 BASE_ROWS = {k: json.loads(v) for k, v in BASE.items()}
 
@@ -378,7 +378,8 @@ class Workflows(unittest.TestCase):
 
     def test_privileged_workflow_never_runs_pr_code(self):
         t = self.text("community-review.yml")
-        self.assertIn("pull_request_target", t)
+        if "Manual only" not in t:   # this fork runs the workflow by hand only; upstream's has the PR trigger
+            self.assertIn("pull_request_target", t)
         for m in re.finditer(r"ref: ([^\n]+)", t):
             self.assertIn("base.sha", m.group(1))
         self.assertNotIn("head.ref", t)

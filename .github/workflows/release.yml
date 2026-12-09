@@ -2,9 +2,8 @@ name: Verify RTX Spark release
 
 # Build and smoke-test the Windows Arm64 sm_121 package on an RTX Spark N1X.
 # After publication, independently check the downloadable archive on a hosted runner.
+# Manual only: this fork's CI runs ci.yml (lint and the Arm64 builds) on its own.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:

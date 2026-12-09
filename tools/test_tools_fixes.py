@@ -73,7 +73,7 @@ class TestCommunityCalibrate(unittest.TestCase):
         self.assertEqual(fetched, [("docs/community/runs/hy4-flash/0123456789ab.json", "abc123")])
 
     def test_main_uses_current_run_gate_signature(self):
-        base = gate.read_tree(ROOT / "docs" / "community", "runs")
+        base = gate.read_tree(ROOT / "tools" / "testdata" / "community", "runs")   # sample rows
         base = {"docs/community/" + k: v for k, v in base.items()}
         sample = json.loads(next(v for v in base.values() if json.loads(v)["model"] == "Qwen3.8-Flash-Next"
                                  and json.loads(v)["gpus"][0]["name"] == "RTX 5090" and len(json.loads(v)["gpus"]) == 1))

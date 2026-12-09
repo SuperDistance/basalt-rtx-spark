@@ -194,16 +194,17 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
             QsaDecQPost qp;   // the query split, norm and RoPE in one launch
             qp.q_full = qfull_; qp.qcur = qcur_; qp.pos_q = pos; qp.q_norm = f32("self_attn.q_norm.weight"); qp.eps = EPS;
             qsa_dec_q_post(qp, T, s, rope_scaling(), cs);
-        } else
-        for (int t = 0; t < T; ++t) {
-            float* qc = qcur_ + t * NH * HD;
-            if (cudaMemcpy2DAsync(qc, (size_t) HD * 4, qfull_ + t * NH * 2 * HD, (size_t) HD * 2 * 4, (size_t) HD * 4,
-                                  (size_t) NH, cudaMemcpyDeviceToDevice, cs) != cudaSuccess) {
-                err = "mtp: q split failed";
-                return false;
+        } else {
+            for (int t = 0; t < T; ++t) {
+                float* qc = qcur_ + t * NH * HD;
+                if (cudaMemcpy2DAsync(qc, (size_t) HD * 4, qfull_ + t * NH * 2 * HD, (size_t) HD * 2 * 4, (size_t) HD * 4,
+                                      (size_t) NH, cudaMemcpyDeviceToDevice, cs) != cudaSuccess) {
+                    err = "mtp: q split failed";
+                    return false;
+                }
+                norm_rope(qc, f32("self_attn.q_norm.weight"), (int) NH, (int) HD, pos + t * NH);
             }
-            norm_rope(qc, f32("self_attn.q_norm.weight"), (int) NH, (int) HD, pos + t * NH);
-            if (st_.kv_rot) fwht256_inplace_cuda(qc, NH, cs);
+            if (st_.kv_rot) fwht256_inplace_cuda(qcur_, (int64_t) T * NH, cs);   // one launch for every row
         }
         const QsaAttnPools pools = qsa_attn_pools(st_);
         if (window_ > 0) window_ids(const_cast<int32_t*>(step), T, (int) window_, ident_, cap_, cs);
@@ -211,13 +212,14 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
         kv_open_ = false;
         pscope(true);   // the attention follows the join
         bool aq_done = false;
-        if (!st_.kv_rot && qsa_dec_attn_supported(pools, s)) {   // the gate in the merge writes the q8_1 rows
+        if (qsa_dec_attn_supported(pools, s)) {   // the merge un-rotates rotated pools, then gates and writes q8_1
             aq_done = true;
             if (seg_on_)   // the target sequence's pools, each query bitwise qsa_dec_attn's over them
                 qsa_draft_attn_seg(qcur_, seg_table(), true, ident_, step, cap_, s, attn_scratch_, attn_, T, cs, qfull_,
                                    attn32_, (void*) xq_);
             else
-                qsa_dec_attn(qcur_, pools, ident_, step, cap_, s, attn_scratch_, attn_, T, cs, qfull_, attn32_, (void*) xq_);
+                qsa_dec_attn(qcur_, pools, ident_, step, cap_, s, attn_scratch_, attn_, T, cs, qfull_, attn32_, (void*) xq_,
+                             nullptr, st_.kv_rot);
         } else {
             qsa_decode_attn_batch(qcur_, pools, ident_, step, cap_, s, attn_scratch_, attn_, T, cs);
             if (st_.kv_rot) fwht256_inplace_cuda(attn_, (int64_t) T * NH, cs);
@@ -334,6 +336,8 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
             psc.reset();
             psc.reset(new PdlScope(true, false));
         }
+        if (capture_h_ && draft_h_ != nullptr)   // the draft row's pre-head hidden: the block drafter's T1 conditioner input
+            cudaMemcpyAsync(draft_h_, sample_, (size_t) g_->n_embd * 4, cudaMemcpyDeviceToDevice, cs);
         if (!mixer_q8) native_quantize_q8_1(sample_, xq_, (int) N, T, cs);
         const bool sub = dvocab_ != nullptr;
         // the argmax drafts over the base rows only on tier 0
@@ -393,13 +397,28 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
                         : basalt::kernels::q6k_proxy_top1(proxy_, rows_mapped_ ? head_->weights() : (const void*) dhead_, xq_,
                                                           (int) nv, n_tier1_, dvocab_, out_ids_, probs_, proxy_scratch_, cs,
                                                           rows_mapped_, rdp, T);
-                if (ok) return true;
-                err = "mtp: a batched draft's head refused its rows";
-                return false;
+                if (ok) return true;   // refused (nothing launched): the heads below take the rows, as a one-row step's do
             }
-            if (head_->i8() != nullptr) {   // its rows are rounded from the mixer's again, over xq_'s
-                err = "mtp: a batched draft's head refused its rows";
-                return false;
+            auto onehot_rows = [&] {
+                if (rdp == nullptr) return;
+                constexpr int Q = basalt::kernels::kDraftDrawQ;
+                for (int t = 0; t < T; ++t) {
+                    const basalt::kernels::DraftDrawArgs row_draw{m_draw_rows_ + t, step_ + (size_t) t * 4,
+                                                                 m_qids_rows_ + (size_t) t * Q, m_qp_rows_ + (size_t) t * Q};
+                    basalt::kernels::draft_q_onehot(out_ids_ + t, row_draw, cs);
+                }
+            };
+            if (head_->i8() != nullptr) {
+                // The int8 head rounds its rows from the mixer's floats (sample_) into the plane kept for xq_, so the
+                // row-by-row loop below (row t of xq_) cannot serve it: the T rows are rounded in one pass, column t
+                // of the plane from row t of sample_, and the head reads the T columns together (at most
+                // kDraftRowsMax = 8, what w8a8_head_rows takes), as a one-row step does for its one row.
+                static_assert(kDraftRowsMax <= 8, "w8a8_head_rows takes at most 8 columns");
+                if (T > logit_rows()) { err = "mtp: a batched draft's rows exceed the draft head's logits"; return false; }
+                project_head(xq_, head_logits_, T);
+                pick_head(head_logits_, T, out_ids_, probs_);
+                onehot_rows();
+                return true;
             }
             const size_t xb = native_q8_1_bytes((int) N, 1);
             for (int t = 0; t < T; ++t) {
