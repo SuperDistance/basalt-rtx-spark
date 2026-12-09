@@ -54,46 +54,44 @@ guidance to pick the model and quant that fit your machine.
 | 64 GB · 32 GiB for the GPU | Basalt `NVFP4` | 131 / 292 / 95 | 344 | 7,448 / 7,381 / 7,197 | 19.1 GiB |
 | 32 GB · 16 GiB for the GPU, 6 GiB of experts in RAM | Unsloth `UD-IQ3_XXS` | 114 / 241 / 90 | 156 | 2,961 / 3,362 / — | 13.6 GiB |
 
-- **Against llama.cpp on this laptop:** 1.9× the single-chat decode (126.7 against 66.4 tok/s), 1.8× the four-chat
-  output (257.9 against 142.0), 3.6× a cold 16K prompt read (7,350 against 2,038 tok/s) and 2.4× a cold 2K one
-  (4,413 against 1,838 tok/s), llama.cpp on its fastest GGUF quant for each. Native vLLM for RTX Spark (0.2.1, on
-  vLLM 0.32) does not load Qwen4-35B-A3B yet, so it has no row here.
-- **Against TensorFold on this laptop:** TensorFold has no Qwen4-35B-A3B support on its main branch yet, so it was
-  built from source at c05d9ff3 with four unmerged CUDA commits that add the model and its DFlash 2 drafter, and run on
-  RadixArk's third-party
-  [NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) with four slots. This project decodes 1.9× as fast on
-  one chat (126.7 against 67.8 tok/s) and 1.6× on four (257.9 against 162.9), and reads a cold 16K prompt 2.0× as
-  fast (7,350 against 3,670 tok/s; at 2K, 4,413 against 3,880). TensorFold's first token comes sooner: 108 ms on one chat and 155 ms on four, against
-  191 and 247 ms here.
-- **The quants.** Qwen publishes this model in BF16 and FP8 only. `NVFP4` is Basalt's own pack, made from Qwen's
-  BF16 weights (NVFP4 experts, int8 dense layers, both drafters in the file):
-  [pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt). `UD-IQ3_XXS` is Unsloth's GGUF, converted with
-  `convert.py`: [GGUFs](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). On a 32 GB machine pick `UD-IQ3_XXS`: its
-  smaller experts keep more of the model on the GPU. Flags for each size are in the
-  [setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split) · [model guide](docs/models/qwen4-35b-a3b.md)
-- **The n-gram table in RAM.** Each token looks up rows of 90 bytes at hashed, scattered places in the pack's
-  10.7 GiB n-gram table. By default those rows are read from the SSD. On 64 and 128 GB machines `start.cmd` holds the
-  table in RAM instead (`--ple-io ram`), and the GPU gathers the rows straight from it: 8% faster on conversation, 10%
-  on prose and 11% on a 32K prompt read. With 4 KB pages the table spans about 2.8 million pages, so almost every
-  scattered lookup misses the GPU's address-translation cache; on 2 MiB pages it spans about 5,500, and Windows never
-  pages them out. Run `grant-lock-pages.ps1` from the release folder once as administrator, then sign out and in, to
-  allow 2 MiB pages; without it the engine uses ordinary pages. (Measured as a whole, RAM on 2 MiB pages against the
-  SSD; the pages' own share was not measured apart.)
-- **Same output with drafting on.** With the whole model on the GPU, greedy text is identical with the DFlash 2 and
-  MTP drafters, with drafting off, one request at a time and four at once, and from run to run. On a 32 GB machine
-  some experts are computed by the CPU and their placement moves between runs, so the text can differ between runs,
-  as upstream [documents](docs/precision/quality.md#greedy-identity).
-- **The drafter.** DFlash 2 is the default. MTP (`--drafter mtp`) decodes prose faster (109 against 96 tok/s) but
-  structured output, long prompt reads and four streams slower; DMTP was slower than DFlash 2 on every test.
-- **How measured.** On the 128 GB laptop at an 80 GiB GPU / 48 GiB host split, December 9, one run per number, each
-  started on a cool GPU, INT8 KV, DFlash 2 drafting. The table: the community fixtures (`basalt-bench`, temperature 0)
-  and four greedy code requests at once, with the flags `start.cmd` writes for each machine size; GPU budgets for the
-  smaller machines are capped with `--vram-reserve-mib` (and `--resident-budget-gib 6` for 32 GB). The chart and the
-  comparisons: BetterBench pieces (decode by prompt type, four chats, cold prompts at 2K and 16K) with the n-gram
-  table read from the SSD; the TensorFold and llama.cpp rows are from December 6–8 at a 64 GiB / 64 GiB split.
-  The chart's four-chat number (257.9) is lower than the table's four code streams (339–344) because it measures
-  something else: 48 requests over eight mixed scenarios, sampled at temperature 0.7, where drafts are accepted less
-  often, against four greedy code requests, which draft well, with the n-gram table in RAM.
+- **About 2× llama.cpp and TensorFold on this laptop.** One chat: 126.7 tok/s against 66.4 and 67.8. A cold 16K
+  prompt: 7,350 tok/s against 2,038 and 3,670. Native vLLM for RTX Spark does not load this model yet.
+- **Which pack.** Basalt's `NVFP4` on 64 and 128 GB, Unsloth's `UD-IQ3_XXS` on 32 GB; `setup.cmd` picks for you.
+  [Setup guide](docs/rtx-spark-setup.md#choose-a-model-and-memory-split) · [model guide](docs/models/qwen4-35b-a3b.md)
+- **Same output with drafting on**, with the whole model on the GPU.
+
+<details>
+<summary>Comparisons, packs, the n-gram table in RAM, drafters and how it was measured</summary>
+
+- **llama.cpp** (b13043, its fastest GGUF for each test): 1.9× the one-chat decode, 1.8× the four-chat output (257.9
+  against 142.0), 3.6× a cold 16K read and 2.4× a cold 2K read (4,413 against 1,838 tok/s).
+- **TensorFold** has no Qwen4-35B-A3B on its main branch, so it was built at c05d9ff3 with four unmerged commits that
+  add the model and its DFlash 2 drafter, on RadixArk's [NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4)
+  with four slots. This project is 1.9× on one chat, 1.6× on four (257.9 against 162.9) and 2.0× on a cold 16K read;
+  TensorFold's first token comes sooner (108 / 155 ms on one / four chats, against 191 / 247 ms).
+- **Packs.** Qwen publishes BF16 and FP8 only. `NVFP4` is Basalt's [pack](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt)
+  from the BF16 weights (NVFP4 experts, int8 dense layers, both drafters). `UD-IQ3_XXS` is Unsloth's
+  [GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) converted with `convert.py`; its smaller experts keep
+  more of the model on a 32 GB machine's GPU.
+- **The n-gram table in RAM.** Each token reads 90-byte rows at scattered places in the pack's 10.7 GiB n-gram table,
+  from the SSD by default. On 64 and 128 GB `start.cmd` holds it in RAM (`--ple-io ram`) and the GPU reads the rows
+  from there: 8% faster conversation, 10% prose, 11% on a 32K read. 2 MiB pages help the scattered reads: the table
+  spans about 5,500 of them instead of 2.8 million 4 KB pages, which the GPU's address-translation cache cannot hold.
+  To allow them, run `grant-lock-pages.ps1` once as administrator and sign in again; otherwise ordinary pages are used.
+  (Measured as a whole against the SSD; the pages' own share was not measured apart.)
+- **Greedy identity.** With the whole model on the GPU, greedy text is identical with DFlash 2, MTP or no drafting,
+  one request or four, run to run. On 32 GB some experts run on the CPU and their placement moves, so text can differ
+  between runs ([details](docs/precision/quality.md#greedy-identity)).
+- **Drafters.** DFlash 2 is the default. MTP (`--drafter mtp`) is faster on prose (109 against 96 tok/s) and slower on
+  structured output, long reads and four streams; DMTP was slower everywhere.
+- **How measured.** 128 GB laptop, 80 GiB GPU / 48 GiB host, December 9, one run per number on a cool GPU, INT8 KV,
+  DFlash 2. The table: `basalt-bench` community fixtures at temperature 0 plus four greedy code requests, with each
+  size's `start.cmd` flags (smaller machines capped with `--vram-reserve-mib`, and `--resident-budget-gib 6` on 32 GB).
+  The chart and comparisons: BetterBench pieces with the n-gram table on the SSD; TensorFold and llama.cpp ran
+  December 6–8 at 64 / 64 GiB. The chart's four-chat 257.9 is below the table's 339–344 because it is 48 mixed
+  requests sampled at temperature 0.7, where drafts land less often, not four greedy code requests.
+
+</details>
 
 ## Quick start
 
