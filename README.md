@@ -302,16 +302,15 @@ and in removing serving stalls like the one above.
 ## Credits
 
 - [Basalt](https://github.com/jesdga95/basalt) by Jesus Gulfo and contributors (MIT): the engine this fork builds on,
-  currently its v0.7.1 release.
-- [basalt-arm-sm121](https://github.com/yanmindi/basalt-arm-sm121) (MIT): the Arm64 and compute capability 12.1 port it
-  builds on.
+  currently its v0.7.2 release, including its control-vector support.
+- [basalt-arm-sm121](https://github.com/yanmindi/basalt-arm-sm121) (MIT): the Arm64 and compute capability 12.1 port
+  this fork started from.
 - The projects and models Basalt credits in [README.basalt.md](README.basalt.md) and
   [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES): Qwen's model, Unsloth's UD-IQ3_XXS quantization, and more.
-- NVIDIA's `Qwen3.8-Flash-Next-FP4-Local` checkpoint (NVIDIA Open Model Agreement), converted here to `.basalt`.
-- [Radiance](https://codeberg.org/StillDeadcode/radiance): the Flash-Next refusal vector behind the uncensored model name
-  (Qwen Community License).
-- [alesha-pro](https://huggingface.co/alesha-pro/Qwen4-35B-A3B-Uncensored-GGUF): the Qwen4-35B-A3B refusal vector behind its
-  uncensored model name (Apache 2.0).
+- [Radiance](https://codeberg.org/StillDeadcode/radiance): the Flash-Next refusal vector file behind the uncensored
+  model name, shipped unchanged; no Radiance code is used (Qwen Community License).
+- [alesha-pro](https://huggingface.co/alesha-pro/Qwen4-35B-A3B-Uncensored-GGUF): the Qwen4-35B-A3B refusal vector file
+  behind its uncensored model name, shipped unchanged (Apache 2.0).
 
 ## License
 
