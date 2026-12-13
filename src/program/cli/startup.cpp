@@ -128,6 +128,8 @@ std::optional<int> start(int argc, char** argv, std::unique_ptr<CommonOptions>& 
     // the CPU expert pool keeps its speed while the window is in the background
     if (!basalt::platform::keep_full_speed())
         basalt::log::warn("basalt", "full-speed scheduling refused: decode slows while the window is in the background");
+    // Windows' battery usage lists the engine under its own name instead of adding its energy to "System"
+    (void) basalt::platform::show_in_battery_usage();
     // a Modern Standby machine stays awake while the engine loads and serves: in standby the driver may move the GPU's
     // memory out and the engine stalls until the wake.  SLEEP withdraws it, WAKE or a request asks again (serve).
     if (basalt::platform::modern_standby()) {
