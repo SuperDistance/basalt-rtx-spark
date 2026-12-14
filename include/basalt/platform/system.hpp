@@ -33,6 +33,12 @@ void prefer_oom_victim();
 /// such knob.
 bool keep_full_speed();
 
+/// Lifts this process out of a background start's priorities: a below-normal or idle CPU priority class goes to
+/// normal, and a memory priority below normal goes to normal. Windows' Task Scheduler starts a task's program that way
+/// by default; under memory pressure the low memory priority makes the engine's pages the first ones moved to the page
+/// file, and decode then waits on the disk. Returns whether anything was raised; false on every other OS.
+bool leave_background_priority();
+
 /// Whether the machine sleeps the Modern Standby way (S0 low-power idle: Windows laptops and tablets, the N1X among
 /// them). There the driver may move a GPU's memory to RAM and the page file once the machine is in standby, and an
 /// engine that is running stalls until it wakes. False on every other machine and OS.

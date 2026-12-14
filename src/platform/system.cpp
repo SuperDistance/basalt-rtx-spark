@@ -174,6 +174,20 @@ bool keep_full_speed() {
     return SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &s, sizeof s) != 0;
 }
 
+bool leave_background_priority() {
+    HANDLE self = GetCurrentProcess();
+    bool raised = false;
+    const DWORD cls = GetPriorityClass(self);
+    if ((cls == BELOW_NORMAL_PRIORITY_CLASS || cls == IDLE_PRIORITY_CLASS) && SetPriorityClass(self, NORMAL_PRIORITY_CLASS))
+        raised = true;
+    MEMORY_PRIORITY_INFORMATION mp{};
+    if (GetProcessInformation(self, ProcessMemoryPriority, &mp, sizeof mp) && mp.MemoryPriority < MEMORY_PRIORITY_NORMAL) {
+        mp.MemoryPriority = MEMORY_PRIORITY_NORMAL;
+        if (SetProcessInformation(self, ProcessMemoryPriority, &mp, sizeof mp)) raised = true;
+    }
+    return raised;
+}
+
 bool modern_standby() {
     static const bool aoac = [] {
         SYSTEM_POWER_CAPABILITIES caps{};
@@ -329,6 +343,7 @@ void prefer_oom_victim() {
 }
 
 bool keep_full_speed() { return true; }   // the scheduler does not slow a process for its window's state
+bool leave_background_priority() { return false; }   // a nice value is the user's to choose here
 
 bool modern_standby() { return false; }
 bool keep_awake(bool) { return false; }   // nothing to ask of this OS
