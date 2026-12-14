@@ -33,6 +33,12 @@ void prefer_oom_victim();
 /// such knob.
 bool keep_full_speed();
 
+/// Lifts this process out of a background start's priorities: a below-normal or idle CPU priority class goes to
+/// normal, and a memory priority below normal goes to normal. Windows' Task Scheduler starts a task's program that way
+/// by default; under memory pressure the low memory priority makes the engine's pages the first ones moved to the page
+/// file, and decode then waits on the disk. Returns whether anything was raised; false on every other OS.
+bool leave_background_priority();
+
 /// Whether the machine sleeps the Modern Standby way (S0 low-power idle: Windows laptops and tablets, the N1X among
 /// them). There the driver may move a GPU's memory to RAM and the page file once the machine is in standby, and an
 /// engine that is running stalls until it wakes. False on every other machine and OS.
@@ -43,6 +49,13 @@ bool modern_standby();
 /// `powercfg /requests`); elsewhere nothing is asked. It changes no setting, ends with the process, and does not keep
 /// the display on: a closed lid or a chosen Sleep still sleeps. Returns whether a request is now held.
 bool keep_awake(bool on);
+
+/// Gives this process its own row in Windows' battery usage (Settings > System > Power & battery), named by the
+/// program's version block. Windows lists a process there only if it has a visible top-level window, and adds the
+/// energy of a windowless one to "System". The window is 1x1, cloaked (never drawn) and a tool window (no taskbar
+/// button, not in Alt+Tab); a thread of its own keeps its messages answered until the process ends. False where the
+/// window could not be made and on every other OS, where there is nothing to do.
+bool show_in_battery_usage();
 
 /// Whether the GPU driver pages device memory out to system memory when a card is full, so that an allocation past
 /// the end succeeds and the work using it stalls, instead of failing the allocation.
