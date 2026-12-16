@@ -1,0 +1,21 @@
+basalt-bench: starting <release>/basalt-v0.8.0-rtx-spark.1-windows-arm64/bin/basalt.exe (log: %TEMP%/basalt-bench-38556\engine.log)
+basalt-bench: loading 19.6 GiB
+basalt-bench: loading weights 19.6 / 19.6 GiB done (5 s)
+basalt-bench: engine ready in 28 s
+  run 1 conv    131.8 tok/s, 987 tokens
+  run 1 struct  284.8 tok/s, 7230 tokens
+  run 1 prose   100.1 tok/s, 1200 tokens
+  run 1 pp16384 16676 tokens, 8041 t/s engine, 7728 t/s wall
+  run 1 pp32768 33323 tokens, 7655 t/s engine, 7481 t/s wall
+  run 1 pp65536 66617 tokens, 7381 t/s engine, 7275 t/s wall
+basalt-bench: warning: the power limit could not be read; pass --power-label W
+basalt-bench  build c0d520882b  power limit unknown
+
+| test      |  t/s | accept % | draft len |
+| --------- | ---: | -------: | --------: |
+| pp16384   | 8041 |        - |         - |
+| pp32768   | 7655 |        - |         - |
+| pp65536   | 7381 |        - |         - |
+| tg conv   |  132 |     60.0 |      3.01 |
+| tg struct |  285 |     92.7 |      6.89 |
+| tg prose  |  100 |     49.3 |      2.01 |

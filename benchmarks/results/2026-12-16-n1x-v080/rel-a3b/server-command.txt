@@ -1,0 +1,1 @@
+<release>\bin\basalt.exe serve %LOCALAPPDATA%\RTX-Spark-Benchmark\models\Qwen4-35B-A3B-NVFP4.basalt --python %LOCALAPPDATA%\RTX-Spark-Benchmark\basalt-python\Scripts\python.exe --host 127.0.0.1 --port 8090 --alias flash-next --kv int8 --max-context 262144 --max-running 4 --ple-io vram

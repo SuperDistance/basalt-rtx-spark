@@ -1,0 +1,59 @@
+{
+ "cmd": [
+  "<release>\\basalt-v0.8.0-rtx-spark.1-windows-arm64\\bin\\basalt.exe",
+  "serve",
+  "%LOCALAPPDATA%\\RTX-Spark-Benchmark\\models\\Qwen4-35B-A3B-NVFP4.basalt",
+  "--python",
+  "%LOCALAPPDATA%\\RTX-Spark-Benchmark\\basalt-python\\Scripts\\python.exe",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "8091",
+  "--alias",
+  "a3b",
+  "--kv",
+  "int8",
+  "--max-context",
+  "262144",
+  "--max-running",
+  "4",
+  "--ple-io",
+  "vram"
+ ],
+ "runs": [
+  {
+   "tokens": [
+    1024,
+    1024,
+    1024,
+    1024
+   ],
+   "wall_s": 10.407,
+   "tps": 393.6
+  },
+  {
+   "tokens": [
+    1024,
+    1024,
+    1024,
+    1024
+   ],
+   "wall_s": 9.994,
+   "tps": 409.8
+  },
+  {
+   "tokens": [
+    1024,
+    1024,
+    1024,
+    1024
+   ],
+   "wall_s": 10.098,
+   "tps": 405.6
+  }
+ ],
+ "median_tps": 405.6,
+ "placed": [
+  "loaded   19.6GiB 11.9s  cuda0=19.1GiB ram=0.5GiB"
+ ]
+}
