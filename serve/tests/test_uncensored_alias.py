@@ -109,7 +109,7 @@ class ProjectionGate(unittest.TestCase):
         self.assertIsNone(stop.exception.value)
 
     def test_same_setting_runs_together_the_other_waits(self):
-        with mock.patch("serve.service.QUEUE_BEAT_S", 0.01):
+        with mock.patch("serve.service_turn.QUEUE_BEAT_S", 0.01):
             self.assertTrue(self.enter(True)[0])
             self.assertTrue(self.enter(None)[0])           # absent is on, as the engine has it
             ok, stock = self.enter(False)
@@ -126,7 +126,7 @@ class ProjectionGate(unittest.TestCase):
             self.assertEqual(self.svc.proj_waiting, {True: 0, False: 0})
 
     def test_a_cancelled_wait_gives_its_place_up(self):
-        with mock.patch("serve.service.QUEUE_BEAT_S", 0.01):
+        with mock.patch("serve.service_turn.QUEUE_BEAT_S", 0.01):
             self.assertTrue(self.enter(True)[0])
             ok, stock = self.enter(False)
             self.cancel.set()

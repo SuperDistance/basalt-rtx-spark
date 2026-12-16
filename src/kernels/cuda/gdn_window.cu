@@ -28,15 +28,11 @@ namespace cg = cooperative_groups;
 
 namespace basalt::kernels {
 namespace {
-
 constexpr int S = 128;   // state size
 constexpr int RG = 4;    // row groups
 constexpr int RPG = S / RG;
 
-struct Q81 {
-    half2 ds;
-    int8_t qs[32];
-};
+struct Q81 { half2 ds; int8_t qs[32]; };
 
 __device__ __forceinline__ float div_approx_ftz(float a, float b) {
     float r;
@@ -51,8 +47,7 @@ __device__ __forceinline__ int8_t q8_1_quant_fm(const float xi, const float d, c
     return (int8_t) (q > 127.0f ? 127.0f : q < -127.0f ? -127.0f : q);
 }
 
-// conv1d over [hist(3) | x_0 .. x_t] of one channel (xv[t] = its raw projection of token t), then SiLU:
-// gdn_conv_l2_multi_kernel's expression
+// conv1d over [hist(3) | x_0 .. x_t] of one channel (xv[t] = its raw projection of token t), then SiLU, as gdn_conv_l2_multi_kernel
 template<int MAXT>
 __device__ __forceinline__ float conv_silu(const float (&hist)[3], const float (&w)[4], const float (&xv)[MAXT], int t) {
     float win[3];
@@ -1001,6 +996,5 @@ void dec_gdn_rec_norm(const DecRecArgs& a, int n_tok, void* stream) {
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) { basalt::log::error("basalt", "dec_gdn_rec_norm: %s", cudaGetErrorString(e)); std::exit(1); }
 }
-
 #endif
 }  // namespace basalt::kernels

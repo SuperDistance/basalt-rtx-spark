@@ -74,14 +74,21 @@ guidance to pick the model and quant that fit your machine.
   [GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) converted with `convert.py`; its smaller experts keep
   more of the model on a 32 GB machine's GPU.
 - **The n-gram table in RAM.** Each token reads 90-byte rows at scattered places in the pack's 10.7 GiB n-gram table,
-  from the SSD by default. On 64 and 128 GB `start.cmd` holds it in RAM (`--ple-io ram`) and the GPU reads the rows
-  from there: 8% faster conversation, 10% prose, 11% on a 32K read. 2 MiB pages help the scattered reads: the table
+  from the SSD by default. On 64 GB `setup.cmd` holds it in RAM (`--ple-io ram`) and the GPU reads the rows from
+  there: 8% faster conversation, 10% prose, 11% on a 32K read. Where the GPU's share holds it beside every expert with
+  24 GiB to spare (a 64 GiB share or more), `setup.cmd` puts it on the GPU instead (`--ple-io vram`): the same text,
+  and the RAM stays free. 2 MiB pages help the scattered reads: the table
   spans about 5,500 of them instead of 2.8 million 4 KB pages, which the GPU's address-translation cache cannot hold.
   To allow them, run `grant-lock-pages.ps1` once as administrator and sign in again; otherwise ordinary pages are used.
   (Measured as a whole against the SSD; the pages' own share was not measured apart.)
 - **Greedy identity.** With the whole model on the GPU, greedy text is identical with DFlash 2, MTP or no drafting,
   one request or four, run to run. On 32 GB some experts run on the CPU and their placement moves, so text can differ
   between runs ([details](docs/precision/quality.md#greedy-identity)).
+- **On v0.8.0-rtx-spark.1** (December 16, 96 GiB GPU / 32 GiB host, BetterBench pieces at temperature 0.7, one run
+  per number). With the n-gram table on the GPU, as `setup.cmd` sets it at this split: code decode 177.0 tok/s, four
+  chats 280.1, cold prompt reads 4,894 / 7,471 tok/s at the 2K / 16K targets. v0.7.2-rtx-spark.2 at the same split,
+  with the table on the SSD, gave 156.5, 253.4 and 4,475 / 7,382. With the table on the SSD in both, v0.8.0 decodes
+  chat / code / prose at 133.5 / 172.1 / 101.9 tok/s against 126.1 / 156.5 / 98.3.
 - **Drafters.** DFlash 2 is the default. MTP (`--drafter mtp`) is faster on prose (109 against 96 tok/s) and slower on
   structured output, long reads and four streams; DMTP was slower everywhere.
 - **How measured.** 128 GB laptop, 80 GiB GPU / 48 GiB host, December 9, one run per number on a cool GPU, INT8 KV,

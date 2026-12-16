@@ -37,14 +37,21 @@ def test_recommendation_by_size(total, gpu, first, ctx, budget, vision):
     assert entry["kv"] == "int8" and entry["max-running"] == 4
 
 
-@pytest.mark.parametrize("total,gpu,ram", [(128, 80, True), (128, 64, True), (64, 32, True), (48, 24, False),
-                                           (32, 16, False)])
-def test_a3b_holds_its_ngram_table_in_ram_when_the_host_has_room(total, gpu, ram):
+@pytest.mark.parametrize("total,gpu,where", [(128, 96, "vram"), (128, 80, "vram"), (128, 64, "vram"), (64, 32, "ram"),
+                                             (48, 24, None), (32, 16, None)])
+def test_a3b_puts_its_ngram_table_on_the_gpu_or_in_ram_where_there_is_room(total, gpu, where):
     options, _ = onboard.recommend(machine(total, gpu))
     a3b = next(o for o in options if o.key == "qwen4-35b-a3b")
     fn = next(o for o in options if o.key == "flash-next")
-    assert (a3b.entry.get("ple-io") == "ram") is ram
+    assert a3b.entry.get("ple-io") == where
     assert "ple-io" not in fn.entry   # Flash-Next keeps the SSD reads until it is measured
+
+
+def test_ple_choices_offer_only_what_fits():
+    a3b = onboard.a3b()
+    assert list(onboard.ple_choices(a3b, machine(128, 96))) == ["vram", "ram", "direct"]
+    assert list(onboard.ple_choices(a3b, machine(32, 16))) == ["direct"]
+    assert "vram" not in onboard.ple_choices(onboard.flash_next(), machine(128, 96))
 
 
 def test_config_shape():

@@ -26,7 +26,7 @@ installer and no driver change.
 
 ```powershell
 tools\port\build-win-arm64.cmd build C:\cuda-13.5
-pip install -r requirements.txt
+uv sync                                  # .venv with the packages uv.lock pins; the build makes it too when uv is on PATH
 ```
 
 **3. Download the model** (about 82 GiB)
@@ -57,9 +57,18 @@ The first start writes a copy of the model's n-gram table next to it (about 29 G
 prints `weights loaded`; open `http://127.0.0.1:8080/` for its web UI and live stats. Build details and tests:
 [Arm64 build guide](arm64.md#building).
 
-Qwen4-35B-A3B can keep its n-gram table on the GPU instead of in RAM: set `"ple-io": "vram"` in the config.
-On this laptop (80 GiB GPU share) that left 10.7 GiB more RAM free, with the same replies and speed as `ram`. The table
-goes to the GPU only when every expert still fits there; otherwise it is held in RAM as before, with a warning.
+Qwen4-35B-A3B can keep its n-gram table on the GPU instead of in RAM: `"ple-io": "vram"` in the config. The release's
+`setup.cmd` sets it when the GPU's share holds the table beside every expert with 24 GiB to spare (a 64 GiB or larger
+share), and `ram` otherwise when RAM has room. On this laptop (80 GiB GPU share) `vram` left 10.7 GiB more RAM free,
+with the same replies and speed as `ram`. The table goes to the GPU only when every expert still fits there; otherwise
+it is held in RAM as before, with a warning.
+
+To upgrade a release, run `update.cmd` in the install: it lists the latest release and pre-release, downloads the
+one you pick, checks its SHA-256, unpacks it beside the current folder and runs its `setup.cmd`. A ZIP extracted by
+hand works the same way through its `setup.cmd`, which finds the earlier install (beside the new folder, in
+Downloads, Desktop or Documents) and offers to move its packs, n-gram tables and settings in without copying them and
+then delete or keep the old folder, to share the packs through hard links and leave the old install working, or to
+leave it alone.
 
 ## Use it from your tools
 

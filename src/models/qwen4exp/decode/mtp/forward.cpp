@@ -1,4 +1,5 @@
 #include "common.hpp"
+#include "basalt/models/qwen4exp/kernels/i8p_head.hpp"
 #include "basalt/models/qwen4exp/kernels/q80_vhead.hpp"
 #include "basalt/kernels/q80_screen.hpp"
 
@@ -345,12 +346,12 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
         // the head's logits of `rows` rows from their q8_1 rows `x` (the int8 head reads the mixer's rows `sample_`
         // again, rounded once into xq_: only the window's own rows, x == xq_)
         auto project_head = [&](const uint8_t* x, float* logits, int rows) {
-            if (head_->i8() != nullptr) {   // the int8 rows (W8A8, the activations rounded once): the subset's read in place
+            if (head_->i8p() != nullptr) {   // the int8 rows (W8A8, the activations rounded once): the subset's read in place
                 w8a8_quantize(sample_, xq_, (int) N, rows, cs);
                 if (sub)
-                    w8a8_head_rows(head_->i8(), (int) N, (int) n_vocab_, dvocab_, (int) nv, xq_, rows, logits, cs);
+                    i8p_head_rows(head_->i8p(), (int) N, (int) n_vocab_, dvocab_, (int) nv, xq_, rows, logits, cs);
                 else
-                    w8a8_head(head_->i8(), (int) N, (int) n_vocab_, xq_, rows, logits, cs);
+                    i8p_head(head_->i8p(), (int) N, (int) n_vocab_, xq_, rows, logits, cs);
             } else if (q4_ != nullptr) {   // the Q4 proposal head (the subset's rows, or the whole vocabulary)
                 native_mmvq(2, q4_, x, logits, (int) N, (int) nv, rows, cs);
             } else if (rows_mapped_ && head_->type() == GGML_Q8_0)   // the subset's rows of the main head: the bits of a copy's rows
@@ -408,12 +409,12 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
                     basalt::kernels::draft_q_onehot(out_ids_ + t, row_draw, cs);
                 }
             };
-            if (head_->i8() != nullptr) {
+            if (head_->i8p() != nullptr) {
                 // The int8 head rounds its rows from the mixer's floats (sample_) into the plane kept for xq_, so the
                 // row-by-row loop below (row t of xq_) cannot serve it: the T rows are rounded in one pass, column t
                 // of the plane from row t of sample_, and the head reads the T columns together (at most
-                // kDraftRowsMax = 8, what w8a8_head_rows takes), as a one-row step does for its one row.
-                static_assert(kDraftRowsMax <= 8, "w8a8_head_rows takes at most 8 columns");
+                // kDraftRowsMax = 8, what i8p_head_rows takes), as a one-row step does for its one row.
+                static_assert(kDraftRowsMax <= 8, "i8p_head_rows takes at most 8 columns");
                 if (T > logit_rows()) { err = "mtp: a batched draft's rows exceed the draft head's logits"; return false; }
                 project_head(xq_, head_logits_, T);
                 pick_head(head_logits_, T, out_ids_, probs_);

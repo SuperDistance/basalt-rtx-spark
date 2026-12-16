@@ -3,7 +3,7 @@
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/core/diag.hpp"
-#include "qfn_engine.hpp"
+#include "engine.hpp"
 
 #include "basalt/core/host_plan.hpp"
 #include "basalt/kernels/dequant_bf16.hpp"
@@ -19,7 +19,7 @@ namespace basalt::models::qwen4exp::serve {
 // They are the first thing the elastic KV takes back (kv_fit) and a VRAM give-back drops them first; they come back
 // between requests once the room does, with 4 GiB more to spare so the next KV growth does not drop them again at
 // once.  --exp f16_elastic=0 keeps the older rule: room for every session's KV at full context besides them.
-void QfnEngine::dense_f16_build() {
+void Engine::dense_f16_build() {
     if (dense_f16 != nullptr || multi_gpu || !stages.empty() || o.prefill_chunk <= 0 || kv_floor <= 0) return;
     static const char* const kNames[] = {"attn_qkv.weight", "attn_gate.weight", "ssm_out.weight", "attn_q.weight",
                                          "attn_k.weight", "attn_v.weight", "attn_output.weight", "ffn_gate_shexp.weight",
@@ -88,11 +88,14 @@ void QfnEngine::dense_f16_build() {
 
 // Between requests, while no slot decodes and no prompt is being read: the copies the elastic KV or a give-back took
 // back are made again once the room is there.  (A parked engine takes no request; UNPARK makes them itself.)
-void QfnEngine::between_requests() {
-    if (dense_f16_retry && !weights_parked && reading_.empty()) dense_f16_build();
+void Engine::between_requests() {
+    if (dense_f16_retry && !weights_parked && reading_claims.empty()) {
+        release_kept_own();   // the FP16 copies come before a held read region
+        dense_f16_build();
+    }
 }
 
-void QfnEngine::dense_f16_drop() {
+void Engine::dense_f16_drop() {
     if (dense_f16 == nullptr) return;
     basalt::prefill::Gemm::set_f16_copies({});
     (void) cudaDeviceSynchronize();
@@ -103,7 +106,7 @@ void QfnEngine::dense_f16_drop() {
 }
 
 // the prompt path's loan with `live` slots: its chunk as large as fits, and the first slot it covers
-int32_t QfnEngine::loan_plan(const PfPart& p, int64_t live, int64_t& chunk) {
+int32_t Engine::loan_plan(const PfPart& p, int64_t live, int64_t& chunk) {
     auto fits = [&](int64_t c) {
         const int64_t k = part_slots(p, c);
         return k > 0 && k + 128 <= live && !(o.prefill_auto && k * 100 > auto_lend_pct * live);
@@ -120,7 +123,7 @@ int32_t QfnEngine::loan_plan(const PfPart& p, int64_t live, int64_t& chunk) {
     return (int32_t) std::max<int64_t>(0, live - part_slots(p, c));
 }
 
-void QfnEngine::relend() {   // the prompt path's loans: each part's end of the slots left; one chunk for all of them
+void Engine::relend() {   // the prompt path's loans: each part's end of the slots left; one chunk for all of them
     bool any = false;
     for (const PfPart& p : pf_parts) any = any || p.first >= 0;
     if (!any) return;
@@ -145,7 +148,7 @@ void QfnEngine::relend() {   // the prompt path's loans: each part's end of the 
 // The resident RAM mode holds only the experts no slot holds, so an expert in a slot about to go has no RAM
 // copy: it is copied from its slot into a RAM home first and read from there like the compact copy's.  Refused
 // (nothing copied) when the RAM above the floor cannot take them.  `live`: the slots that stay.
-bool QfnEngine::home_given_up(int64_t live, std::string& e) {
+bool Engine::home_given_up(int64_t live, std::string& e) {
     if (!src.complement_ready()) return true;
     // the slots the loan will overwrite keep a RAM copy too, so a prompt never costs a file read
     int64_t from = live;
@@ -166,7 +169,7 @@ bool QfnEngine::home_given_up(int64_t live, std::string& e) {
     std::vector<uint8_t*> dst;
     if (!src.homes_take(give, e, dst)) return false;
     for (size_t k = 0; k < give.size(); ++k) {
-        const size_t bytes = (size_t) basalt::kernels::cpu::expert_layout().blob_bytes(give[k].first);
+        const size_t bytes = (size_t) basalt::kernels::cpu::expert_layout().blob_size(give[k].first, give[k].second);
         if (cudaMemcpyAsync(dst[k], xcache.device_slot(slots[k]), bytes, cudaMemcpyDeviceToHost, 0) != cudaSuccess) {
             e = std::string("copying an expert to RAM failed: ") + cudaGetErrorString(cudaGetLastError());
             (void) cudaDeviceSynchronize();   // queued copies stop writing before their regions are freed
@@ -191,7 +194,7 @@ bool QfnEngine::home_given_up(int64_t live, std::string& e) {
 // `for_sleep` (SLEEP and WAKE): the cache goes to its smallest size and comes back to the same placement, with no
 // request between the two, so neither --vram-elastic (any segmented cache does) nor a peer card's tier stands in
 // the way
-bool QfnEngine::vram_command(const std::string& cmd, std::string& e, bool for_sleep, std::string* reply) {
+bool Engine::vram_command(const std::string& cmd, std::string& e, bool for_sleep, std::string* reply) {
     // `VRAM` alone: the reserve the engine started with (--vram-reserve-mib)
     char* end = nullptr;
     const bool bare = cmd.find_first_not_of(' ', 4) == std::string::npos;
@@ -220,6 +223,7 @@ bool QfnEngine::vram_command(const std::string& cmd, std::string& e, bool for_sl
     if (!ver.wait_commit(e)) return false;
     apply_pending(true);                     // the adaptive tier's swaps in flight land first
     if (!xq_drain()) { e = "VRAM: an adaptive swap failed"; return false; }
+    release_kept_own();   // a held read region is not part of what VRAM keeps free
     if (cudaDeviceSynchronize() != cudaSuccess) {
         e = std::string("VRAM: ") + cudaGetErrorString(cudaGetLastError());
         return false;
@@ -260,6 +264,13 @@ bool QfnEngine::vram_command(const std::string& cmd, std::string& e, bool for_sl
         std::string gerr;
         if (!xcache.grow(mapped + ((int64_t) free_b - want_free), gerr)) note = " (" + gerr + ")";
         const int64_t live = xcache.slots();
+        const auto& lay = basalt::kernels::cpu::expert_layout();
+        const uint64_t* soff = xcache.slot_offsets();
+        auto fits_slot = [&](int32_t sl, int64_t l, int64_t ex) {
+            if (soff == nullptr) return true;
+            const uint64_t end = sl + 1 < xcache.full_slots() ? soff[sl + 1] : (uint64_t) xcache.full_bytes();
+            return lay.blob_size(l, ex) <= end - soff[sl];
+        };
         std::string ferr;
         std::vector<std::pair<int32_t, int32_t>> keep_out;
         struct Fill { int32_t slot; const uint8_t* b; int64_t bytes; };
@@ -267,13 +278,13 @@ bool QfnEngine::vram_command(const std::string& cmd, std::string& e, bool for_sl
         for (const auto& [i, slot] : vram_evicted) {
             if (slot >= live) { keep_out.emplace_back(i, slot); continue; }
             const int64_t layer = i / g.n_expert;
-            int64_t pick = i;
-            if (host_res[(size_t) i] >= 0) {   // back already (the adaptive tier): the layer's most-routed miss
-                pick = -1;
+            int64_t pick = (host_res[(size_t) i] < 0 && fits_slot(slot, layer, i % g.n_expert)) ? i : -1;
+            if (pick < 0) {   // back already (the adaptive tier): the layer's most-routed miss that fits the slot
                 float best = -1.0f;
                 for (int64_t ex = 0; ex < g.n_expert; ++ex) {
                     const size_t j = (size_t) (layer * g.n_expert + ex);
-                    if (host_res[j] >= 0 || (src.complement_ready() && !src.has_resident(layer, ex))) continue;
+                    if (host_res[j] >= 0 || (src.complement_ready() && !src.has_resident(layer, ex)) ||
+                        !fits_slot(slot, layer, ex)) continue;
                     const float u = drive.d.usage.empty() ? 0.0f : drive.d.usage[j];
                     if (u > best) { best = u; pick = (int64_t) j; }
                 }
@@ -284,7 +295,7 @@ bool QfnEngine::vram_command(const std::string& cmd, std::string& e, bool for_sl
                 e = "VRAM: refilling the cache failed: an expert has no RAM copy";
                 return false;
             }
-            fills.push_back({slot, b, (int64_t) basalt::kernels::cpu::expert_layout().blob_bytes(layer)});
+            fills.push_back({slot, b, (int64_t) lay.blob_size(layer, pick % g.n_expert)});
             host_res[(size_t) pick] = slot;
         }
         // after a SLEEP the RAM copy is registered again in address order (WAKE): the copies follow it
@@ -344,7 +355,7 @@ bool QfnEngine::vram_command(const std::string& cmd, std::string& e, bool for_sl
     return true;
 }
 
-int QfnEngine::init_memory() {
+int Engine::init_memory() {
     // the load's own buffers and the RAM held for buffers nothing made are gone: RAM still free keeps the next-hottest
     // experts the copy left out
     if (const uint64_t held = basalt::core::host_plan_release(); held > 0)

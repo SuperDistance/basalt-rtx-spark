@@ -1,0 +1,113 @@
+"""The Windows Arm64 release's upgrade path: upgrade.py (an earlier install's models and settings into a new one) and
+update.py (which release is newer)."""
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent / "release" / "windows-arm64"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+upgrade = load("upgrade")
+update = load("update")
+
+
+def install(d: Path, packs=("a.basalt",), port=8091) -> Path:
+    for sub in ("bin", "models", "serve"):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+    for f in ("bin/basalt.exe", "start.cmd", "setup.cmd"):
+        (d / f).write_text("x")
+    for p in packs:
+        (d / "models" / p).write_text("pack " + p)
+    cfg = {"version": 2, "models": [{"model": f"models/{packs[0]}"}], "server": {"port": port}}
+    (d / "basalt_config.json").write_text(json.dumps(cfg))
+    return d
+
+
+@pytest.fixture
+def here(tmp_path, monkeypatch):
+    new = tmp_path / "new"
+    (new / "models").mkdir(parents=True)
+    monkeypatch.setattr(upgrade, "HERE", new)
+    monkeypatch.setattr(upgrade, "MODELS", new / "models")
+    monkeypatch.setattr(upgrade, "RECORD", tmp_path / "installs.txt")
+    return new
+
+
+def test_an_install_is_found_beside_this_one(here, tmp_path):
+    old = install(tmp_path / "basalt-v0.7.2-rtx-spark.2-windows-arm64")
+    (tmp_path / "unrelated").mkdir()
+    assert upgrade.candidates([]) == [old] or old in upgrade.candidates([])
+    assert upgrade.candidates([old]) == [old]
+
+
+def test_move_renames_the_packs_and_carries_the_settings(here, tmp_path):
+    old = install(tmp_path / "old", packs=("a.basalt", "a.basalt.ple"))
+    assert upgrade.bring_models(old, link=False, dry=False) == []
+    assert sorted(p.name for p in (here / "models").iterdir()) == ["a.basalt", "a.basalt.ple"]
+    assert not (old / "models" / "a.basalt").exists()
+    upgrade.carry_config(old, dry=False)
+    chosen = json.loads((here / "setup.json").read_text())
+    assert chosen == {"model": "models/a.basalt", "port": 8091}
+
+
+def test_share_hard_links_the_packs_and_leaves_the_old_install_whole(here, tmp_path):
+    old = install(tmp_path / "old")
+    assert upgrade.bring_models(old, link=True, dry=False) == []
+    assert (old / "models" / "a.basalt").is_file()
+    assert os.stat(here / "models" / "a.basalt").st_nlink == 2
+
+
+def test_a_different_file_of_the_same_name_is_left_alone(here, tmp_path):
+    old = install(tmp_path / "old")
+    (here / "models" / "a.basalt").write_text("another, longer pack")
+    assert upgrade.bring_models(old, link=False, dry=False) == [old / "models" / "a.basalt"]
+    assert (old / "models" / "a.basalt").read_text() == "pack a.basalt"
+
+
+def test_dry_run_changes_nothing(here, tmp_path):
+    old = install(tmp_path / "old")
+    upgrade.bring_models(old, link=False, dry=True)
+    upgrade.carry_config(old, dry=True)
+    assert (old / "models" / "a.basalt").is_file() and not any((here / "models").iterdir())
+    assert not (here / "setup.json").exists()
+
+
+def test_unattended_choice_changes_nothing(monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert upgrade.choose("? ", "msl", "m", auto=False) == ""
+    assert upgrade.ask("? ", True, auto=False) is False
+
+
+@pytest.mark.parametrize("a,b", [("v0.8.0-rtx-spark.1", "v0.7.2-rtx-spark.2"), ("v0.8.0-rtx-spark.2", "v0.8.0-rtx-spark.1"),
+                                 ("v0.10.0-rtx-spark.1", "v0.9.9-rtx-spark.9")])
+def test_newer_tags_order_after_older(a, b):
+    assert update.key(a) > update.key(b)
+
+
+def test_newer_offers_pre_releases_only_when_asked():
+    rels = [{"tag": "v0.8.0-rtx-spark.1", "pre": True}, {"tag": "v0.7.2-rtx-spark.2", "pre": False},
+            {"tag": "v0.7.2-rtx-spark.1", "pre": False}]
+    assert [r["tag"] for r in update.newer(rels, "v0.7.2-rtx-spark.1", False)] == ["v0.7.2-rtx-spark.2"]
+    assert [r["tag"] for r in update.newer(rels, "v0.7.2-rtx-spark.1", True)][0] == "v0.8.0-rtx-spark.1"
+    assert update.newer(rels, "v0.8.0-rtx-spark.1", True) == []
+
+
+def test_current_tag_from_the_release_file_or_the_folder_name(tmp_path, monkeypatch):
+    d = tmp_path / "basalt-v0.8.0-rtx-spark.1-windows-arm64"
+    d.mkdir()
+    monkeypatch.setattr(update, "HERE", d)
+    assert update.current_tag() == "v0.8.0-rtx-spark.1"
+    (d / "release.txt").write_text("v0.8.0-rtx-spark.2\n")
+    assert update.current_tag() == "v0.8.0-rtx-spark.2"

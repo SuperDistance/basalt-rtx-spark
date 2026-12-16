@@ -2,6 +2,7 @@
 #include "basalt/models/qwen4exp/kernels/ple_dev.hpp"
 #include "basalt/kernels/f16_bits.hpp"
 #include "basalt/log.hpp"
+#include "basalt/platform/memory.hpp"
 
 #include <cuda_runtime.h>
 #include <algorithm>
@@ -286,10 +287,14 @@ bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t kee
     };
     cudaError_t e = cudaMalloc((void**) &dev, bytes);
     if (e != cudaSuccess) { dev = nullptr; return undo(e, "the table's device memory"); }
-    // the copy reads the mapped file once, in pieces; its pages are file cache the system can take back
+    // the copy reads the mapped file once, in pieces; each piece's pages then leave this process's working set, so
+    // they are file cache the system can take back rather than RAM the table holds
     constexpr uint64_t kPiece = 256ull << 20;
-    for (uint64_t at = 0; at < bytes && e == cudaSuccess; at += kPiece)
-        e = cudaMemcpy(dev + at, v.data + at, (size_t) std::min(kPiece, bytes - at), cudaMemcpyHostToDevice);
+    for (uint64_t at = 0; at < bytes && e == cudaSuccess; at += kPiece) {
+        const uint64_t n = std::min(kPiece, bytes - at);
+        e = cudaMemcpy(dev + at, v.data + at, (size_t) n, cudaMemcpyHostToDevice);
+        if (e == cudaSuccess) (void) basalt::platform::drop_mapped_view(v.data, bytes, at, n);
+    }
     if (e != cudaSuccess) return undo(e, "the table's copy to the card");
     for (int i = 0; i < kSlots && e == cudaSuccess; ++i) {
         VramSlot* s = new VramSlot;

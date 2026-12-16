@@ -82,7 +82,7 @@ itself. Serve it with an Arm64 Python.
 
 - **CPU kernels are NEON.** The x86 kernels (AVX2, AVX-512, F16C) are replaced by NEON ones (`cmake/arm64.cmake`). The dot
   products and activation quantizers of every format a pack uses are generated from llama.cpp's Arm code
-  (`tools/port/extract_ggml_neon.py`, MIT), NVFP4, MXFP8 and Q2_0 rows are Basalt's own, and the vision encoder's CPU product
+  (`tools/port/extract_ggml_neon.py`, MIT), NVFP4, MXFP4, MXFP8 and Q2_0 rows are Basalt's own, and the vision encoder's CPU product
   folds its lanes in the AVX2 file's order. They need the Armv8.2 dot product (`-march=armv8.2-a+dotprod`; MSVC needs no switch).
   On a CPU with I8MM, `--exp n1x_i8mm=1` computes NVFP4 expert rows two tokens and two rows at a time (`nvfp4_i8mm.cpp`, opt-in).
 - **No fused multiply-add the source did not ask for.** GCC and Clang build with `-ffp-contract=off`, so a scalar reference rounds
@@ -177,7 +177,6 @@ What does not pass:
 - Output of the NEON kernels is not bit-identical to the x86 kernels: greedy tokens can differ from an x86 build of the same pack
   when experts run on the CPU.
 - No NEON EXL3 kernels: an EXL3 pack is refused on Arm64.
-- No NEON MXFP4 dot: a pack with MXFP4 experts (DeepSeek UD-Q2_K_XL) needs them on the GPU on Arm64.
 
 ## Speed on the RTX Spark N1X
 

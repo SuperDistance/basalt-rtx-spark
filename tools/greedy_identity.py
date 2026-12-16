@@ -54,7 +54,7 @@ BASE_SLOTS_DIRTY = ["--max-running", str(SLOTS), "--spec", "8", "--max-context",
 def model_arch(model_path: str) -> str | None:
     """Read general.architecture from a .basalt pack's meta section (None when unreadable or absent)."""
     try:
-        mf = ModelFile(model_path, versions=(1, 2))
+        mf = ModelFile(model_path, versions=(1, 2, 3))
         meta = json.loads(mf.read("meta"))
     except (OSError, ValueError, KeyError, struct.error):
         return None
