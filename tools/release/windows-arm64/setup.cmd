@@ -12,9 +12,10 @@ if not exist "%SystemRoot%\System32\msvcp140.dll" (
   goto fail
 )
 
+rem the newest Python 3.12 or later the launcher or PATH offers (py -3 may pick an older one)
 set "PY="
-where py >nul 2>&1 && set "PY=py -3"
-if not defined PY where python >nul 2>&1 && set "PY=python"
+for %%V in (3.14 3.13 3.12) do if not defined PY py -%%V -c "" >nul 2>&1 && set "PY=py -%%V"
+if not defined PY python -c "import sys; sys.exit(sys.version_info < (3, 12))" >nul 2>&1 && set "PY=python"
 if not defined PY (
   echo Python 3.12 or newer is needed: https://www.python.org/downloads/windows/ ^(the ARM64 installer^)
   goto fail
@@ -40,7 +41,7 @@ rem pick the model, quant and port for this machine, write basalt_config.json an
 :done
 echo.
 echo Setup done. Start the server with start.cmd; it prints the address and the model name.
-echo To pick another model, quant or port later: start.cmd --setup
+echo To pick another model or change its settings later: start.cmd --setup. To upgrade: update.cmd
 call :hold
 exit /b 0
 
