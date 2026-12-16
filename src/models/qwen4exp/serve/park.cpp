@@ -10,14 +10,14 @@
 // tokens are the same as before the park.
 //
 // The shared server sends PARK and UNPARK only while no slot decodes, and refuses every other command in between
-// (program/serve/commands.cpp); it reaches the engine through the loaded model (QfnModel in qfn_serve.cpp).
+// (program/serve/commands.cpp); it reaches the engine through the loaded model (ServedModel in serve.cpp).
 #include "basalt/core/device_memory.hpp"
 #include "basalt/core/expert_source.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/loader.hpp"
 #include "basalt/kernels/cpu/expert_layout.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
-#include "qfn_engine.hpp"
+#include "engine.hpp"
 
 namespace basalt::models::qwen4exp::serve {
 
@@ -25,7 +25,7 @@ namespace {
 double since_ms(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 }  // namespace
 
-uint64_t QfnEngine::parkable_weight_bytes() const {
+uint64_t Engine::parkable_weight_bytes() const {
     // one card, a segmented cache (the elastic KV makes one), no peer tier or layer split: what PARK hands back
     if (weights_parked) return parked_bytes;
     if (!xcache.segmented() || multi_gpu || !stages.empty() || peer.valid() || !xpeers.empty() || srcp == nullptr)
@@ -33,7 +33,7 @@ uint64_t QfnEngine::parkable_weight_bytes() const {
     return (uint64_t) xcache.mapped_bytes() + (dense_f16 != nullptr ? dense_f16_bytes : 0);
 }
 
-basalt::model::Result QfnEngine::park_weights(bool down) {
+basalt::model::Result Engine::park_weights(bool down) {
     using basalt::model::Status;
     std::string e;
     const auto t0 = Clock::now();
@@ -106,7 +106,7 @@ basalt::model::Result QfnEngine::park_weights(bool down) {
     }
     const auto& lay = basalt::kernels::cpu::expert_layout();
     uint64_t bytes = 0, ram_bytes = 0;
-    for (const auto& pr : pairs) bytes += lay.blob_bytes(pr.first);
+    for (const auto& pr : pairs) bytes += lay.blob_size(pr.first, pr.second);
     basalt::core::LoadPlan plan;
     // the RAM copy first: a cache slot whose expert has a RAM copy is copied from it after the file reads land
     if (!src.plan_unpark_ram(plan, ram_bytes, e)) return {Status::Error, "UNPARK: " + e};
@@ -121,7 +121,7 @@ basalt::model::Result QfnEngine::park_weights(bool down) {
     if (!pairs.empty()) {
         // the check the start makes: one slot read back and compared with its source
         if (!xcache.verify_slot(slots[0], srcp->blob(pairs[0].first, pairs[0].second), e,
-                                (int64_t) lay.blob_bytes(pairs[0].first)))
+                                (int64_t) lay.blob_size(pairs[0].first, pairs[0].second)))
             return {Status::Error, "UNPARK: " + e};
     }
     for (size_t k = 0; k < pairs.size(); ++k)

@@ -1,7 +1,8 @@
 @echo off
 rem One-time setup of a basalt-rtx-spark release on Windows on Arm64: checks the Visual C++ runtime and Python, makes the
-rem server's .venv beside bin\, then runs onboard.py: it recommends a model, quant and port for this machine's memory and
-rem offers to download the pack into models\.  Run it from the unzipped folder.
+rem server's .venv beside bin\, moves an earlier install's models and settings in (upgrade.py), then runs onboard.py: it
+rem recommends a model, quant and port for this machine's memory and offers to download the pack into models\.  Run it
+rem from the unzipped folder; to upgrade, extract the new release anywhere and run its setup.cmd.
 setlocal
 cd /d "%~dp0"
 
@@ -15,7 +16,7 @@ set "PY="
 where py >nul 2>&1 && set "PY=py -3"
 if not defined PY where python >nul 2>&1 && set "PY=python"
 if not defined PY (
-  echo Python 3.10 or newer is needed: https://www.python.org/downloads/windows/ ^(the ARM64 installer^)
+  echo Python 3.12 or newer is needed: https://www.python.org/downloads/windows/ ^(the ARM64 installer^)
   goto fail
 )
 
@@ -23,8 +24,15 @@ if not exist ".venv\Scripts\python.exe" (
   echo Making the server's Python environment in .venv ...
   %PY% -m venv .venv || goto fail
 )
-".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q -r requirements.txt huggingface_hub || goto fail
+rem the packages uv.lock pins, into .venv (--inexact keeps uv and huggingface_hub beside them)
+".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -q uv huggingface_hub || goto fail
+set "UV_PROJECT_ENVIRONMENT=%CD%\.venv"
+".venv\Scripts\python.exe" -m uv sync --locked --inexact --no-progress || goto fail
 echo Python environment ready.
+
+rem an earlier install (beside this folder, in Downloads, Desktop or Documents): stop its server, move its models and
+rem settings here and delete it, asking before each step
+".venv\Scripts\python.exe" upgrade.py || goto fail
 
 rem pick the model, quant and port for this machine, write basalt_config.json and offer the pack's download
 ".venv\Scripts\python.exe" onboard.py || goto fail

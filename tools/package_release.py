@@ -3,10 +3,10 @@ r"""Packs a built tree into the release archive: basalt-<tag>-<platform>.tar.gz 
 
 Run from a tree that has been built (the executables are in bin/). The archive holds one top-level directory with the
 executables, the server and the Python files it imports, the expert profiles, draft vocabularies and bench fixtures,
-the requirements, the licences and the docs. No Python environment is packed, and no CUDA libraries unless `--cuda`
-names a toolkit: then the cuBLAS DLLs the engine loads go into bin/ beside it (Windows looks there first) with NVIDIA's
-licence in licenses/. Windows Arm64 requires these DLLs and includes its release quick start, setup.cmd, start.cmd and
-basalt_config.json.
+pyproject.toml and uv.lock (`uv sync` in the unpacked folder makes the server's environment), the licences and the docs.
+No Python environment is packed, and no CUDA libraries unless `--cuda` names a toolkit: then the cuBLAS DLLs the engine
+loads go into bin/ beside it (Windows looks there first) with NVIDIA's licence in licenses/. Windows Arm64 requires these
+DLLs and includes its release quick start, setup.cmd, start.cmd and basalt_config.json.
 
     python tools/package_release.py --tag v0.3.1 --platform linux-x64 [--root DIR] [--out DIR]
     python tools/package_release.py --tag v0.4.1-rtx-spark.1 --platform windows-arm64 --cuda C:\cuda-13.5
@@ -22,14 +22,15 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-EXECUTABLES = ("basalt", "basalt-bench", "basalt-probe", "basalt-vision")
+EXECUTABLES = ("basalt", "basalt-bench", "basalt-vision")
 TOOLS = ("tools/tokenizer.py", "tools/model_file.py", "tools/migrations/config_v1_to_v2.py")
-FILES = ("requirements.txt", "LICENSE", "THIRD_PARTY_LICENSES", "README.md")
+FILES = ("pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_LICENSES", "README.md", "data/flags.toml")
 TREES = ("serve", "data/profiles", "data/draft-vocab", "data/bench", "data/control-vectors", "docs")
 SKIP_DIRS = {"__pycache__", "tests", "img", "community", "assets"}   # docs/img, docs/community, docs/assets are web-only
 SKIP_SUFFIXES = (".pyc",)
 CUDA_DLLS = ("cublas64_13.dll", "cublasLt64_13.dll")   # what basalt.exe loads (cudart is static); in the toolkit's bin\arm64 or bin
-ARM64_EXTRAS = ("setup.cmd", "start.cmd", "onboard.py", "basalt_config.json", "grant-lock-pages.ps1")   # tools/release/windows-arm64/, at the top directory
+# tools/release/windows-arm64/, at the top directory
+ARM64_EXTRAS = ("setup.cmd", "start.cmd", "onboard.py", "upgrade.py", "basalt_config.json", "grant-lock-pages.ps1")
 
 
 def cuda_members(cuda: Path) -> list[tuple[Path, str, bool]]:

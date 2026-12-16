@@ -13,5 +13,6 @@ __pycache__/
 /packs/
 /mtp/
 /.ccache/
+/data/profiles/qwen4exp-dq6k.prof
 .DS_Store
 docker-data/
