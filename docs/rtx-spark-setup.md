@@ -57,6 +57,10 @@ The first start writes a copy of the model's n-gram table next to it (about 29 G
 prints `weights loaded`; open `http://127.0.0.1:8080/` for its web UI and live stats. Build details and tests:
 [Arm64 build guide](arm64.md#building).
 
+Qwen4-35B-A3B can keep its n-gram table on the GPU instead of in RAM: set `"ple-io": "vram"` in the config.
+On this laptop (80 GiB GPU share) that left 10.7 GiB more RAM free, with the same replies and speed as `ram`. The table
+goes to the GPU only when every expert still fits there; otherwise it is held in RAM as before, with a warning.
+
 ## Use it from your tools
 
 | Client speaks | Point it at |
