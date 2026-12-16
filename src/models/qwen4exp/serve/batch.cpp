@@ -32,7 +32,7 @@ bool Engine::round_begin(int running, std::string& e) {
     pipe_since_upkeep_ = 0;   // (nothing is in flight here: the pipeline's upkeep is this call)
     pipe_ok_ = false;
     if (!keep_own_) {   // the buffers a read kept for the admission that followed it: reclaimed only while no read is open
-        release_kept_own();
+        release_kept_own(false);   // (a small region stays held between reads)
     }
     const Clock::time_point rb0 = Clock::now();
     if (last_window_end_ != Clock::time_point{}) bt_gap += std::chrono::duration<double, std::milli>(rb0 - last_window_end_).count();

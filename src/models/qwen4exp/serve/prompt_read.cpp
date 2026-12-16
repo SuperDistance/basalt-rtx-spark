@@ -644,7 +644,7 @@ bool PromptRead::read_part(int64_t a0, int64_t b0, std::string& e) {
     return ok;
 }
 
-void Engine::release_kept_own() {
+void Engine::release_kept_own(bool small_too) {
     // a read claims its slot before it can lend a kept region, so the reclaim is ordered against the claim: swap the
     // regions out under the claim's lock - a read that claims after this finds them gone and lends fresh ones - then
     // give them back off the lock, where the device sync and the free run.
@@ -652,7 +652,7 @@ void Engine::release_kept_own() {
     std::vector<Freed> freed;
     if (!reading_claims.reclaim_if_no_read([&] {
             for (PfPart& p : pf_parts) {
-                if (p.own == nullptr) continue;
+                if (p.own == nullptr || (!small_too && own_held_small(p))) continue;
                 freed.push_back({p.own, p.dev, p.cache});
                 p.own = nullptr;
                 p.own_bytes = 0;
@@ -690,10 +690,26 @@ bool PromptRead::finish(const std::vector<uint32_t>& hist, std::string& e, bool 
     }
     if (!(rt_.pf_parts.size() == 1 && rt_.begin_loan_return(rt_.pf_parts[0], hist)) && !refill(e)) return false;
     rt_.loan_part_complete_ = false;
-    // a read's own memory goes back: the elastic KV prices its ceiling on the free VRAM, so between requests it must not hold any
+    // a read's own memory goes back unless it is small (kKeepOwnMax): the elastic KV counts a held region as free VRAM
+    // and kv_fit gives it back before the cache shrinks for a grow
     if (release_own && !rt_.keep_own_)
-        for (PfPart& p : rt_.pf_parts) free_own(p);
+        for (PfPart& p : rt_.pf_parts)
+            if (!rt_.own_held_small(p)) free_own(p);
     return true;
+}
+
+bool Engine::own_held_small(const PfPart& p) const {
+    return p.own != nullptr && p.own_bytes <= kKeepOwnMax;
+}
+
+// read under the claim's lock, so a read that opens meanwhile cannot change the regions under the count
+uint64_t Engine::held_own_bytes(const basalt::core::ExpertCache* cache) const {
+    uint64_t b = 0;
+    (void) reading_claims.look_if_no_read([&] {
+        for (const PfPart& p : pf_parts)
+            if (p.cache == cache && own_held_small(p)) b += p.own_bytes;
+    });
+    return b;
 }
 
 }  // namespace basalt::models::qwen4exp::serve

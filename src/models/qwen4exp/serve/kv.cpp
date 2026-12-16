@@ -145,6 +145,7 @@ basalt::program::KvCeiling Engine::kv_ceiling_side(const KvSide& sd, int64_t cap
     // signed, as kv_fit reads it: VRAM short of the reserve and the headroom comes back out of the cache's tail before
     // the tail pays for any cell
     int64_t spare = read_kv_vram_room(sd.idx, ((int64_t) o.vram_reserve_mib << 20) + pool_headroom());
+    spare += (int64_t) held_own_bytes(sd.cache);   // a read region held between reads goes back before a grow that needs it
     if (sd.cache->segmented()) {
         if (sd.idx == 0 && dense_f16 != nullptr) spare += (int64_t) dense_f16_bytes;   // kv_fit takes the FP16 copies back first
         const int64_t gran = (int64_t) std::max<uint64_t>(basalt::core::vmm::granularity(), 1);
@@ -340,6 +341,7 @@ bool Engine::cache_regrow_side(const KvSide& sd, std::string& e) {
     if (!xc.segmented() || xc.mapped_bytes() >= xc.full_bytes()) return true;
     std::optional<basalt::core::OnDevice> dev_on;   // the side's own card (side 0 is CUDA0, sd.dev < 0)
     if (sd.dev >= 0) dev_on.emplace(sd.dev);
+    release_kept_own();   // the expert slots come before a held read region
     // Wait briefly if session_kv_map just ran on a paged driver so free-VRAM telemetry includes those new KV mappings.
     if (basalt::platform::gpu_memory_pages() && kv_mapped_at != decltype(kv_mapped_at){} &&
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - kv_mapped_at).count() < 15.0) {
@@ -553,6 +555,10 @@ bool Engine::kv_fit_side(const KvSide& sd, basalt::core::SessionState& s, int64_
     int64_t room = read_kv_vram_room(sd.idx, reserve_b);
     // a grow fits the room when its new device memory does; one the floor's free pages cover takes none
     const auto in_room = [&](int64_t a) { return a <= room || (a == 0 && pool_floor_free(sd.idx) > 0); };
+    if (!in_room(add) && held_own_bytes(sd.cache) > 0) {   // a read region held between reads goes back before the cache shrinks
+        release_kept_own();
+        room = read_kv_vram_room(sd.idx, reserve_b);
+    }
     if (!shrink && !in_room(add)) { e.clear(); return false; }
     // the prompt path's FP16 copies go first: they are made again between requests once the room is back
     if (!in_room(add) && sd.idx == 0 && dense_f16 != nullptr) {
@@ -795,6 +801,16 @@ bool Engine::graph_room_side(const KvSide& sd, uint64_t bytes, std::string& e, c
     int64_t budget_room = kv_vram_room(sd.idx, (int64_t) free_b, reserve);
     int64_t room = planned ? budget_room : std::max<int64_t>(0, budget_room);
     const int64_t add = (int64_t) bytes;
+    if (add > room && held_own_bytes(sd.cache) > 0) {   // a held read region goes back before anything else does
+        release_kept_own();
+        if (const cudaError_t me = basalt::core::device_mem_info(&free_b, &total_b); me != cudaSuccess) {
+            (void) cudaGetLastError();
+            e = std::string(what) + ": the free VRAM recheck failed (" + cudaGetErrorString(me) + ")";
+            return false;
+        }
+        budget_room = kv_vram_room(sd.idx, (int64_t) free_b, reserve);
+        room = planned ? budget_room : std::max<int64_t>(0, budget_room);
+    }
     if (add <= room || !xc.segmented()) return true;
     // a slot's own allocation waits beside slots that keep every expert resident, as its KV grow does (kv_fit)
     const std::string card = !stages.empty() ? " on CUDA" + std::to_string(sd.idx > 0 ? sd.dev : home_dev()) : std::string();   // a split names the card

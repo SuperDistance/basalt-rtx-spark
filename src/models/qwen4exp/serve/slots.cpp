@@ -201,7 +201,9 @@ uint64_t Engine::slot_room_wanted(int b, int64_t positions) {
 }
 
 int64_t Engine::room_above_reserve(int side) const {
-    return std::max<int64_t>(0, read_kv_vram_room(side, ((int64_t) o.vram_reserve_mib << 20) + pool_headroom()));
+    // a held read region goes back before a grow that needs it (kv_fit)
+    const int64_t held = (int64_t) held_own_bytes(side == 0 ? &xcache : &stages[(size_t) side - 1]->cache);
+    return std::max<int64_t>(0, read_kv_vram_room(side, ((int64_t) o.vram_reserve_mib << 20) + pool_headroom()) + held);
 }
 
 std::vector<basalt::model::ModelSession::CardKv> Engine::slot_kv_by_card(int b) {

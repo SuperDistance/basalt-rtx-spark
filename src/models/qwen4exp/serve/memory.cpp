@@ -89,7 +89,10 @@ void Engine::dense_f16_build() {
 // Between requests, while no slot decodes and no prompt is being read: the copies the elastic KV or a give-back took
 // back are made again once the room is there.  (A parked engine takes no request; UNPARK makes them itself.)
 void Engine::between_requests() {
-    if (dense_f16_retry && !weights_parked && reading_claims.empty()) dense_f16_build();
+    if (dense_f16_retry && !weights_parked && reading_claims.empty()) {
+        release_kept_own();   // the FP16 copies come before a held read region
+        dense_f16_build();
+    }
 }
 
 void Engine::dense_f16_drop() {
@@ -220,6 +223,7 @@ bool Engine::vram_command(const std::string& cmd, std::string& e, bool for_sleep
     if (!ver.wait_commit(e)) return false;
     apply_pending(true);                     // the adaptive tier's swaps in flight land first
     if (!xq_drain()) { e = "VRAM: an adaptive swap failed"; return false; }
+    release_kept_own();   // a held read region is not part of what VRAM keeps free
     if (cudaDeviceSynchronize() != cudaSuccess) {
         e = std::string("VRAM: ") + cudaGetErrorString(cudaGetLastError());
         return false;

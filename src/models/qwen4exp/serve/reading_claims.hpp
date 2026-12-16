@@ -43,6 +43,15 @@ public:
         take();
         return true;
     }
+    // The same order for a look at what a completed read left behind: `look` runs under the claim's lock only while
+    // no read is open, so no read changes the regions while it runs.  False when a read was open.
+    template<typename Look>
+    bool look_if_no_read(Look&& look) const {
+        std::lock_guard<std::mutex> g(mu_);
+        if (!set_.empty()) return false;
+        look();
+        return true;
+    }
     // Rolls a claim back on any exit that is not the read's success: set_keep marks that success, which leaves
     // the entry to finish().  A claim the Guard did not make (active false) never erases.
     class Guard {
@@ -61,7 +70,7 @@ public:
         bool keep_ = false;
     };
 private:
-    std::mutex mu_;
+    mutable std::mutex mu_;
     std::set<int> set_{};
 };
 
