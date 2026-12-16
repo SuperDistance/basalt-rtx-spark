@@ -63,10 +63,12 @@ share), and `ram` otherwise when RAM has room. On this laptop (80 GiB GPU share)
 with the same replies and speed as `ram`. The table goes to the GPU only when every expert still fits there; otherwise
 it is held in RAM as before, with a warning.
 
-To upgrade a release, extract the new ZIP anywhere and run its `setup.cmd`. It finds the earlier install (beside the
-new folder, in Downloads, Desktop or Documents), stops its server, moves its packs and n-gram tables into the new
-`models` folder without copying them, offers the same model and port with the new release's settings and deletes the
-old folder, asking before each step.
+To upgrade a release, run `update.cmd` in the install: it lists the latest release and pre-release, downloads the
+one you pick, checks its SHA-256, unpacks it beside the current folder and runs its `setup.cmd`. A ZIP extracted by
+hand works the same way through its `setup.cmd`, which finds the earlier install (beside the new folder, in
+Downloads, Desktop or Documents) and offers to move its packs, n-gram tables and settings in without copying them and
+then delete or keep the old folder, to share the packs through hard links and leave the old install working, or to
+leave it alone.
 
 ## Use it from your tools
 

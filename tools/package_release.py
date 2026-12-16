@@ -30,7 +30,8 @@ SKIP_DIRS = {"__pycache__", "tests", "img", "community", "assets"}   # docs/img,
 SKIP_SUFFIXES = (".pyc",)
 CUDA_DLLS = ("cublas64_13.dll", "cublasLt64_13.dll")   # what basalt.exe loads (cudart is static); in the toolkit's bin\arm64 or bin
 # tools/release/windows-arm64/, at the top directory
-ARM64_EXTRAS = ("setup.cmd", "start.cmd", "onboard.py", "upgrade.py", "basalt_config.json", "grant-lock-pages.ps1")
+ARM64_EXTRAS = ("setup.cmd", "start.cmd", "update.cmd", "onboard.py", "upgrade.py", "update.py", "basalt_config.json",
+                "grant-lock-pages.ps1")
 
 
 def cuda_members(cuda: Path) -> list[tuple[Path, str, bool]]:
@@ -113,6 +114,8 @@ def main() -> int:
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
             for src, rel, _ in files:
                 z.write(src, f"{top}/{rel}")
+            if a.platform == "windows-arm64":   # the release's own tag: update.py compares it with the latest release
+                z.writestr(f"{top}/release.txt", a.tag + "\n")
     else:
         with tarfile.open(path, "w:gz") as t:
             for src, rel, exe in files:

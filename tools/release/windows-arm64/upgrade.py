@@ -3,11 +3,11 @@
 It looks for earlier installs (folders with bin\\basalt.exe, start.cmd, setup.cmd and serve\\) beside this folder, in
 Downloads, Desktop and Documents, and where earlier setups recorded them. For each one it asks, then:
 - stops its server if it is running;
-- moves its model packs and n-gram tables into this folder's models\\, a rename when both are on one drive, so
-  nothing is downloaded or copied again;
+- moves its model packs and n-gram tables into this folder's models\\ (a rename when both are on one drive, so
+  nothing is downloaded or copied again), or shares them through hard links and leaves the earlier install working;
 - carries its basalt_config.json over as this folder's starting point, so onboard.py offers the same model and port;
 - points scheduled tasks that start it at this folder;
-- deletes the old folder, once nothing of the user's is left in it.
+- deletes the old folder, or keeps it, as the user picks.
 
     python upgrade.py              find earlier installs and ask before each step
     python upgrade.py --yes        take every step without asking
@@ -224,73 +224,84 @@ def carry_config(old: Path, dry: bool) -> None:
     print("  Carried basalt_config.json over: setup offers the same model and port, with this version's settings.")
 
 
-def move_models(old: Path, dry: bool) -> list[Path]:
-    """Moves the packs; returns the files left behind (another drive, or a different file of the same name here)."""
+def same_drive(a: Path, b: Path) -> bool:
+    return os.path.splitdrive(str(a.resolve()))[0].lower() == os.path.splitdrive(str(b.resolve()))[0].lower()
+
+
+def bring_models(old: Path, link: bool, dry: bool) -> list[Path]:
+    """Moves the packs here (link: hard-links them, so both installs use the same files and no space is taken twice).
+    Returns the files that stay where they are: on another drive (the configuration names them in place), or with a
+    different file of the same name already here."""
     left = []
+    verb = "link" if link else "move"
     for f in packs(old):
         rel = f.relative_to(old / "models")
         dst = MODELS / rel
         if dst.exists():
-            if dst.stat().st_size == f.stat().st_size:
-                print(f"  {rel} is already here")
-            else:
-                print(f"  {rel}: a different file of that name is already here; the old one stays")
+            same = dst.stat().st_size == f.stat().st_size
+            print(f"  {rel} is already here" if same else
+                  f"  {rel}: a different file of that name is already here; the old one stays")
             left.append(f)
             continue
-        if os.path.splitdrive(str(f.resolve()))[0].lower() != os.path.splitdrive(str(MODELS.resolve()))[0].lower():
+        if not same_drive(f, MODELS):
             print(f"  {rel} is on another drive: it stays there and the configuration names it in place")
             left.append(f)
             continue
         if dry:
-            print(f"  would move {rel} ({f.stat().st_size / GIB:.1f} GiB)")
+            print(f"  would {verb} {rel} ({f.stat().st_size / GIB:.1f} GiB)")
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(f, dst)
-        print(f"  moved {rel} ({dst.stat().st_size / GIB:.1f} GiB)")
+        try:
+            os.link(f, dst) if link else os.replace(f, dst)
+        except OSError as e:
+            print(f"  could not {verb} {rel}: {e}")
+            left.append(f)
+            continue
+        print(f"  {verb}ed {rel} ({dst.stat().st_size / GIB:.1f} GiB)" if not link else f"  linked {rel}")
     return left
 
 
-def upgrade(old: Path, a: argparse.Namespace) -> None:
-    files = packs(old)
-    print(f"\nEarlier install: {old}")
-    print(f"  {len(files)} model file(s), {size_gib(files):.0f} GiB")
-    if not ask("Move it into this version? [Y/n] ", True, a.yes or a.dry_run):
-        return
+def choose(prompt: str, keys: str, default: str, auto: bool) -> str:
+    """One letter of `keys`; `default` when Enter is pressed or --yes is given; "" (change nothing) unattended."""
+    if auto:
+        print(prompt + default)
+        return default
+    if not sys.stdin.isatty():
+        print(prompt + "(no answer: left as it is)")
+        return ""
+    while True:
+        try:
+            got = input(prompt).strip().lower()[:1]
+        except EOFError:
+            print()
+            return ""
+        if not got:
+            return default
+        if got in keys:
+            return got
+        print(f"  Type one of {', '.join(keys)}.")
+
+
+def stop_server(old: Path, a: argparse.Namespace) -> bool:
     pids = servers_in(old)
-    if pids:
-        print(f"  Its server is running (process {', '.join(map(str, pids))}).")
-        if a.dry_run:
-            print("  would stop it")
-        elif ask("  Stop it now? [Y/n] ", True, a.yes):
-            for pid in pids:
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
-            time.sleep(2)
-        if not a.dry_run and servers_in(old):
-            print("  It still runs, so its models cannot move. Stop it, then run setup.cmd again.")
-            return
-    left = move_models(old, a.dry_run)
-    carry_config(old, a.dry_run)
-    launched = False
-    for name, via in tasks_in(old):
-        if via:
-            launched = True
-            print(f"  Scheduled task \"{name}\" starts the earlier install through {via}: change the folder there "
-                  f"to {HERE}.")
-            continue
-        print(f"  Scheduled task \"{name}\" starts the earlier install.")
-        if a.dry_run:
-            print("  would point it at this folder")
-        elif ask("  Point it at this folder? [Y/n] ", True, a.yes):
-            print("  done" if repoint_task(name, old, HERE) else "  could not change it: edit it in Task Scheduler")
-    keep = " except its models\\ folder" if left else ""
-    if launched:   # the task would fail at its next start: delete only once its launcher points here
-        print("  The earlier install stays until that launcher points here; run setup.cmd again to delete it then.")
-        return
+    if not pids:
+        return True
+    print(f"  Its server is running (process {', '.join(map(str, pids))}).")
     if a.dry_run:
-        print(f"  would delete {old}{keep}")
-        return
-    if not ask(f"  Delete the earlier install{keep}? [Y/n] ", True, a.yes):
-        return
+        print("  would stop it")
+        return True
+    if ask("  Stop it now? [Y/n] ", True, a.yes):
+        for pid in pids:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+        time.sleep(2)
+    if servers_in(old):
+        print("  It still runs, so its models cannot move. Stop it, then run setup.cmd again.")
+        return False
+    return True
+
+
+def delete_install(old: Path, left: list[Path]) -> None:
+    keep = " except its models\\ folder" if left else ""
     for p in old.iterdir():
         if p.name == "models" and left:
             continue
@@ -304,6 +315,51 @@ def upgrade(old: Path, a: argparse.Namespace) -> None:
         except OSError:
             pass
     print("  Deleted." if not old.exists() else f"  Deleted{keep}.")
+
+
+def upgrade(old: Path, a: argparse.Namespace) -> None:
+    files = packs(old)
+    print(f"\nEarlier install: {old}")
+    print(f"  {len(files)} model file(s), {size_gib(files):.0f} GiB; server "
+          + ("running" if servers_in(old) else "not running"))
+    print("  [m] move its models and settings into this version, then clean the earlier install up (recommended)")
+    print("  [s] share its models with this version (hard links: no second copy) and leave the earlier install as it is")
+    print("  [l] leave it alone")
+    how = choose("  What to do with it? [M/s/l] ", "msl", "m", a.yes or a.dry_run)
+    if how in ("", "l"):
+        print("  Left as it is.")
+        return
+    if how == "m" and not stop_server(old, a):
+        return
+    left = bring_models(old, how == "s", a.dry_run)
+    carry_config(old, a.dry_run)
+    if how == "s":
+        print("  The earlier install keeps working as before. Run one server at a time: both use the GPU's memory.")
+        return
+    launched = False
+    for name, via in tasks_in(old):
+        if via:
+            launched = True
+            print(f"  Scheduled task \"{name}\" starts the earlier install through {via}: change the folder there "
+                  f"to {HERE}.")
+            continue
+        print(f"  Scheduled task \"{name}\" starts the earlier install.")
+        if a.dry_run:
+            print("  would point it at this folder")
+        elif ask("  Point it at this folder? [Y/n] ", True, a.yes):
+            print("  done" if repoint_task(name, old, HERE) else "  could not change it: edit it in Task Scheduler")
+    if launched:   # the task would fail at its next start: delete only once its launcher points here
+        print("  The earlier install stays until that launcher points here; run setup.cmd again to clean it up then.")
+        return
+    keep = " (its models\\ folder stays: a pack there is still in use)" if left else ""
+    if a.dry_run:
+        print(f"  would ask to delete {old}{keep}")
+        return
+    what = choose(f"  Clean up the earlier install{keep}? [D]elete it / [k]eep the folder ", "dk", "d", a.yes)
+    if what == "d":
+        delete_install(old, left)
+    else:
+        print("  Kept. Its models are here now; delete the folder whenever you like.")
 
 
 def main(argv: list[str] | None = None) -> int:

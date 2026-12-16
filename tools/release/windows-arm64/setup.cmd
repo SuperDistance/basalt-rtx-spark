@@ -31,7 +31,7 @@ set "UV_PROJECT_ENVIRONMENT=%CD%\.venv"
 echo Python environment ready.
 
 rem an earlier install (beside this folder, in Downloads, Desktop or Documents): stop its server, move its models and
-rem settings here and delete it, asking before each step
+rem settings here (or share them) and ask whether to clean it up or leave it
 ".venv\Scripts\python.exe" upgrade.py || goto fail
 
 rem pick the model, quant and port for this machine, write basalt_config.json and offer the pack's download
