@@ -25,28 +25,23 @@ body:
       label: Laptop
       description: Maker and model.
       placeholder: e.g. Maker Model 16 (N1X)
-  - type: dropdown
+  - type: input
     id: memory
     attributes:
       label: Memory
-      options:
-        - 32 GB
-        - 64 GB
-        - 128 GB
-        - Other
+      description: The laptop's installed memory.
+      placeholder: e.g. 128 GB
   - type: input
     id: split
     attributes:
       label: GPU memory share
       description: The firmware's GPU share, as nvidia-smi reports the GPU's total memory.
       placeholder: e.g. 96 GB
-  - type: dropdown
+  - type: input
     id: power
     attributes:
       label: Power
-      options:
-        - Plugged in
-        - Battery
+      placeholder: Plugged in, or Battery
   - type: input
     id: profile
     attributes:
