@@ -20,7 +20,8 @@ guidance to pick the model and quant that fit your machine.
 ![CUDA sm_121](https://img.shields.io/badge/CUDA-sm__121-426417)
 
 **[⬇ Download for Windows Arm64](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest)** ·
-[Quick start](#quick-start) · [Results](#results) · [Which quant?](#which-quant) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [How it gets its speed](#how-it-gets-its-speed)
+[Quick start](#quick-start) · [Results](#results) · [Which quant?](#which-quant) · [Qwen4-35B-A3B](#qwen4-35b-a3b) · [How it gets its speed](#how-it-gets-its-speed) ·
+[Share a benchmark](docs/community.md) · [Discussions](https://github.com/SuperDistance/basalt-rtx-spark/discussions)
 
 <p>
   <a href="docs/showcase/realtime-chat"><img src="docs/showcase/realtime-chat/chat.webp" width="49%" alt="One chat streaming in real time on the laptop: 970 tokens in 9.29 s, 106 tok/s decode, first token 0.12 s."></a>
@@ -214,7 +215,12 @@ Decode and prompt reads are in tokens per second, and first token is for a short
 
 </details>
 
-**Have an RTX Spark laptop or desktop?** Run the [benchmark](benchmarks) and send your numbers.
+**Have an RTX Spark laptop?** Stop the server and double-click `bench.cmd` in your release folder. In about ten
+minutes it measures the [community preset](docs/community.md) and opens a post in
+[Discussions](https://github.com/SuperDistance/basalt-rtx-spark/discussions/categories/benchmarks) with the result filled
+in. A bot checks the row, and it joins the [community table](docs/community.md#runs) beside the DGX Spark runs.
+Questions and comments are welcome in [Discussions](https://github.com/SuperDistance/basalt-rtx-spark/discussions)
+too. For the full serving comparison above, use [BetterBench](benchmarks#running-it) (35-45 minutes).
 
 ## Which quant?
 

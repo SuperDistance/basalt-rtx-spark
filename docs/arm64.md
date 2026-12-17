@@ -146,7 +146,10 @@ NVML reads little of an integrated GPU: on Linux its name only, no memory size, 
 `basalt-bench --hardware` shows such a card as `integrated`, and an Arm CPU is named by its core types from `/proc/cpuinfo`
 (`10x Cortex-A725 + 10x Cortex-X925`); Windows names it from the registry instead (`NVIDIA RTX Spark N1X, 20 cores`). A
 `--community` row records the machine's memory as the GPU's and takes its power from `--power-label W`, which it requires on an
-integrated GPU (the SoC's limit is the system's, not the GPU's) and refuses beside a discrete card.
+integrated GPU (the SoC's limit is the system's, not the GPU's) and refuses beside a discrete card. On Windows NVML reports the
+firmware's GPU share as the N1X's memory, so the engine tells the bench which of its cards are integrated
+(`cudaDevAttrIntegrated`). `bench.cmd` in the release records the 95th percentile of the GPU's busy power draw on that laptop's
+first run, rounded to 5 W, as `power_w`, and keeps that figure for later runs so they update the same row.
 
 ## Quality
 
@@ -171,8 +174,6 @@ What does not pass:
 
 ## Limits
 
-- Windows on Arm: `basalt-bench --community` writes no row there: NVML gives the N1X a memory size, so the bench takes it for a
-  discrete card, whose power limit NVML cannot read.
 - The GPU kernels are the ones of the discrete card, compiled for 12.1; nothing is tuned for the integrated GPU's memory.
 - Output of the NEON kernels is not bit-identical to the x86 kernels: greedy tokens can differ from an x86 build of the same pack
   when experts run on the CPU.

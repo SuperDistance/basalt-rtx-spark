@@ -1,0 +1,76 @@
+name: community discussion
+
+# A run posted in the Benchmarks discussion category (bench.cmd fills the post in): checked the way a run file in a pull
+# request is (tools/discussion_run.py runs community_gate.py), answered with one comment that every edit of the post
+# updates, and committed to docs/community, credited to the post's author, when someone with triage access gives the
+# post the add-to-table label. The post is read from the event as data; nothing in it is run.
+on:
+  discussion:
+    types: [created, edited, labeled, category_changed]
+
+permissions: {}
+
+concurrency:
+  group: community-discussion-${{ github.event.discussion.number }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: >-
+      github.event.discussion.category.slug == 'benchmarks' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'add-to-table')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      discussions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check the run
+        env:
+          BODY: ${{ github.event.discussion.body }}
+          AUTHOR: ${{ github.event.discussion.user.login }}
+          MODE: ${{ github.event.action == 'labeled' && 'add' || 'check' }}
+        run: python3 tools/discussion_run.py "$MODE" "$RUNNER_TEMP/out"
+
+      - name: Commit the run, credited to the post's author
+        if: github.event.action == 'labeled'
+        env:
+          AUTHOR: ${{ github.event.discussion.user.login }}
+          AUTHOR_ID: ${{ github.event.discussion.user.id }}
+          NUMBER: ${{ github.event.discussion.number }}
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/out/result.json"
+          [ "$(jq -r .added "$result")" = true ] || exit 0
+          path="$(jq -r .path "$result")"
+          what="$(jq -r '.row.model + " " + .row.quant' "$result")"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$path" docs/community.md
+          git commit --author "$AUTHOR <$AUTHOR_ID+$AUTHOR@users.noreply.github.com>" -m "Community run: $what (discussion #$NUMBER)"
+          git pull --rebase origin main   # main may have moved since the checkout
+          git push origin HEAD:main
+
+      - name: Reply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCUSSION: ${{ github.event.discussion.node_id }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/out/comment.md"
+          old="$(gh api graphql -f id="$DISCUSSION" -f query='
+            query($id: ID!) { node(id: $id) { ... on Discussion { comments(first: 100) { nodes { id body author { login } } } } } }' \
+            --jq '.data.node.comments.nodes[] | select((.author.login == "github-actions" or .author.login == "github-actions[bot]")
+                   and (.body | startswith("<!-- community-run -->"))) | .id' | head -n1)"
+          if [ -n "$old" ]; then
+            gh api graphql -f id="$old" -F body=@"$body" -f query='
+              mutation($id: ID!, $body: String!) { updateDiscussionComment(input: {commentId: $id, body: $body}) { comment { id } } }' >/dev/null
+          else
+            gh api graphql -f id="$DISCUSSION" -F body=@"$body" -f query='
+              mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { id } } }' >/dev/null
+          fi

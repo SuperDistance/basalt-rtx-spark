@@ -84,9 +84,20 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
                smi) {
         if (const double w = first_positive_csv(*smi); w > 0) power = fmt("%.0f W", w);
     }
+    // An integrated GPU shares the host's memory: NVML gives it no memory size on Linux, and on Windows the engine says so
+    // (NVML reports the firmware's GPU share there as its memory)
+    const std::vector<std::string> engine_integrated =
+        basalt::program::split_gpu_ids(info.count("integrated") ? info["integrated"] : "");
+    auto is_integrated = [&](const std::string& id, const Nvml::Snap& s) {
+        if (s.vram_gib <= 0) return true;
+        const std::string k = basalt::program::normalize_bus_id(id);
+        for (const std::string& x : engine_integrated)
+            if (basalt::program::normalize_bus_id(x) == k) return true;
+        return false;
+    };
     // an integrated GPU has no power limit NVML reads (the system's is not the GPU's): no warning, the table says unknown.
     // Under --community a discrete GPU cannot use --power-label; the community-row check below reports any unread limit.
-    const bool primary_integrated = have_primary && primary.vram_gib <= 0;
+    const bool primary_integrated = have_primary && is_integrated(primary_bus, primary);
     if (power == "unknown" && !primary_integrated && !o.community)
         basalt::log::warn("basalt-bench", "the power limit could not be read; pass --power-label W");
 
@@ -200,7 +211,7 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
             }
             // NVML gives an integrated GPU no memory size and no power limit: its memory is the machine's, and
             // its power is the submitter's to state, since the SoC's limit is not the GPU's
-            const bool integrated = g.vram_gib <= 0;
+            const bool integrated = is_integrated(id, g);
             if (integrated) {
                 g.vram_gib = (double) ram_b / (double) (1ull << 30);
                 g.power_enforced_w = o.power_label.empty() ? -1 : std::atof(o.power_label.c_str());

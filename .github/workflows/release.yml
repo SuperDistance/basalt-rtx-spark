@@ -50,7 +50,7 @@ jobs:
               assert hashlib.file_digest(stream, "sha256").hexdigest() == digest
           with zipfile.ZipFile(archive) as package:
               assert package.testzip() is None
-              for name in ("setup.cmd", "start.cmd", "update.cmd", "onboard.py", "upgrade.py", "update.py", "release.txt",
+              for name in ("setup.cmd", "start.cmd", "update.cmd", "bench.cmd", "onboard.py", "upgrade.py", "update.py", "bench.py", "release.txt",
                            "basalt_config.json", "serve/server.py",
                            "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_LICENSES", "licenses/NVIDIA-CUDA-EULA.txt"):
                   package.getinfo(f"{top}/{name}")

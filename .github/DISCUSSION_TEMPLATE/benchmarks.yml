@@ -1,0 +1,59 @@
+title: "N1X <RAM> GB, <model> <quant>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing a run. In your release folder, stop the server and run `bench.cmd`. It measures the
+        [community preset](https://github.com/SuperDistance/basalt-rtx-spark/blob/main/docs/community.md) in about ten minutes,
+        then opens this page with the result already filled in. The only field you need is **Result**; the rest helps
+        others compare. A bot checks the row within a minute and replies. Once a maintainer adds it, it shows up in the
+        [community table](https://github.com/SuperDistance/basalt-rtx-spark/blob/main/docs/community.md#runs), credited to you.
+
+        A run from another tool (BetterBench, llama-bench, your own script) is welcome too: paste its output under
+        **Result** and say how you ran it under **Notes**.
+  - type: textarea
+    id: run
+    attributes:
+      label: Result
+      description: What `bench.cmd` printed between the RESULT lines (it also copies it to the clipboard).
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: laptop
+    attributes:
+      label: Laptop
+      description: Maker and model.
+      placeholder: e.g. Maker Model 16 (N1X)
+  - type: dropdown
+    id: memory
+    attributes:
+      label: Memory
+      options:
+        - 32 GB
+        - 64 GB
+        - 128 GB
+        - Other
+  - type: input
+    id: split
+    attributes:
+      label: GPU memory share
+      description: The firmware's GPU share, as nvidia-smi reports the GPU's total memory.
+      placeholder: e.g. 96 GB
+  - type: dropdown
+    id: power
+    attributes:
+      label: Power
+      options:
+        - Plugged in
+        - Battery
+  - type: input
+    id: profile
+    attributes:
+      label: Power mode and fan profile
+      placeholder: e.g. Best performance, fan profile Performance
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything else that ran, a thermal hold, a different setting, how you ran another tool.
