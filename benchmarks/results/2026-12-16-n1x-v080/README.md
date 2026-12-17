@@ -45,17 +45,17 @@ The slower short prompt came with 0.7. The engine's log shows where the time goe
 - Keeping the dense layers' FP16 copies out (`f16_elastic=0`) does not change it.
 - Sending a 110-token prompt through the decode windows (`--short-read 128`) is slower.
 
-### The cause, and the fix in v0.8.0-rtx-spark.3
+### The cause, and the fix in the refreshed v0.8.0-rtx-spark.2
 
 On an integrated GPU, this fork reads a prompt chunk of 64 tokens or more by streaming every expert. Nothing crosses
 a link, so this is faster than staging only the routed ones. Upstream 0.7.2 added a startup link probe that sets
 that cutoff on every single-card machine. It reset the cutoff to 2,048, so chunks of 64 to 2,047 tokens went back to
 the routed-only path, which costs 45 to 80 us per routed expert group here. A timed run put 405 of the 434 ms of a
-103-row chunk in the expert layers. v0.8.0-rtx-spark.3 applies the probe to discrete cards only:
+103-row chunk in the expert layers. The fix (#69, in the refreshed v0.8.0-rtx-spark.2 ZIP) applies the probe to discrete cards only:
 - a 103-row chunk takes 212 ms, against 427 ms on the release and 210 ms on v0.6.2;
 - the expert layers' share drops to about 127 ms of GPU time.
 
-Release (v0.8.0-rtx-spark.2, the same engine as .1) and the fix, run alternately. Each cell is the median of 12
+The release before the fix (the first v0.8.0-rtx-spark.2 ZIP, the same engine as .1) and the fix, run alternately. Each cell is the median of 12
 distinct prompts, timed with [`ttft.py`](ttft.py) (`TTFT_REPEAT` sets the length). Files are in
 [first-token/fix](first-token/fix).
 

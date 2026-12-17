@@ -173,7 +173,7 @@ Decode and prompt reads are in tokens per second, and first token is for a short
   582 against 267 ms. A 110-token prompt with one output token took 419 ms on v0.4.1, 408 ms on v0.6.2, 547 ms on
   v0.7.2 and 516 ms on v0.8.0 (median of 20, [first-token runs](benchmarks/results/2026-12-16-n1x-v080#first-token)).
   The cause came in with the 0.7.2 resync: a link-speed setting meant for discrete cards sent prompts of 64 to 2,047
-  tokens down a slower expert path on this GPU. v0.8.0-rtx-spark.3 fixes it, at the same output quality. With
+  tokens down a slower expert path on this GPU. The refreshed v0.8.0-rtx-spark.2 ZIP fixes it, at the same output quality. With
   alternating builds, a 110-token prompt takes 299–303 ms against 529–530 ms, and a 1,202-token prompt 645–659 ms
   against 1,232–1,533 ms. The table above still shows v0.8.0-rtx-spark.1.
 
