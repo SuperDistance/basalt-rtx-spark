@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="762" height="466" viewBox="0 0 762 466" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
 <title id="title">Qwen3.8-Flash-Next · decode, four streams and cold prefill</title>
-<desc id="desc">Decode · 1 stream: Basalt RTX Spark (UD-IQ3_XXS · v0.8.0) 103.32 tok/s, Basalt RTX Spark (NVIDIA FP4-Local · Nov 27) 94.26 tok/s, Basalt RTX Spark (NVFP4-DQ6_K · Nov 27) 95.37 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 84.05 tok/s, TensorFold (NVIDIA FP4-Local) 60.82 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 55.39 tok/s, Native llama.cpp (UD-IQ3_XXS) 46.49 tok/s. Decode · 4 streams: Basalt RTX Spark (UD-IQ3_XXS · v0.8.0) 124.8 tok/s, Basalt RTX Spark (NVIDIA FP4-Local · Nov 27) 106.1 tok/s, Basalt RTX Spark (NVFP4-DQ6_K · Nov 27) 105.2 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 85.2 tok/s, TensorFold (NVIDIA FP4-Local) 98.1 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 105.6 tok/s, Native llama.cpp (UD-IQ3_XXS) 68.6 tok/s. Cold prefill: Basalt RTX Spark (UD-IQ3_XXS · v0.8.0) 2,773 tok/s, Basalt RTX Spark (NVIDIA FP4-Local · Nov 27) 2,561 tok/s, Basalt RTX Spark (NVFP4-DQ6_K · Nov 27) 2,660 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 1,999 tok/s, TensorFold (NVIDIA FP4-Local) 1,933 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 2,264 tok/s, Native llama.cpp (UD-IQ3_XXS) 767 tok/s</desc>
+<desc id="desc">Decode · 1 stream: Basalt RTX Spark (UD-IQ3_XXS · v0.8.0) 104.50 tok/s, Basalt RTX Spark (NVIDIA FP4-Local · Nov 27) 94.26 tok/s, Basalt RTX Spark (NVFP4-DQ6_K · Nov 27) 95.37 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 84.05 tok/s, TensorFold (NVIDIA FP4-Local) 60.82 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 55.39 tok/s, Native llama.cpp (UD-IQ3_XXS) 46.49 tok/s. Decode · 4 streams: Basalt RTX Spark (UD-IQ3_XXS · v0.8.0) 137.0 tok/s, Basalt RTX Spark (NVIDIA FP4-Local · Nov 27) 106.1 tok/s, Basalt RTX Spark (NVFP4-DQ6_K · Nov 27) 105.2 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 85.2 tok/s, TensorFold (NVIDIA FP4-Local) 98.1 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 105.6 tok/s, Native llama.cpp (UD-IQ3_XXS) 68.6 tok/s. Cold prefill: Basalt RTX Spark (UD-IQ3_XXS · v0.8.0) 2,766 tok/s, Basalt RTX Spark (NVIDIA FP4-Local · Nov 27) 2,561 tok/s, Basalt RTX Spark (NVFP4-DQ6_K · Nov 27) 2,660 tok/s, Basalt + Arm64 port, Nov 24 (UD-IQ3_XXS) 1,999 tok/s, TensorFold (NVIDIA FP4-Local) 1,933 tok/s, Native vLLM for RTX Spark (NVIDIA FP4-Local) 2,264 tok/s, Native llama.cpp (UD-IQ3_XXS) 767 tok/s</desc>
 <rect width="762" height="466" rx="12" fill="#101e26"/>
 <text x="22" y="32" font-size="23" font-weight="700" fill="#f0f6f5">Qwen3.8-Flash-Next · decode, four streams and cold prefill</text>
 <rect x="10" y="84" width="742" height="157" rx="7" fill="#1b382f"/>
@@ -9,73 +9,73 @@
 <text x="23" y="271" font-size="14" font-weight="700" fill="#bfccd1">REFERENCE ENGINES</text>
 <text x="252" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Decode · 1 stream</text>
 <text x="252" y="76" font-size="12" fill="#b7c9d0">weighted output tok/s</text>
-<text x="252" y="130" font-size="21" font-weight="700" fill="#a6ed60">103.32</text>
+<text x="252" y="130" font-size="21" font-weight="700" fill="#a6ed60">104.50</text>
 <rect x="252" y="136" width="147" height="6" rx="3" fill="#293b46"/>
 <rect x="252" y="136" width="147.00" height="6" rx="3" fill="#a6ed60"/>
 <text x="252" y="177" font-size="21" font-weight="700" fill="#7fdbca">94.26</text>
 <rect x="252" y="183" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="252" y="183" width="134.12" height="6" rx="3" fill="#7fdbca"/>
+<rect x="252" y="183" width="132.60" height="6" rx="3" fill="#7fdbca"/>
 <text x="252" y="224" font-size="21" font-weight="700" fill="#acd9aa">95.37</text>
 <rect x="252" y="230" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="252" y="230" width="135.69" height="6" rx="3" fill="#acd9aa"/>
+<rect x="252" y="230" width="134.16" height="6" rx="3" fill="#acd9aa"/>
 <text x="252" y="297" font-size="21" font-weight="700" fill="#a8c1d0">84.05</text>
 <rect x="252" y="303" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="252" y="303" width="119.59" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="252" y="303" width="118.23" height="6" rx="3" fill="#a8c1d0"/>
 <text x="252" y="344" font-size="21" font-weight="700" fill="#a8c1d0">60.82</text>
 <rect x="252" y="350" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="252" y="350" width="86.54" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="252" y="350" width="85.56" height="6" rx="3" fill="#a8c1d0"/>
 <text x="252" y="391" font-size="21" font-weight="700" fill="#a8c1d0">55.39</text>
 <rect x="252" y="397" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="252" y="397" width="78.80" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="252" y="397" width="77.91" height="6" rx="3" fill="#a8c1d0"/>
 <text x="252" y="438" font-size="21" font-weight="700" fill="#a8c1d0">46.49</text>
 <rect x="252" y="444" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="252" y="444" width="66.15" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="252" y="444" width="65.40" height="6" rx="3" fill="#a8c1d0"/>
 <text x="418" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Decode · 4 streams</text>
 <text x="418" y="76" font-size="12" fill="#b7c9d0">4 chats, sampled · tok/s</text>
-<text x="418" y="130" font-size="21" font-weight="700" fill="#a6ed60">124.8</text>
+<text x="418" y="130" font-size="21" font-weight="700" fill="#a6ed60">137.0</text>
 <rect x="418" y="136" width="147" height="6" rx="3" fill="#293b46"/>
 <rect x="418" y="136" width="147.00" height="6" rx="3" fill="#a6ed60"/>
 <text x="418" y="177" font-size="21" font-weight="700" fill="#7fdbca">106.1</text>
 <rect x="418" y="183" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="418" y="183" width="125.02" height="6" rx="3" fill="#7fdbca"/>
+<rect x="418" y="183" width="113.85" height="6" rx="3" fill="#7fdbca"/>
 <text x="418" y="224" font-size="21" font-weight="700" fill="#acd9aa">105.2</text>
 <rect x="418" y="230" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="418" y="230" width="123.92" height="6" rx="3" fill="#acd9aa"/>
+<rect x="418" y="230" width="112.85" height="6" rx="3" fill="#acd9aa"/>
 <text x="418" y="297" font-size="21" font-weight="700" fill="#a8c1d0">85.2</text>
 <rect x="418" y="303" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="418" y="303" width="100.39" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="418" y="303" width="91.42" height="6" rx="3" fill="#a8c1d0"/>
 <text x="418" y="344" font-size="21" font-weight="700" fill="#a8c1d0">98.1</text>
 <rect x="418" y="350" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="418" y="350" width="115.59" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="418" y="350" width="105.26" height="6" rx="3" fill="#a8c1d0"/>
 <text x="418" y="391" font-size="21" font-weight="700" fill="#a8c1d0">105.6</text>
 <rect x="418" y="397" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="418" y="397" width="124.41" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="418" y="397" width="113.30" height="6" rx="3" fill="#a8c1d0"/>
 <text x="418" y="438" font-size="21" font-weight="700" fill="#a8c1d0">68.6</text>
 <rect x="418" y="444" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="418" y="444" width="80.85" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="418" y="444" width="73.63" height="6" rx="3" fill="#a8c1d0"/>
 <text x="584" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Cold prefill</text>
 <text x="584" y="76" font-size="12" fill="#b7c9d0">input tok/s · 64K target</text>
-<text x="584" y="130" font-size="21" font-weight="700" fill="#a6ed60">2,773</text>
+<text x="584" y="130" font-size="21" font-weight="700" fill="#a6ed60">2,766</text>
 <rect x="584" y="136" width="147" height="6" rx="3" fill="#293b46"/>
 <rect x="584" y="136" width="147.00" height="6" rx="3" fill="#a6ed60"/>
 <text x="584" y="177" font-size="21" font-weight="700" fill="#7fdbca">2,561</text>
 <rect x="584" y="183" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="183" width="135.73" height="6" rx="3" fill="#7fdbca"/>
+<rect x="584" y="183" width="136.11" height="6" rx="3" fill="#7fdbca"/>
 <text x="584" y="224" font-size="21" font-weight="700" fill="#acd9aa">2,660</text>
 <rect x="584" y="230" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="230" width="140.99" height="6" rx="3" fill="#acd9aa"/>
+<rect x="584" y="230" width="141.38" height="6" rx="3" fill="#acd9aa"/>
 <text x="584" y="297" font-size="21" font-weight="700" fill="#a8c1d0">1,999</text>
 <rect x="584" y="303" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="303" width="105.98" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="584" y="303" width="106.27" height="6" rx="3" fill="#a8c1d0"/>
 <text x="584" y="344" font-size="21" font-weight="700" fill="#a8c1d0">1,933</text>
 <rect x="584" y="350" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="350" width="102.48" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="584" y="350" width="102.76" height="6" rx="3" fill="#a8c1d0"/>
 <text x="584" y="391" font-size="21" font-weight="700" fill="#a8c1d0">2,264</text>
 <rect x="584" y="397" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="397" width="119.98" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="584" y="397" width="120.31" height="6" rx="3" fill="#a8c1d0"/>
 <text x="584" y="438" font-size="21" font-weight="700" fill="#a8c1d0">767</text>
 <rect x="584" y="444" width="147" height="6" rx="3" fill="#293b46"/>
-<rect x="584" y="444" width="40.63" height="6" rx="3" fill="#a8c1d0"/>
+<rect x="584" y="444" width="40.74" height="6" rx="3" fill="#a8c1d0"/>
 <text x="28" y="131" font-size="18" font-weight="600" fill="#f0f6f5">UD-IQ3_XXS · v0.8.0</text>
 <text x="28" y="178" font-size="18" font-weight="600" fill="#f0f6f5">NVIDIA FP4-Local · Nov 27</text>
 <text x="28" y="225" font-size="18" font-weight="600" fill="#f0f6f5">NVFP4-DQ6_K · Nov 27</text>
