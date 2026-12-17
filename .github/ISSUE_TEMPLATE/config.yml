@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Share a benchmark run
+    url: https://github.com/SuperDistance/basalt-rtx-spark/discussions/new?category=benchmarks
+    about: Run bench.cmd in your release folder and post what it prints. A bot checks the row, and it can join the community table.
+  - name: Ask a question
+    url: https://github.com/SuperDistance/basalt-rtx-spark/discussions/new?category=q-a
+    about: Setup, models, settings, your laptop. Answers stay searchable for the next person.
+  - name: Ideas and comments
+    url: https://github.com/SuperDistance/basalt-rtx-spark/discussions/categories/ideas
+    about: Suggestions and general feedback.

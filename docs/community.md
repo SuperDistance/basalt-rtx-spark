@@ -1,10 +1,79 @@
 # Community runs
 
-For an RTX Spark N1X laptop, submit a native Windows Arm64 serving run with the [BetterBench instructions and report template](../benchmarks/README.md#contributing-a-result). These reports include cooling, power, and the GPU memory split.
+One preset, `community-1`, measured the same way on every machine: the three decode fixtures (chat, structured output,
+prose) and a 16K and a 64K prompt read, each in a fresh engine, so every number is cold. It takes about ten minutes, and
+the rows compare with the DGX Spark (GB10) and desktop rows below. For a full serving comparison (four streams, the
+2K-64K sweep, 35-45 minutes) use [BetterBench](../benchmarks/README.md#running-it) instead.
 
-The instructions below describe the inherited `basalt-bench --community` preset. Each run is one file, `docs/community/runs/<model>/<id>.json`, and the preset all of them share is `docs/community/preset.json`. The upstream Basalt project lists the runs submitted to it on its own [community results page](https://basaltllm.com/community/). This fork keeps only the runs on Spark-class hardware (RTX Spark and GB10); runs on other cards stay on the upstream page.
+## Share a run from an RTX Spark laptop
 
-## Add your run
+1. In your release folder (v0.8.0-rtx-spark.3 or later), stop the server: Ctrl+C in its window.
+2. Double-click `bench.cmd`. The first time it asks for the name to show with your run (your GitHub user name is best).
+   It runs `basalt-bench --community` on the model `setup.cmd` set up, logs the GPU's power beside it, and saves
+   everything in `bench-results\`.
+3. When it finishes it opens a new post in the [Benchmarks discussion](https://github.com/SuperDistance/basalt-rtx-spark/discussions/categories/benchmarks)
+   with the result and your laptop's maker and model, memory, GPU share, power source and power mode filled in. Check
+   them and press **Start discussion**.
+
+A bot checks the row within a minute or two and replies: the same checks a pull request gets (the preset, a build of
+this repository, plausible numbers, one run per setup). A maintainer then adds it to the table with the `add-to-table`
+label, as a commit credited to you. Edit the post to fix a row; the bot checks it again. Running `bench.cmd` again on the
+same laptop updates your row instead of adding one.
+
+For a fair number: plugged in, Windows' power mode on Best performance, nothing else using the GPU, and the pack fully
+on the GPU (the 96 GB GPU share for Flash-Next on 128 GB; Qwen4-35B-A3B on 64 GB). The bench refuses a row when experts
+would be read from the SSD.
+
+Results from other tools (BetterBench, llama-bench, your own script) and questions are welcome in
+[Discussions](https://github.com/SuperDistance/basalt-rtx-spark/discussions) too; they just do not go into the table.
+
+## Runs
+
+The runs on Spark-class hardware (RTX Spark and GB10), one table per model, fastest decode first. `tools/community_table.py`
+writes it from the run files.
+
+<!-- runs:start -->
+### Hy4-flash
+
+| GPU | RAM | OS | Quant | KV | Prefill 16K tok/s | Prefill 64K tok/s | Decode tok/s | Engine | Submitter | Date |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| GB10 | 122 GiB | Linux | NVFP4 | fp16 | 835.8 | 842.2 | **47.2** | cfe1bc2dd7 | HyacinthLo | 2026-12-02 |
+| GB10 | 122 GiB | Linux | NVFP4 | fp16 | 836.5 | 841.8 | **46.0** | 5d7ebe38f8 | thisvip2 | 2026-12-02 |
+
+### Inkling-2-Mini
+
+| GPU | RAM | OS | Quant | KV | Prefill 16K tok/s | Prefill 64K tok/s | Decode tok/s | Engine | Submitter | Date |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 4,042.8 | 3,605.3 | **99.2** | 9085245e02 | andreazauli | 2026-12-04 |
+
+### Qwen3.8-27B
+
+| GPU | RAM | OS | Quant | KV | Prefill 16K tok/s | Prefill 64K tok/s | Decode tok/s | Engine | Submitter | Date |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 3,169.9 | 2,388.0 | **69.4** | 9085245e02 | andreazauli | 2026-12-04 |
+
+### Qwen3.8-Flash-Next
+
+| GPU | RAM | OS | Quant | KV | Prefill 16K tok/s | Prefill 64K tok/s | Decode tok/s | Engine | Submitter | Date |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| GB10 | 122 GiB | Linux | IQ1_S | int8 | 2,075.6 | 2,121.0 | **121.5** | 9085245e02 | andreazauli | 2026-12-04 |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 2,433.2 | 2,551.6 | **101.6** | 5d7ebe38f8 | thisvip2 | 2026-12-02 |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 2,495.7 | 2,606.9 | **99.2** | cfe1bc2dd7 | HyacinthLo | 2026-12-02 |
+
+### Qwen4-35B-A3B
+
+| GPU | RAM | OS | Quant | KV | Prefill 16K tok/s | Prefill 64K tok/s | Decode tok/s | Engine | Submitter | Date |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| GB10 | 120 GiB | Linux | NVFP4 | int8 | 4,355.2 | 4,444.4 | **181.5** | 57edf1981c | tetsuo420 | 2026-12-05 |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 7,184.8 | 7,051.7 | **181.2** | 0.7.3 | johnlockejrr | 2026-12-12 |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 6,965.7 | 6,961.0 | **179.4** | 0.7.2 | HyacinthLo | 2026-12-09 |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 6,599.1 | 6,632.5 | **164.0** | 7f065b409b | Canary233 | 2026-12-08 |
+| GB10 | 122 GiB | Linux | NVFP4 | int8 | 6,399.1 | 6,103.3 | **158.8** | 0.7.3 | afif-muiz | 2026-12-14 |
+<!-- runs:end -->
+
+## Add your run with a pull request (any machine)
+
+Each run is one file, `docs/community/runs/<model>/<id>.json`, and the preset all of them share is `docs/community/preset.json`. The upstream Basalt project lists the runs submitted to it on its own [community results page](https://basaltllm.com/community/). This fork keeps only the runs on Spark-class hardware (RTX Spark and GB10); runs on other cards stay on the upstream page. On Linux, or on a desktop card, you can also paste the row `basalt-bench --community` prints into a Benchmarks post instead of opening a pull request.
 
 1. Stop any running Basalt server (the GPUs must be free), then run `basalt-bench --community --model PACK` (a Flash-Next, a 27B, a 35B-A3B, Qwen4-35B-A3B, a DeepSeek, a Hy4-flash, an Inkling 2 Mini, an ERNIE-5.5-Flash or a Gemma 4 pack). It starts its own engine (three times, once per measurement), shows the load progress on stderr while each one starts, writes its row to its own file under `docs/community/runs/` and prints it. It uses every visible Blackwell GPU: a second card is the peer, and `CUDA_VISIBLE_DEVICES=0` gives a single-card row. Where the driver enumerates an older card first - a Blackwell card with an `-DPEER_ADA=ON` peer - put the Blackwell card first anyway: `CUDA_VISIBLE_DEVICES=1` for a single-card row, `CUDA_VISIBLE_DEVICES=1,0` with the peer, because the harness samples power and clocks from the first visible card while it measures.
 2. `--submitter NAME` is required: the name you want shown (one name with no spaces, up to 40 characters; it is not verified). `notes` (up to 200 characters) is optional and added by hand.

@@ -86,17 +86,19 @@ int SessionRuntime::init_before_input() {
     return 0;
 }
 
-// the pack's quantization label (the model registry's, from its tensor formats) and the PCI bus ids of the cards this engine computes on, primary first: what a
-// benchmark row records
+// the pack's quantization label (the model registry's, from its tensor formats), the PCI bus ids of the cards this engine computes on, primary first, and
+// those of them that share the host's memory: what a benchmark row records
 std::string SessionRuntime::identity_words() const {
-    std::string ids;
+    std::string ids, shared;
     for (const basalt::model::GpuCards::Card& c : o.gpus.cards) {
         const int d = c.device;
         std::string bus;
-        if (basalt::core::device_pci_bus_id(d, bus)) ids += (ids.empty() ? "" : ",") + bus;
+        if (!basalt::core::device_pci_bus_id(d, bus)) continue;
+        ids += (ids.empty() ? "" : ",") + bus;
+        if (basalt::core::device_integrated(d)) shared += (shared.empty() ? "" : ",") + bus;
     }
     const std::string quant = basalt::program::identify_pack(model_file).quant;
-    return "quant=" + quant + " gpus=" + ids + " ";
+    return "quant=" + quant + " gpus=" + ids + (shared.empty() ? "" : " integrated=" + shared) + " ";
 }
 
 int SessionRuntime::init_after_input() {

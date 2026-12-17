@@ -30,7 +30,7 @@ SKIP_DIRS = {"__pycache__", "tests", "img", "community", "assets"}   # docs/img,
 SKIP_SUFFIXES = (".pyc",)
 CUDA_DLLS = ("cublas64_13.dll", "cublasLt64_13.dll")   # what basalt.exe loads (cudart is static); in the toolkit's bin\arm64 or bin
 # tools/release/windows-arm64/, at the top directory
-ARM64_EXTRAS = ("setup.cmd", "start.cmd", "update.cmd", "onboard.py", "upgrade.py", "update.py", "basalt_config.json",
+ARM64_EXTRAS = ("setup.cmd", "start.cmd", "update.cmd", "bench.cmd", "onboard.py", "upgrade.py", "update.py", "bench.py", "basalt_config.json",
                 "grant-lock-pages.ps1")
 
 

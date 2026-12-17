@@ -4,6 +4,8 @@ Run the [production feature coverage workloads](feature-coverage.md) alongside e
 
 Measure native Windows Arm64 serving on the RTX Spark N1X with the [shared BetterBench preset](betterbench-config.json). [Run it on your laptop](#running-it) · [Contribute a result](#contributing-a-result)
 
+**Just want to share your laptop's numbers?** `bench.cmd` in the release folder runs the ten-minute [community preset](../docs/community.md) and opens a post with the result filled in; no install, no pull request. BetterBench, below, is the full serving comparison (35-45 minutes).
+
 ## Engine comparison
 
 Every row ran Qwen3.8-Flash-Next on the same RTX Spark N1X laptop with 128 GB of unified memory and a 96 GB GPU allocation. BetterBench 0.6.1 used the same 392-request workload in each run.
@@ -112,6 +114,8 @@ Add `results/<date>-<maker>-<model>-<chip>-<ram>/` with:
   the model pack, and anything else that ran during the run.
 
 Then add a row to the table above and open a pull request. Results from other engines on the same machine are
-welcome too, run with the same config.
+welcome too, run with the same config. If a pull request is more than you want to do, post the BetterBench JSON and the
+GPU log in the [Benchmarks discussion](https://github.com/SuperDistance/basalt-rtx-spark/discussions/categories/benchmarks)
+with the facts from [TEMPLATE.md](TEMPLATE.md) instead.
 
 Archived BetterBench files identify the test machine by model in the `env.host` field. System hostnames and user profile paths can be omitted from contributed runs.

@@ -83,6 +83,15 @@ bool device_summary(int ordinal, std::string& name, std::string& detail) {
     return true;
 }
 
+bool device_integrated(int ordinal) {
+    int integrated = 0;
+    if (cudaDeviceGetAttribute(&integrated, cudaDevAttrIntegrated, ordinal) != cudaSuccess) {
+        cudaGetLastError();   // a probe that failed leaves its code for whatever reads the last error next
+        return false;
+    }
+    return integrated != 0;
+}
+
 bool device_pci_bus_id(int ordinal, std::string& id) {
     char buf[64] = {};
     if (ordinal < 0 || cudaDeviceGetPCIBusId(buf, sizeof buf, ordinal) != cudaSuccess) {
