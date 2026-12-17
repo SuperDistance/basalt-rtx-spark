@@ -470,8 +470,10 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
             basalt::log::info("basalt generate", "adaptive tier: at most %d swaps a round (%.1f GB/s link)", swaps, main_link_gbps);
         o.adapt_swaps = swaps;
     }
-    // one card: the chunk size from which every expert streams follows the probed link (a second card keeps its own)
-    if (!(o.peer_device >= 1 || split_mode) && main_link_gbps > 0.0) {
+    // one card: the chunk size from which every expert streams follows the probed link (a second card keeps its own;
+    // an integrated GPU keeps kStreamAllMinIntegrated, set above: it moves no expert over a link, and the routed-only
+    // path below that size costs 45 to 80 us per routed expert group there)
+    if (!(o.peer_device >= 1 || split_mode) && main_link_gbps > 0.0 && !basalt::core::device_memory_model().integrated) {
         const int64_t sam = stream_all_min_for_gbps(main_link_gbps, basalt::prefill::Prefill::kStreamAllMinDefault,
                                                     basalt::prefill::Prefill::kStreamAllMinCap);
         basalt::prefill::Prefill::set_stream_all_min(sam);
