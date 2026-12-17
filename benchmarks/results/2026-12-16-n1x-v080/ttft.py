@@ -4,6 +4,7 @@
 
 Starts the server, sends N distinct ~140-token prompts one after another (each new, so nothing is cached), each asking
 for one token at temperature 0, and records the whole request's time: the prompt read plus one token.
+TTFT_REPEAT=K repeats the prompt's body K times (K=8: 698 tokens, K=14: 1,202 tokens).
 """
 import json, subprocess, sys, time, urllib.request, os, statistics as st, http.client
 
@@ -31,6 +32,8 @@ base = ("You are reviewing a design document for a small web service that stores
         "results. Reply with the single most important change you would ask for, in one sentence.")
 
 
+import os
+base = base * int(os.environ.get("TTFT_REPEAT", "1"))
 def one(i):
     body = {"model": alias, "messages": [{"role": "user", "content": f"Case {1000 + i}, reviewer {(i * 7919) % 1009}. " + base}], "max_tokens": 1,
             "temperature": 0, "reasoning_effort": "none"}
