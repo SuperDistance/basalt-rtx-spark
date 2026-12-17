@@ -201,6 +201,7 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
             }
         }
         std::string gpu_err;
+        double shared_gib = 0;   // memory set aside for integrated GPUs, which the system does not count
         std::vector<std::pair<std::string, Nvml::Snap>> cards;
         const uint64_t ram_b = basalt::platform::total_physical_memory();
         for (const std::string& id : basalt::program::split_gpu_ids(info.count("gpus") ? info["gpus"] : "")) {
@@ -213,7 +214,10 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
             // its power is the submitter's to state, since the SoC's limit is not the GPU's
             const bool integrated = is_integrated(id, g);
             if (integrated) {
-                g.vram_gib = (double) ram_b / (double) (1ull << 30);
+                // Windows sets the GPU's share of the memory aside: NVML reports it as the GPU's memory and the system
+                // sees only the rest, so the GPU keeps that size and the row's RAM is the two together
+                if (g.vram_gib > 0) shared_gib += g.vram_gib;
+                else g.vram_gib = (double) ram_b / (double) (1ull << 30);
                 g.power_enforced_w = o.power_label.empty() ? -1 : std::atof(o.power_label.c_str());
                 g.pcie_gen = g.pcie_width = -1;   // no PCIe link: NVML's answer for one is not a link
                 if (g.power_enforced_w <= 0) {
@@ -256,7 +260,7 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
             return 1;
         }
         crow.kv = info["kv"];
-        crow.ram_gib = (double) ram_b / (double) (1ull << 30);
+        crow.ram_gib = (double) ram_b / (double) (1ull << 30) + shared_gib;
         crow.cpu = hw.cpu;
         crow.ram_gbps = hw.ram_gbps;
         crow.os = basalt::platform::host_os_name();

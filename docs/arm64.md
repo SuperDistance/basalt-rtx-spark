@@ -148,7 +148,7 @@ NVML reads little of an integrated GPU: on Linux its name only, no memory size, 
 `--community` row records the machine's memory as the GPU's and takes its power from `--power-label W`, which it requires on an
 integrated GPU (the SoC's limit is the system's, not the GPU's) and refuses beside a discrete card. On Windows NVML reports the
 firmware's GPU share as the N1X's memory, so the engine tells the bench which of its cards are integrated
-(`cudaDevAttrIntegrated`). `bench.cmd` in the release records the 95th percentile of the GPU's busy power draw on that laptop's
+(`cudaDevAttrIntegrated`); the row records that share as the GPU's memory and the system's RAM plus the share as `ram_gib`. `bench.cmd` in the release records the 95th percentile of the GPU's busy power draw on that laptop's
 first run, rounded to 5 W, as `power_w`, and keeps that figure for later runs so they update the same row.
 
 ## Quality
