@@ -1,0 +1,39 @@
+{
+ "cmd": [
+  "<release>\\basalt-v0.8.0-rtx-spark.1-windows-arm64\\bin\\basalt.exe",
+  "serve",
+  "%LOCALAPPDATA%\\RTX-Spark-Benchmark\\models\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+  "--python",
+  "%LOCALAPPDATA%\\RTX-Spark-Benchmark\\basalt-python\\Scripts\\python.exe",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "8092",
+  "--alias",
+  "flash-next"
+ ],
+ "prompt_tokens": 110,
+ "ms": [
+  668.5,
+  557.9,
+  564.3,
+  502.6,
+  501.4,
+  498.9,
+  515.4,
+  513.4,
+  498.8,
+  516.1,
+  509.2,
+  523.4,
+  514.3,
+  514.7,
+  516.2,
+  502.7,
+  493.1,
+  520.9,
+  510.6,
+  521.2
+ ],
+ "median": 514.5
+}

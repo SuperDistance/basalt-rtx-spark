@@ -1,0 +1,24 @@
+basalt-bench: starting <release>/basalt-v0.8.0-rtx-spark.1-windows-arm64/bin/basalt.exe (log: %TEMP%/basalt-bench-26840\engine.log)
+basalt-bench: engine: warning: model 19.9 GiB, free VRAM + RAM 15.1 GiB: the rest is read from the SSD while generating (slow)
+basalt-bench: engine: warning: the whole complement does not fit in RAM (FileExpertSource: the RAM has no room for any expert of the complement); the hottest 0.00 GiB are kept in RAM
+basalt-bench: loading 23.6 GiB
+basalt-bench: engine: warning: 4117 experts on SSD (6.8 GiB) · free 6.8 GiB RAM, or a smaller quant, gpu 0,1 with gpu-mode peer, a lower --max-running
+basalt-bench: loading weights 23.6 / 23.6 GiB done (5 s)
+basalt-bench: engine ready in 14 s
+  run 1 conv    45.5 tok/s, 827 tokens
+  run 1 struct  138.3 tok/s, 7230 tokens
+  run 1 prose   41.7 tok/s, 1200 tokens
+  run 1 pp16384 16676 tokens, 3920 t/s engine, 1884 t/s wall
+  run 1 pp32768 33323 tokens, 5053 t/s engine, 2249 t/s wall
+  run 1 pp65536 66617 tokens, 4205 t/s engine, 2961 t/s wall
+basalt-bench: warning: the power limit could not be read; pass --power-label W
+basalt-bench  build c0d520882b  power limit unknown
+
+| test      |  t/s | accept % | draft len |
+| --------- | ---: | -------: | --------: |
+| pp16384   | 3920 |        - |         - |
+| pp32768   | 5053 |        - |         - |
+| pp65536   | 4205 |        - |         - |
+| tg conv   |   45 |     57.8 |      2.77 |
+| tg struct |  138 |     92.3 |      6.86 |
+| tg prose  |   42 |     47.5 |      2.08 |

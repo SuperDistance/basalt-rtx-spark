@@ -141,8 +141,8 @@ def recommend(m: Machine) -> tuple[list[Choice], str]:
         place_ple(small, m)
     size = m.installed_gib
     if size >= 100:
-        fn.why = "fits this machine: about 105 tok/s for one chat and 125 across four on a 128 GB laptop"
-        small.why = "lighter: about 19 GiB of weights on the GPU, 127 tok/s for one chat, 258 across four"
+        fn.why = "fits this machine: about 103 tok/s for one chat and 125 across four on a 128 GB laptop"
+        small.why = "lighter: about 19 GiB of weights on the GPU, 132 tok/s for one chat, 288 across four"
         return [fn, small], "128 GB class"
     fn.why = "needs a 128 GB machine: its 82 GiB pack does not fit here"
     if size >= 40:
