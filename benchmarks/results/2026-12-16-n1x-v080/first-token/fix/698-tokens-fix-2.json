@@ -1,0 +1,31 @@
+{
+ "cmd": [
+  "<tree, this fix>\\bin\\basalt.exe",
+  "serve",
+  "%LOCALAPPDATA%\\RTX-Spark-Benchmark\\models\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+  "--python",
+  "%LOCALAPPDATA%\\RTX-Spark-Benchmark\\basalt-python\\Scripts\\python.exe",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "8092",
+  "--alias",
+  "flash-next"
+ ],
+ "prompt_tokens": 698,
+ "ms": [
+  645.0,
+  533.5,
+  521.9,
+  486.8,
+  471.4,
+  474.2,
+  484.9,
+  494.2,
+  492.1,
+  485.9,
+  473.9,
+  489.7
+ ],
+ "median": 488.25
+}
