@@ -134,11 +134,30 @@ def place_ple(c: Choice, m: Machine) -> None:
         c.entry["ple-io"] = "ram"
 
 
+EXPERTS_ON_GPU_SPARE_GIB = 16   # GPU memory beside the weights (and a table on the GPU) that still holds every expert
+PINNED_COPY_GIB = 1             # the page-locked RAM copy of experts the engine keeps when every expert is on the GPU
+
+
+def cap_pinned_copy(c: Choice, m: Machine) -> None:
+    """When the GPU's share holds every expert with EXPERTS_ON_GPU_SPARE_GIB to spare, cap the engine's page-locked RAM
+    copy of experts at PINNED_COPY_GIB (--resident-budget-gib). Without a cap the engine pins up to 45% of RAM: 8.8-9.2
+    GiB on a 96 GiB GPU / 32 GiB Windows split, copies of experts that all sit on the GPU. Capped, both models gave the
+    same replies with decode within about 1%, the engine's working set fell from 14-16 to 6-8 GiB and Windows kept 7-8 GiB
+    more free; prompt reads were 1-2% slower at 16K and under 1% at 64K (Qwen4-35B-A3B with the table on the GPU,
+    Flash-Next). With less room some experts run from that copy, so it stays uncapped."""
+    table = c.ple_gib if c.entry.get("ple-io") == "vram" else 0
+    if "resident-budget-gib" not in c.entry and \
+            m.gpu_gib - c.gpu_weights_gib - table >= EXPERTS_ON_GPU_SPARE_GIB:
+        c.entry["resident-budget-gib"] = PINNED_COPY_GIB
+
+
 def recommend(m: Machine) -> tuple[list[Choice], str]:
     """The two options, recommended first, and a note on the machine's size."""
     fn, small = flash_next(), a3b()
     if m.installed_gib >= 40:
         place_ple(small, m)
+    for c in (fn, small):
+        cap_pinned_copy(c, m)
     size = m.installed_gib
     if size >= 100:
         fn.why = "fits this machine: about 104 tok/s for one chat and 137 across four on a 128 GB laptop"
@@ -262,7 +281,9 @@ def settings(c: Choice, port: int) -> list[tuple[str, str]]:
             ("KV cache", "INT8 (half of FP16's memory)" if e.get("kv") == "int8" else e.get("kv", "fp16"))]
     if c.ple_gib:
         rows.append(("n-gram table", f"{ple} ({c.ple_gib:.1f} GiB)"))
-    if e.get("resident-budget-gib"):
+    if e.get("resident-budget-gib") == PINNED_COPY_GIB:
+        rows.append(("Experts in RAM", f"a {PINNED_COPY_GIB} GiB copy: every expert is on the GPU"))
+    elif e.get("resident-budget-gib"):
         rows.append(("Experts in RAM", f"at most {e['resident-budget-gib']} GiB, the rest read from the file"))
     rows += [("Pictures", "on" if e.get("vision") else "off"),
              ("Second, uncensored name", e.get("uncensored-alias") or "off"),
@@ -292,6 +313,9 @@ def customize(c: Choice, m: Machine, port: int, auto: bool) -> int:
                 e.pop("ple-io", None)
             else:
                 e["ple-io"] = got
+        if e.get("resident-budget-gib") == PINNED_COPY_GIB:   # the table's place decides whether every expert still fits
+            e.pop("resident-budget-gib")
+            cap_pinned_copy(c, m)
     got = ask(f"  Pictures (vision), y/n [{'y' if e.get('vision') else 'n'}]: ", "y" if e.get("vision") else "n", auto)
     if got.lower().startswith("y"):
         e["vision"] = "dynamic"

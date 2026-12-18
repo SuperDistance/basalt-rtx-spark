@@ -21,7 +21,7 @@ def machine(total, gpu):
 
 @pytest.mark.parametrize("total,gpu,first,ctx,budget,vision", [
     (128, 64, "flash-next", 262144, None, "dynamic"),
-    (128, 96, "flash-next", 262144, None, "dynamic"),
+    (128, 96, "flash-next", 262144, 1, "dynamic"),   # every expert on the GPU: the pinned copy capped
     (64, 32, "qwen4-35b-a3b", 262144, None, "dynamic"),
     (48, 24, "qwen4-35b-a3b", 65536, None, "dynamic"),
     (32, 16, "qwen4-35b-a3b", 65536, 6, None),
@@ -45,6 +45,30 @@ def test_a3b_puts_its_ngram_table_on_the_gpu_or_in_ram_where_there_is_room(total
     fn = next(o for o in options if o.key == "flash-next")
     assert a3b.entry.get("ple-io") == where
     assert "ple-io" not in fn.entry   # Flash-Next keeps the SSD reads until it is measured
+
+
+@pytest.mark.parametrize("total,gpu,fn_cap,a3b_cap", [(128, 96, 1, 1), (128, 80, None, 1), (128, 64, None, 1),
+                                                     (64, 32, None, None), (48, 24, None, None), (32, 16, None, 6)])
+def test_pinned_copy_capped_only_where_every_expert_fits_on_the_gpu(total, gpu, fn_cap, a3b_cap):
+    options, _ = onboard.recommend(machine(total, gpu))
+    by = {o.key: o.entry.get("resident-budget-gib") for o in options}
+    assert by == {"flash-next": fn_cap, "qwen4-35b-a3b": a3b_cap}
+
+
+def test_moving_the_table_to_the_gpu_rechecks_the_cap(monkeypatch):
+    m = machine(64, 40)   # every expert fits beside the table only without it: capped with the table on the SSD
+    a3b = next(o for o in onboard.recommend(m)[0] if o.key == "qwen4-35b-a3b")
+    assert "ple-io" not in a3b.entry and a3b.entry.get("resident-budget-gib") == 1
+    answers = iter(["", "", "vram", "", "", ""])
+    monkeypatch.setattr(onboard, "ask", lambda prompt, default, auto: next(answers, "") or default)
+    onboard.customize(a3b, m, 8080, auto=False)
+    assert a3b.entry["ple-io"] == "vram" and "resident-budget-gib" not in a3b.entry
+
+
+def test_settings_say_the_capped_copy_is_a_copy():
+    fn = onboard.recommend(machine(128, 96))[0][0]
+    rows = dict(onboard.settings(fn, 8080))
+    assert rows["Experts in RAM"] == "a 1 GiB copy: every expert is on the GPU"
 
 
 def test_ple_choices_offer_only_what_fits():

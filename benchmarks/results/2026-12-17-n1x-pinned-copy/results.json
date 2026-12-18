@@ -1,0 +1,570 @@
+{
+ "a3b/def1": {
+  "extra": "(none)",
+  "loaded_s": 34.3,
+  "after_load": {
+   "ram_free_gib": 3.67,
+   "engine_ws_gib": 14.17,
+   "engine_private_gib": 36.83
+  },
+  "after_runs": {
+   "ram_free_gib": 3.11,
+   "engine_ws_gib": 14.36,
+   "engine_private_gib": 39.14
+  },
+  "decode_tok_s": {
+   "code": [
+    194.1,
+    195.2
+   ],
+   "chat": [
+    98.3,
+    98.6
+   ],
+   "prose": [
+    95.0,
+    94.0
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "f484ce9560bf6e3a",
+    "f484ce9560bf6e3a"
+   ],
+   "chat": [
+    "dd4eb19533e448dd",
+    "dd4eb19533e448dd"
+   ],
+   "prose": [
+    "492741f224a4a798",
+    "492741f224a4a798"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16419,
+    "s": 2.14,
+    "tok_s": 7686.2
+   },
+   {
+    "prompt_tokens": 16419,
+    "s": 2.12,
+    "tok_s": 7740.9
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65559,
+    "s": 9.24,
+    "tok_s": 7097.9
+   },
+   {
+    "prompt_tokens": 65559,
+    "s": 9.2,
+    "tok_s": 7127.5
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 2.4 s, registration 0.0 s, 8.84 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 8.88 GiB, pinned 8.88 GiB in 9 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 8.88 GiB of experts in RAM (page-locked), 10240 in the GPU cache; adaptive swaps on"
+  ]
+ },
+ "a3b/cap1": {
+  "extra": "--resident-budget-gib 1",
+  "loaded_s": 27.8,
+  "after_load": {
+   "ram_free_gib": 11.31,
+   "engine_ws_gib": 6.29,
+   "engine_private_gib": 36.81
+  },
+  "after_runs": {
+   "ram_free_gib": 11.53,
+   "engine_ws_gib": 6.32,
+   "engine_private_gib": 39.12
+  },
+  "decode_tok_s": {
+   "code": [
+    193.2,
+    195.7
+   ],
+   "chat": [
+    98.6,
+    99.4
+   ],
+   "prose": [
+    95.9,
+    94.4
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "f484ce9560bf6e3a",
+    "f484ce9560bf6e3a"
+   ],
+   "chat": [
+    "dd4eb19533e448dd",
+    "dd4eb19533e448dd"
+   ],
+   "prose": [
+    "492741f224a4a798",
+    "492741f224a4a798"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16419,
+    "s": 2.15,
+    "tok_s": 7632.1
+   },
+   {
+    "prompt_tokens": 16419,
+    "s": 2.16,
+    "tok_s": 7584.8
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65559,
+    "s": 9.22,
+    "tok_s": 7113.1
+   },
+   {
+    "prompt_tokens": 65559,
+    "s": 9.24,
+    "tok_s": 7093.9
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 0.2 s, registration 0.0 s, 0.39 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 1.00 GiB, pinned 1.00 GiB in 5 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 1.00 GiB of experts in RAM (page-locked), 10240 in the GPU cache; adaptive swaps on"
+  ]
+ },
+ "a3b/def2": {
+  "extra": "(none)",
+  "loaded_s": 33.8,
+  "after_load": {
+   "ram_free_gib": 4.8,
+   "engine_ws_gib": 14.47,
+   "engine_private_gib": 36.83
+  },
+  "after_runs": {
+   "ram_free_gib": 4.24,
+   "engine_ws_gib": 14.67,
+   "engine_private_gib": 39.33
+  },
+  "decode_tok_s": {
+   "code": [
+    191.8,
+    194.4
+   ],
+   "chat": [
+    97.8,
+    98.0
+   ],
+   "prose": [
+    94.8,
+    93.9
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "f484ce9560bf6e3a",
+    "f484ce9560bf6e3a"
+   ],
+   "chat": [
+    "dd4eb19533e448dd",
+    "dd4eb19533e448dd"
+   ],
+   "prose": [
+    "492741f224a4a798",
+    "492741f224a4a798"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16419,
+    "s": 2.15,
+    "tok_s": 7645.5
+   },
+   {
+    "prompt_tokens": 16419,
+    "s": 2.14,
+    "tok_s": 7680.1
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65559,
+    "s": 9.23,
+    "tok_s": 7099.5
+   },
+   {
+    "prompt_tokens": 65559,
+    "s": 9.18,
+    "tok_s": 7138.0
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 2.5 s, registration 0.0 s, 9.16 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 9.19 GiB, pinned 9.19 GiB in 10 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 9.19 GiB of experts in RAM (page-locked), 10240 in the GPU cache; adaptive swaps on"
+  ]
+ },
+ "a3b/cap2": {
+  "extra": "--resident-budget-gib 1",
+  "loaded_s": 29.8,
+  "after_load": {
+   "ram_free_gib": 12.33,
+   "engine_ws_gib": 6.29,
+   "engine_private_gib": 36.81
+  },
+  "after_runs": {
+   "ram_free_gib": 11.9,
+   "engine_ws_gib": 6.48,
+   "engine_private_gib": 39.12
+  },
+  "decode_tok_s": {
+   "code": [
+    194.2,
+    193.4
+   ],
+   "chat": [
+    96.9,
+    98.0
+   ],
+   "prose": [
+    94.8,
+    92.4
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "f484ce9560bf6e3a",
+    "f484ce9560bf6e3a"
+   ],
+   "chat": [
+    "dd4eb19533e448dd",
+    "dd4eb19533e448dd"
+   ],
+   "prose": [
+    "492741f224a4a798",
+    "492741f224a4a798"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16419,
+    "s": 2.18,
+    "tok_s": 7535.9
+   },
+   {
+    "prompt_tokens": 16419,
+    "s": 2.22,
+    "tok_s": 7380.5
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65559,
+    "s": 9.29,
+    "tok_s": 7057.1
+   },
+   {
+    "prompt_tokens": 65559,
+    "s": 9.27,
+    "tok_s": 7075.9
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 0.2 s, registration 0.0 s, 0.39 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 1.00 GiB, pinned 1.00 GiB in 5 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 1.00 GiB of experts in RAM (page-locked), 10240 in the GPU cache; adaptive swaps on"
+  ]
+ },
+ "fn/def1": {
+  "extra": "(none)",
+  "loaded_s": 38.1,
+  "after_load": {
+   "ram_free_gib": 4.01,
+   "engine_ws_gib": 15.76,
+   "engine_private_gib": 65.69
+  },
+  "after_runs": {
+   "ram_free_gib": 3.55,
+   "engine_ws_gib": 15.96,
+   "engine_private_gib": 68.66
+  },
+  "decode_tok_s": {
+   "code": [
+    122.4,
+    123.9
+   ],
+   "chat": [
+    79.5,
+    80.0
+   ],
+   "prose": [
+    73.4,
+    73.9
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "14405d0a4392fe08",
+    "14405d0a4392fe08"
+   ],
+   "chat": [
+    "d3ab9be7a22c7307",
+    "d3ab9be7a22c7307"
+   ],
+   "prose": [
+    "33f72d920f7aa604",
+    "33f72d920f7aa604"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16408,
+    "s": 6.27,
+    "tok_s": 2616.3
+   },
+   {
+    "prompt_tokens": 16408,
+    "s": 6.26,
+    "tok_s": 2619.1
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65548,
+    "s": 24.24,
+    "tok_s": 2704.1
+   },
+   {
+    "prompt_tokens": 65548,
+    "s": 24.16,
+    "tok_s": 2713.6
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 2.4 s, registration 0.0 s, 8.60 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 8.76 GiB, pinned 8.76 GiB in 17 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 8.76 GiB of experts in RAM (page-locked), 24576 in the GPU cache; adaptive swaps on"
+  ]
+ },
+ "fn/cap1": {
+  "extra": "--resident-budget-gib 1",
+  "loaded_s": 34.1,
+  "after_load": {
+   "ram_free_gib": 10.78,
+   "engine_ws_gib": 8.34,
+   "engine_private_gib": 66.0
+  },
+  "after_runs": {
+   "ram_free_gib": 10.3,
+   "engine_ws_gib": 8.53,
+   "engine_private_gib": 69.2
+  },
+  "decode_tok_s": {
+   "code": [
+    122.8,
+    124.3
+   ],
+   "chat": [
+    78.8,
+    78.6
+   ],
+   "prose": [
+    72.7,
+    73.4
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "14405d0a4392fe08",
+    "14405d0a4392fe08"
+   ],
+   "chat": [
+    "d3ab9be7a22c7307",
+    "d3ab9be7a22c7307"
+   ],
+   "prose": [
+    "33f72d920f7aa604",
+    "33f72d920f7aa604"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16408,
+    "s": 6.36,
+    "tok_s": 2580.2
+   },
+   {
+    "prompt_tokens": 16408,
+    "s": 6.32,
+    "tok_s": 2594.3
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65548,
+    "s": 24.38,
+    "tok_s": 2689.1
+   },
+   {
+    "prompt_tokens": 65548,
+    "s": 24.21,
+    "tok_s": 2707.5
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 0.2 s, registration 0.0 s, 0.29 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 1.00 GiB, pinned 1.00 GiB in 13 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 1.00 GiB of experts in RAM (page-locked), 24576 in the GPU cache; adaptive swaps on"
+  ]
+ },
+ "fn/def2": {
+  "extra": "(none)",
+  "loaded_s": 36.1,
+  "after_load": {
+   "ram_free_gib": 3.42,
+   "engine_ws_gib": 15.76,
+   "engine_private_gib": 65.47
+  },
+  "after_runs": {
+   "ram_free_gib": 3.29,
+   "engine_ws_gib": 15.95,
+   "engine_private_gib": 68.44
+  },
+  "decode_tok_s": {
+   "code": [
+    122.7,
+    124.2
+   ],
+   "chat": [
+    79.4,
+    80.0
+   ],
+   "prose": [
+    73.2,
+    73.6
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "14405d0a4392fe08",
+    "14405d0a4392fe08"
+   ],
+   "chat": [
+    "d3ab9be7a22c7307",
+    "d3ab9be7a22c7307"
+   ],
+   "prose": [
+    "33f72d920f7aa604",
+    "33f72d920f7aa604"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16408,
+    "s": 6.25,
+    "tok_s": 2626.7
+   },
+   {
+    "prompt_tokens": 16408,
+    "s": 6.26,
+    "tok_s": 2623.2
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65548,
+    "s": 24.19,
+    "tok_s": 2710.0
+   },
+   {
+    "prompt_tokens": 65548,
+    "s": 24.09,
+    "tok_s": 2720.7
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 1.9 s, registration 0.0 s, 8.84 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 8.98 GiB, pinned 8.98 GiB in 17 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 8.98 GiB of experts in RAM (page-locked), 24576 in the GPU cache; adaptive swaps on"
+  ]
+ },
+ "fn/cap2": {
+  "extra": "--resident-budget-gib 1",
+  "loaded_s": 34.0,
+  "after_load": {
+   "ram_free_gib": 10.57,
+   "engine_ws_gib": 8.34,
+   "engine_private_gib": 66.0
+  },
+  "after_runs": {
+   "ram_free_gib": 10.14,
+   "engine_ws_gib": 8.53,
+   "engine_private_gib": 68.98
+  },
+  "decode_tok_s": {
+   "code": [
+    121.9,
+    123.8
+   ],
+   "chat": [
+    78.7,
+    79.3
+   ],
+   "prose": [
+    72.6,
+    73.4
+   ]
+  },
+  "reply_sha256_16": {
+   "code": [
+    "14405d0a4392fe08",
+    "14405d0a4392fe08"
+   ],
+   "chat": [
+    "d3ab9be7a22c7307",
+    "d3ab9be7a22c7307"
+   ],
+   "prose": [
+    "33f72d920f7aa604",
+    "33f72d920f7aa604"
+   ]
+  },
+  "read_16k": [
+   {
+    "prompt_tokens": 16408,
+    "s": 6.35,
+    "tok_s": 2583.4
+   },
+   {
+    "prompt_tokens": 16408,
+    "s": 6.32,
+    "tok_s": 2596.6
+   }
+  ],
+  "read_64k": [
+   {
+    "prompt_tokens": 65548,
+    "s": 24.32,
+    "tok_s": 2695.2
+   },
+   {
+    "prompt_tokens": 65548,
+    "s": 24.33,
+    "tok_s": 2693.6
+   }
+  ],
+  "engine_log": [
+   "basalt: FileExpertSource: cache complement: allocation 0.2 s, registration 0.0 s, 0.29 GB read in the start's pass (unbuffered)",
+   "basalt: FileExpertSource: mapped pinned cache complement ready: resident 1.00 GiB, pinned 1.00 GiB in 13 s; CUDA-pinned through host VMM",
+   "basalt generate: resident RAM mode: 1.00 GiB of experts in RAM (page-locked), 24576 in the GPU cache; adaptive swaps on"
+  ]
+ }
+}

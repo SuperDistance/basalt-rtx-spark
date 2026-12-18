@@ -78,7 +78,7 @@ guidance to pick the model and quant that fit your machine.
   from the SSD by default. On 64 GB `setup.cmd` holds it in RAM (`--ple-io ram`) and the GPU reads the rows from
   there: 8% faster conversation, 10% prose, 11% on a 32K read. Where the GPU's share holds it beside every expert with
   24 GiB to spare (a 64 GiB share or more), `setup.cmd` puts it on the GPU instead (`--ple-io vram`): the same text,
-  and the RAM stays free. 2 MiB pages help the scattered reads: the table
+  and the table takes no RAM. 2 MiB pages help the scattered reads: the table
   spans about 5,500 of them instead of 2.8 million 4 KB pages, which the GPU's address-translation cache cannot hold.
   To allow them, run `grant-lock-pages.ps1` once as administrator and sign in again; otherwise ordinary pages are used.
   (Measured as a whole against the SSD; the pages' own share was not measured apart.)
@@ -295,11 +295,16 @@ and sampling keeps the model's own distribution. Each item names the published i
   are read from the SSD in 4 KiB pieces. `--ple-io ram` locks the table in RAM, where the GPU reads the rows in place:
   **8%** faster conversation, **10%** prose and **11%** faster on a 32K-token read (Qwen4-35B-A3B at the 80 GB split,
   [#53](https://github.com/SuperDistance/basalt-rtx-spark/pull/53)). `--ple-io vram` copies the table into the GPU's
-  share and decodes its rows there: the same text and speed as `ram`, and the engine holds 0.5 GiB of RAM after load
-  instead of 11.2. `setup.cmd` picks `vram` when the GPU's share holds the table beside every expert with 24 GiB to
-  spare, else `ram` when 16 GiB of RAM is left beside it, else the SSD; at the 96 GB split, Flash-Next's table fits
-  neither and is read from the SSD.
+  share and decodes its rows there: the same text and speed as `ram`, with the table's 10.7 GiB out of RAM. `setup.cmd`
+  picks `vram` when the GPU's share holds the table beside every expert with 24 GiB to spare, else `ram` when 16 GiB of
+  RAM is left beside it, else the SSD; at the 96 GB split, Flash-Next's table fits neither and is read from the SSD.
   [Pull request](https://github.com/SuperDistance/basalt-rtx-spark/pull/66)
+- **No pinned copy of experts that are already on the GPU.** Without a budget the engine page-locks a RAM copy of
+  experts of up to 45% of RAM, the tier it serves experts from when the GPU cannot hold them all. At the 96 GB split
+  every expert of both models is on the GPU, yet the copy took 8.8–9.2 GiB of Windows' 32. Where the GPU's share holds
+  every expert with 16 GiB to spare, `setup.cmd` caps it at 1 GiB (`--resident-budget-gib 1`): the engine's working set
+  falls from 14–16 to 6–8 GiB and Windows keeps 7–8 GiB more free, with the same text and decode within about 1%;
+  prompt reads are 1–2% slower at 16K and under 1% at 64K. [Runs](benchmarks/results/2026-12-17-n1x-pinned-copy)
 - **FP4 prompts run on BF16 activations.** The kernel widens 4-bit weights in registers for BF16 tensor-core products,
   the W4A16 approach of [Marlin](https://arxiv.org/abs/2408.11743): a 716-token prompt's first token in **0.66 s**
   instead of **1.37 s**. A smaller staging ring also keeps long FP4 prompts in one chunk, with no expert reads from
