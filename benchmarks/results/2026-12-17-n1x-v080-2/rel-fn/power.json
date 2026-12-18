@@ -1,0 +1,213 @@
+{
+ "pieces": [
+  {
+   "piece": "decode-chat",
+   "try": 1,
+   "exit": 0,
+   "start": 1797542928.4177928,
+   "end": 1797543000.2216384,
+   "busy_samples": 70,
+   "p0_share": 1.0,
+   "busy_w": 53.6,
+   "file": "decode-chat.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "decode-code",
+   "try": 1,
+   "exit": 0,
+   "start": 1797543132.0953128,
+   "end": 1797543244.952604,
+   "busy_samples": 110,
+   "p0_share": 1.0,
+   "busy_w": 54.1,
+   "file": "decode-code.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "decode-file_edit",
+   "try": 1,
+   "exit": 0,
+   "start": 1797543371.6916301,
+   "end": 1797543443.0188885,
+   "busy_samples": 70,
+   "p0_share": 1.0,
+   "busy_w": 56.0,
+   "file": "decode-file_edit.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "decode-json",
+   "try": 1,
+   "exit": 0,
+   "start": 1797543569.80493,
+   "end": 1797543625.427207,
+   "busy_samples": 54,
+   "p0_share": 1.0,
+   "busy_w": 55.7,
+   "file": "decode-json.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "decode-math",
+   "try": 1,
+   "exit": 0,
+   "start": 1797543757.1901891,
+   "end": 1797543856.335618,
+   "busy_samples": 97,
+   "p0_share": 1.0,
+   "busy_w": 54.3,
+   "file": "decode-math.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "decode-prose",
+   "try": 1,
+   "exit": 0,
+   "start": 1797543988.2241192,
+   "end": 1797544120.5721824,
+   "busy_samples": 130,
+   "p0_share": 0.992,
+   "busy_w": 53.5,
+   "file": "decode-prose.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "decode-reasoning",
+   "try": 1,
+   "exit": 0,
+   "start": 1797544247.401649,
+   "end": 1797544402.8049521,
+   "busy_samples": 152,
+   "p0_share": 1.0,
+   "busy_w": 53.5,
+   "file": "decode-reasoning.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "decode-summarization",
+   "try": 1,
+   "exit": 0,
+   "start": 1797544529.6243913,
+   "end": 1797544569.7300718,
+   "busy_samples": 39,
+   "p0_share": 1.0,
+   "busy_w": 57.4,
+   "file": "decode-summarization.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "prefill-2000",
+   "try": 1,
+   "exit": 0,
+   "start": 1797544696.5466716,
+   "end": 1797544706.8445306,
+   "busy_samples": 10,
+   "p0_share": 0.9,
+   "busy_w": 57.8,
+   "file": "prefill-2000.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "prefill-8000",
+   "try": 1,
+   "exit": 0,
+   "start": 1797545743.7441006,
+   "end": 1797545770.1934013,
+   "busy_samples": 26,
+   "p0_share": 0.962,
+   "busy_w": 60.6,
+   "file": "prefill-8000.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "prefill-16000",
+   "try": 1,
+   "exit": 0,
+   "start": 1797545902.2001777,
+   "end": 1797545949.6833556,
+   "busy_samples": 47,
+   "p0_share": 0.979,
+   "busy_w": 59.1,
+   "file": "prefill-16000.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "prefill-32000",
+   "try": 1,
+   "exit": 0,
+   "start": 1797546071.4148612,
+   "end": 1797546160.417989,
+   "busy_samples": 87,
+   "p0_share": 0.989,
+   "busy_w": 59.5,
+   "file": "prefill-32000.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "prefill-64000",
+   "try": 1,
+   "exit": 0,
+   "start": 1797546282.1661425,
+   "end": 1797546455.2520404,
+   "busy_samples": 171,
+   "p0_share": 0.988,
+   "busy_w": 58.5,
+   "file": "prefill-64000.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "concurrency-1",
+   "try": 1,
+   "exit": 0,
+   "start": 1797546577.0582814,
+   "end": 1797546774.5979261,
+   "busy_samples": 195,
+   "p0_share": 0.995,
+   "busy_w": 52.3,
+   "file": "concurrency-1.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "concurrency-2",
+   "try": 1,
+   "exit": 0,
+   "start": 1797546896.4607816,
+   "end": 1797547060.302305,
+   "busy_samples": 161,
+   "p0_share": 1.0,
+   "busy_w": 54.1,
+   "file": "concurrency-2.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "concurrency-3",
+   "try": 1,
+   "exit": 0,
+   "start": 1797547182.1421068,
+   "end": 1797547326.6602871,
+   "busy_samples": 142,
+   "p0_share": 1.0,
+   "busy_w": 54.9,
+   "file": "concurrency-3.try1.json",
+   "kept": true
+  },
+  {
+   "piece": "concurrency-4",
+   "try": 1,
+   "exit": 0,
+   "start": 1797547448.4250536,
+   "end": 1797547582.6858218,
+   "busy_samples": 132,
+   "p0_share": 1.0,
+   "busy_w": 54.8,
+   "file": "concurrency-4.try1.json",
+   "kept": true
+  }
+ ],
+ "kept_min_p0_share": 0.9,
+ "kept_busy_w_range": [
+  52.3,
+  60.6
+ ]
+}
