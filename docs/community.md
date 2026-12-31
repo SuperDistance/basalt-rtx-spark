@@ -7,7 +7,7 @@ the rows compare with the DGX Spark (GB10) and desktop rows below. For a full se
 
 ## Share a run from an RTX Spark laptop
 
-1. In your release folder (v0.8.0-rtx-spark.3 or later), stop the server: Ctrl+C in its window.
+1. In your release folder (v0.12.0-rtx-spark.1 or later), press Ctrl+C in the server window to stop it.
 2. Double-click `bench.cmd`. The first time it asks for the name to show with your run (your GitHub user name is best).
    It runs `basalt-bench --community` on the model `setup.cmd` set up, logs the GPU's power beside it, and saves
    everything in `bench-results\`.
@@ -19,6 +19,12 @@ A bot checks the row within a minute or two and replies: the same checks a pull 
 this repository, plausible numbers, one run per setup). A maintainer then adds it to the table with the `add-to-table`
 label, as a commit credited to you. Edit the post to fix a row; the bot checks it again. Running `bench.cmd` again on the
 same laptop updates your row instead of adding one.
+
+On RTX Spark, the driver can leave the GPU power limit blank. `bench.cmd` samples GPU draw every second at
+50% utilization or above. It needs five valid samples. The first run uses the 95th percentile rounded to 5 W
+as the setup label. Later runs keep the label and give each run's measured 95th percentile in the notes.
+Only share the result in `bench-results\<timestamp>.json`. The native subfolder contains an intermediate row.
+For a local run that leaves the clipboard and browser alone, use `bench.cmd --no-open`.
 
 For a fair number: plugged in, Windows' power mode on Best performance, nothing else using the GPU, and the pack fully
 on the GPU (the 96 GB GPU share for Flash-Next on 128 GB; Qwen4-35B-A3B on 64 GB). The bench refuses a row when experts
