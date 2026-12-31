@@ -450,7 +450,8 @@ class Router(RouterQueue, RouterStatus):
             if not wake and wait_s > 0 and busy and not (self.stopping or self._sleep_control or self._unloading):
                 self._sleep_control = True              # arrivals get a 503 while the requests already in finish
                 try:
-                    self.cv.wait_for(lambda: self.stopping or not (self.running or self.queue or self.swap), wait_s)
+                    self.cv.wait_for(lambda: self.stopping or not (
+                        self.swap or self.running or self.queue or self._unloading), wait_s)
                 finally:
                     self._sleep_control = False
                     self.cv.notify_all()
