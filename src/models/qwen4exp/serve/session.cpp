@@ -705,11 +705,11 @@ Result Session::set_history(const int32_t* tokens, int64_t n) {
 void Session::prefill_from(int64_t pos, int64_t end, bool pictures) {
     read_from_ = pos;
     read_pictures_ = pictures;
-    const int64_t streamed = basalt::prefill::Prefill::stream_all_min_rows();
-    alone_rows_ = alone_part_rows(e_.read_cap(), integrated_, pos, end, pictures, streamed);
+    const int64_t minimum = prompt_chunk_floor(basalt::prefill::Prefill::expert_chunk_floor(), e_.o.short_read);
+    alone_rows_ = alone_part_rows(e_.read_cap(), integrated_, pos, end, pictures, minimum);
     split_mtp_ = integrated_ && e_.o.batch > 1 && e_.mtp_on && pos == 0 && !pictures && !e_.multi_gpu &&
                  !e_.turns && !e_.tp.active && e_.read_cap() >= kBetweenRows &&
-                 split_mtp_chunks(end, kBetweenRows, streamed) && experts_all_resident();
+                 split_mtp_chunks(end, kBetweenRows, minimum) && experts_all_resident();
 }
 
 // While other slots decode, a prompt reads in chunks on the serving thread and their windows run between the chunks (as
