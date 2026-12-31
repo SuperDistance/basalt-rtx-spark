@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.cold_join import native_activity, overlap
+from benchmarks.cold_join import native_activity, overlap, verified_schedule
 
 
 def trace(path: Path, *spans, dropped=0):
@@ -24,6 +24,7 @@ def test_overlap_excludes_earlier_admissions_partial_windows_and_the_gaps(tmp_pa
     result = overlap(before, after)
     assert result["overlapped_windows"] == 2
     assert result["prefill_chunks"] == 2
+    assert result["between_chunk_windows"] == 1
     assert result["chunk_jobs"] == 1
     assert result["trace_dropped"] == 1
 
@@ -43,3 +44,19 @@ def test_read_and_draft_counts_use_the_native_request_summary():
     assert (counts["drafts_accepted"], counts["drafts_offered"]) == (9, 11)
     assert not native_activity(log, 17)["cold_read_verified"]
     assert not native_activity(log.replace("16664 read", "9 of 16664 read"), 16664)["cold_read_verified"]
+
+
+def test_interleaved_mtp_cannot_pass_as_concurrent_prefill(tmp_path):
+    before = trace(tmp_path / "before.json", ("batch_window", 1, 4))
+    after = trace(tmp_path / "after.json", ("prefill_chunk", 30, 12), ("prefill_chunk", 10, 8),
+                  ("batch_window", 5, 2), ("batch_window", 16, 3), ("batch_window", 19, 4),
+                  ("batch_window", 29, 5), ("batch_window", 45, 2))
+    result = overlap(before, after)
+    assert (result["between_chunk_windows"], result["overlapped_windows"]) == (1, 0)
+    assert not verified_schedule(result, "cold-join")
+    assert not verified_schedule(dict(result, drafts_offered=0), "interleaved-join")
+    assert verified_schedule(dict(result, drafts_offered=7), "interleaved-join")
+    assert not verified_schedule(dict(result, drafts_offered=7, trace_dropped=1), "interleaved-join")
+    shared = dict(result, chunk_jobs=2, overlapped_windows=5, between_chunk_windows=0, drafts_offered=7)
+    assert verified_schedule(shared, "cold-join")
+    assert not verified_schedule(shared, "interleaved-join")

@@ -81,11 +81,14 @@ def overlap(before, after):
                 if e["ph"] == "X" and e["name"] == name and e["ts"] >= boundary and e["dur"] > 0]
 
     chunks, windows = intervals("prefill_chunk"), intervals("batch_window")
+    chunks.sort()
     shared = [(a, b) for a, b in chunks if any(a <= c and d <= b for c, d in windows)]
+    gaps = [(b, c) for (_, b), (c, _) in zip(chunks, chunks[1:]) if b < c]
     return {
         "trace_before": Path(before).name, "trace_after": Path(after).name,
         "trace_dropped": current["otherData"]["dropped"] - prior["otherData"]["dropped"],
         "chunk_jobs": len(shared), "prefill_chunks": len(chunks),
+        "between_chunk_windows": sum(any(a <= c and d <= b for a, b in gaps) for c, d in windows),
         "overlapped_windows": sum(any(a <= c and d <= b for a, b in shared) for c, d in windows),
     }
 
@@ -101,6 +104,14 @@ def native_activity(log, prompt_tokens):
         "kv_growth_observed": bool(re.search(r"elastic KV: \d+ cells backed \(\+", log)),
         "separate_prompt_scratch_observed": "of memory of its own and lends no cache slot" in log,
     }
+
+
+def verified_schedule(result, scenario):
+    if result["trace_dropped"] != 0:
+        return False
+    if scenario == "interleaved-join":
+        return result["between_chunk_windows"] > 0 and result["drafts_offered"] > 0
+    return result["overlapped_windows"] > 0 and result["chunk_jobs"] > 0
 
 
 def short_during_prefill(engine, short, long):
@@ -135,12 +146,14 @@ def main():
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="New directory for this arm")
-    parser.add_argument("--scenario", choices=("cold-join", "short-during-prefill"), default="cold-join")
+    parser.add_argument("--scenario", choices=("cold-join", "interleaved-join", "short-during-prefill"), default="cold-join")
     parser.add_argument("engine_args", nargs=argparse.REMAINDER, help="Additional native options after --")
     args = parser.parse_args()
     extra = args.engine_args[1:] if args.engine_args[:1] == ["--"] else args.engine_args
+    # With MTP the scheduler runs windows between chunks. The simultaneous read has its own test.
+    spec = "0" if args.scenario == "cold-join" else "8"
     native = ["--model", str(args.model.resolve()), "--gpu", "0", "--max-running", "4", "--max-context", "262144",
-              "--kv", "int8", "--spec", "8", *extra]
+              "--kv", "int8", "--spec", spec, *extra]
     fixtures = ROOT / "data/bench"
     short = list(map(int, (fixtures / "struct.ids").read_text().strip().split(",")))
     head, body, tail = [list(map(int, line.split(","))) for line in (fixtures / "prefill.ids").read_text().splitlines()]
@@ -176,8 +189,8 @@ def main():
                             and result["short_output_tokens"] == 16 and result["long_output_tokens"] == 32)
     else:
         result.update(native_activity(lines, result["prompt_tokens"]))
-        result["passed"] = bool(result["cold_read_verified"] and result["overlapped_windows"] > 0
-                                and result["chunk_jobs"] > 0 and result["trace_dropped"] == 0
+        result["scenario"] = args.scenario
+        result["passed"] = bool(result["cold_read_verified"] and verified_schedule(result, args.scenario)
                                 and result["output_tokens"] == 32
                                 and all(r["tokens_before_join"] >= 16 and r["tokens_during_join_prefill"] > 0
                                         and r["active_past_join_ttft"] and r["output_tokens"] == 768
