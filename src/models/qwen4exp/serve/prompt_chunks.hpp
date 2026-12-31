@@ -16,6 +16,14 @@ inline int alone_part_rows(int64_t cap, bool integrated, int64_t from, bool pict
     return 65536;
 }
 
+/// Keep short reads whole. Only halve the grid if no new cut would put the tail below the streamed expert
+/// threshold. An existing short tail stays on its path.
+inline bool split_mtp_chunks(int64_t rows, int width, int minimum) {
+    if (rows < 2 * width) return false;
+    const int tail = (int) (rows % width);
+    return tail <= width / 2 || tail >= width / 2 + minimum;
+}
+
 inline bool can_overlap_ple(program::GpuMode mode, uint64_t resident_bytes, uint64_t pinned_bytes,
                             int64_t backed_slots, int64_t loan_and_kv_slots) {
     return mode == program::GpuMode::One && resident_bytes > 0 && pinned_bytes == resident_bytes &&

@@ -202,6 +202,11 @@ full 4,096, 8,192 or 16,384-token chunk. A shorter tail stays with its neighbor.
 prefixes and media requests keep the 65,536-token grid with its 16,384-token minimum. In particular, a
 restored prefix can shift a cut into an attention tile and change the next token.
 
+With MTP active, the same single integrated GPU alternates the prompt read with rounds of decode.
+For fully resident cold text of at least 16,384 rows with a prefill cap of 8,192 or more, the engine
+halves the 8,192-row grid so other slots can return tokens sooner. It keeps the wider grid if a cut would leave
+fewer than 2,048 rows in the final chunk. Any existing short tail stays the same size.
+
 A model whose cost a row is not smooth in a window's rows has its rounds shaped by what they measured (`measured_rounds`,
 `batch_plan.hpp`); every other model keeps one group up to its row limit and drafts every round. When the model also reports
 its routed experts (`routed_experts`), `DraftCost` fits `t(R) = a + b R + c U(R)` (where `U(R)` is expected unique experts

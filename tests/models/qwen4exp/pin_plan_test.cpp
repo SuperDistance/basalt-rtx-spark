@@ -28,6 +28,19 @@ static void check_prompt_chunks() {
     }
     for (int cap : {0, 1024, 2048, 4095, 6144, 12288, 32768, 65536})
         check(alone_part_rows(cap, true, 0, false) == 65536, "other widths keep the wide grid");
+    using basalt::models::qwen4exp::serve::split_mtp_chunks;
+    for (int rows : {0, 8192, 12288, 16383})
+        check(!split_mtp_chunks(rows, 8192, 2048), "a short read stays whole between MTP windows");
+    check(!split_mtp_chunks(20500, 8192, 2048), "a new cut must not leave a twenty-row tail");
+    for (int tail = 0; tail < 8192; ++tail) {
+        const int rows = 16384 + tail;
+        const bool split = split_mtp_chunks(rows, 8192, 2048);
+        const int last = (rows - 1) % (split ? 4096 : 8192) + 1;
+        if ((last < 2048 && last != tail) || (!split && (tail <= 4096 || tail >= 6144))) {
+            check(false, "halving the grid must preserve the expert path of every tail");
+            break;
+        }
+    }
     using basalt::program::GpuMode;
     check(can_overlap_ple(GpuMode::One, 1000, 1000, 2100, 2100), "the pinned copy covers the loan and KV tail");
     check(!can_overlap_ple(GpuMode::One, 1000, 999, 2100, 2100), "a partially registered copy keeps one pass");

@@ -34,7 +34,7 @@ public:
     int prefill_running_min_rows() const override;
     /// Beside the rounds while Engine::read_beside_ok holds (checked at every chunk), else between them.
     int prefill_beside_rows() const override;
-    void prefill_from(int64_t pos, bool pictures) override { read_from_ = pos; read_pictures_ = pictures; }
+    void prefill_from(int64_t pos, int64_t end, bool pictures) override;
     bool prefill_beside_paced() const override { return false; }
     void beside_service() override { e_.mail_.service(); }
     int64_t prefill_between_min_rows() const override;
@@ -200,6 +200,7 @@ private:
     }
     int64_t read_from_ = INT64_MAX;   ///< prefill_from (a picture before it keeps the read between the windows)
     bool read_pictures_ = false;      ///< prefill_from: the request brings pictures, which keep it there too
+    bool split_mtp_ = false;          ///< halve the grid between rounds for this read
     /// Engine::read_beside_ok for this slot's read; else `why`.
     bool beside_ok(std::string& why) const;
     /// A chunk of this slot's read on the read's worker, beside the windows (Engine::slot_read_beside).
