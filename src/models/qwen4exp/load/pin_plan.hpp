@@ -85,6 +85,14 @@ inline uint64_t resident_copy_target(uint64_t complement, uint64_t budget, uint6
     return std::min(complement, resident_arena_budget(budget, room, pin));
 }
 
+/// Upper bound on the host copy. A plain file mapping owns no arena. A fully covered integrated
+/// card with the automatic budget skips that arena as well (resident_load).
+inline uint64_t host_expert_bound(uint64_t bytes, bool mapped, bool resident, uint64_t budget, bool skip_copy) {
+    if (!mapped) return bytes;
+    if (!resident || skip_copy) return 0;
+    return budget ? std::min(bytes, budget) : bytes;
+}
+
 struct PinBytes {
     uint64_t experts = 0, checkpoints = 0;
     uint64_t total() const { return experts + checkpoints; }
@@ -145,6 +153,13 @@ inline int64_t max_auto_prefill_chunk(size_t card_count, bool experts_in_vram, b
     return card_count <= 1 && experts_in_vram
                ? (stq_dequant ? 32768 : 16384)
                : max_blob > (3u << 19) ? 65536 : (stq_dequant ? 32768 : 16384);
+}
+
+/// What must stay free next to a device table, including the buffers and KV allocated later.
+inline uint64_t ple_keep_free(uint64_t experts, uint64_t reserve) {
+    constexpr uint64_t extra = 4ull << 30;
+    if (reserve > UINT64_MAX - extra || experts > UINT64_MAX - extra - reserve) return UINT64_MAX;
+    return experts + reserve + extra;
 }
 
 /// Extra physical RAM and OS commit margin preserved when auto-selecting in-memory PLE storage on an integrated GPU.

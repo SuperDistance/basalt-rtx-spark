@@ -7,6 +7,7 @@
 
 #include "basalt/models/qwen4exp/kernels/ngram.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -29,6 +30,16 @@ const PleDev* ple_dev_get(const PleTable& table, const PleConsts& consts, std::s
 /// Rows of T tokens into `out` (T x 16 x hd floats, head-slowest per token, as PleTable::gather_batch).  Token t's
 /// predecessors are prev2 (oldest first) followed by tokens[0 .. t).
 void ple_dev_gather(const PleDev& d, const int32_t* tokens, const int32_t* prev2, int T, float* out, void* stream);
+
+/// Persistent gather buffers beside the device copy, shared by the dry run and the allocator.
+inline constexpr std::size_t kPleSlotTokens = 1024;
+inline constexpr int kPleSlots = 10;
+inline constexpr uint64_t ple_dev_scratch_bytes(uint64_t width) {
+    return kPleSlots * kPleSlotTokens * (PLE_N_HEADS * sizeof(uint32_t) + width * sizeof(float));
+}
+inline constexpr bool ple_dev_fits(uint64_t free, uint64_t keep, uint64_t table, uint64_t scratch) {
+    return free >= keep && free - keep >= table && free - keep - table >= scratch;
+}
 
 /// `--ple-io vram`: copies the table (open in the mapped mode, not held in RAM) into device memory on the current card
 /// when at least `keep_free` bytes of the card stay free beside it, and hands the table a gather that decodes its rows

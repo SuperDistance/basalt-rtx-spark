@@ -159,19 +159,17 @@ cudaError_t set_dev(PleDev& d, const PleHostView& v, const PleConsts& consts, co
 
 // --ple-io vram's host gathers: a few streams with device buffers, made with the copy so that a gather never allocates
 // once the expert cache has taken the card's free memory.  A prompt read gathers on up to 8 threads at once; a caller
-// past the slots waits for one.  Each slot takes kSlotTokens tokens a pass.
-constexpr size_t kSlotTokens = 1024;
-constexpr int kSlots = 10;
+// past the slots waits for one.  Each slot takes kPleSlotTokens tokens a pass.
 struct VramSlot {
     cudaStream_t stream = nullptr;
-    uint32_t* ids = nullptr;   // kSlotTokens x 16
-    float* out = nullptr;      // kSlotTokens x 16 x hd
+    uint32_t* ids = nullptr;   // kPleSlotTokens x 16
+    float* out = nullptr;      // kPleSlotTokens x 16 x hd
 };
 struct VramTable final : PleTable::DeviceGather {
     int card = -1;
     PleDev d;
     uint8_t* storage = nullptr;
-    VramSlot slots[kSlots];
+    VramSlot slots[kPleSlots];
     std::mutex mu;
     std::condition_variable cv;
     std::vector<VramSlot*> available;
@@ -203,8 +201,8 @@ bool VramTable::gather(const uint32_t* rows, size_t n_tokens, float* out, std::s
         available.pop_back();
     }
     cudaError_t e = cudaSuccess;
-    for (size_t t0 = 0; e == cudaSuccess && t0 < n_tokens; t0 += kSlotTokens) {
-        const size_t n = std::min(kSlotTokens, n_tokens - t0) * PLE_N_HEADS;
+    for (size_t t0 = 0; e == cudaSuccess && t0 < n_tokens; t0 += kPleSlotTokens) {
+        const size_t n = std::min(kPleSlotTokens, n_tokens - t0) * PLE_N_HEADS;
         e = cudaMemcpyAsync(s->ids, rows + t0 * PLE_N_HEADS, n * sizeof(uint32_t), cudaMemcpyHostToDevice, s->stream);
         if (e != cudaSuccess) break;
         ple_dev_rows_kernel<<<(unsigned) n, PLE_HEAD_DIM, 0, s->stream>>>(d, s->ids, s->out);
@@ -278,14 +276,14 @@ bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t kee
     if (!view_fits(v, why)) return false;
     const auto t0 = std::chrono::steady_clock::now();
     const uint64_t bytes = v.n_rows * (uint64_t) v.row_bytes;
-    const uint64_t slot_bytes = (uint64_t) kSlots * kSlotTokens * PLE_N_HEADS * (sizeof(uint32_t) + (uint64_t) v.hd * sizeof(float));
+    const uint64_t slot_bytes = ple_dev_scratch_bytes((uint64_t) v.hd * PLE_N_HEADS);
     size_t free_b = 0, total_b = 0;
     if (basalt::core::gpu_mem_info(&free_b, &total_b) != cudaSuccess) {
         cudaGetLastError();
         why = "the card's free memory could not be read";
         return false;
     }
-    if (free_b < keep_free || free_b - keep_free < bytes || free_b - keep_free - bytes < slot_bytes) {
+    if (!ple_dev_fits(free_b, keep_free, bytes, slot_bytes)) {
         char buf[256];
         std::snprintf(buf, sizeof buf, "the card has %.1f GiB free; the %.1f GiB table needs %.1f GiB beside it for the "
                       "experts, the KV and the reserve", (double) free_b / (1ull << 30), (double) bytes / (1ull << 30),
@@ -314,8 +312,8 @@ bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t kee
     if (e != cudaSuccess) return fail(e, "the table's copy to the card");
     for (auto& s : hold->slots) {
         e = cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking);
-        if (e == cudaSuccess) e = cudaMalloc((void**) &s.ids, kSlotTokens * PLE_N_HEADS * sizeof(uint32_t));
-        if (e == cudaSuccess) e = cudaMalloc((void**) &s.out, kSlotTokens * PLE_N_HEADS * (size_t) v.hd * sizeof(float));
+        if (e == cudaSuccess) e = cudaMalloc((void**) &s.ids, kPleSlotTokens * PLE_N_HEADS * sizeof(uint32_t));
+        if (e == cudaSuccess) e = cudaMalloc((void**) &s.out, kPleSlotTokens * PLE_N_HEADS * (size_t) v.hd * sizeof(float));
         if (e != cudaSuccess) return fail(e, "the gather's buffers");
         hold->available.push_back(&s);
     }

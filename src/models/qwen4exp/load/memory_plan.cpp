@@ -4,6 +4,8 @@
 // pack's metadata and small sections.
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/elastic_kv.hpp"
+#include "basalt/core/gpu_mem_info.hpp"
+#include "basalt/models/qwen4exp/kernels/ple_dev.hpp"
 #include "basalt/core/exact_slots.hpp"
 #include "basalt/core/expert_cache.hpp"
 #include "basalt/core/ram_load.hpp"
@@ -649,6 +651,33 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     p.host.pinned += embd;   // the embedding, mapped
     const core::NativeHead::Form& head_form = k.head_form;
     c.weights += core::cuda_malloc_bytes(head_form.bytes());
+    // Account for the table before sizing the expert slots, as the load does. On a small integrated
+    // device, an unsuccessful device copy must not imply a host allocation the machine cannot hold.
+    const bool integrated = n_cards == 1 && core::current_device_integrated();
+    const uint64_t ple = tensor_bytes(tensors, "per_layer_token_embd.weight");
+    if (ple > 0) {
+        const uint64_t room = c.free > c.weights ? c.free - c.weights : 0;
+        generate::AutoPleInputs ap;
+        ap.integrated = integrated;
+        ap.table_bytes = ple;
+        ap.expert_bytes = experts_bytes;
+        ap.carveout_free = room;
+        ap.ram_available = ask.host_available;
+        ap.ram_reserve = (uint64_t) r.ram_reserve_mib << 20;
+        if (integrated) ap.commit_available = platform::available_commit();
+        const bool ram = generate::auto_ple_in_ram(ap);
+        p.host.ple_mode = !o.ple_io_given && ram ? "ram" : ask.req.ple_io;
+        if (p.host.ple_mode == "vram") {
+            const uint64_t scratch = kernels::ple_dev_scratch_bytes(g.n_embd);
+            if (kernels::ple_dev_fits(room, generate::ple_keep_free(experts_bytes, c.reserve), ple, scratch)) {
+                c.weights += core::cuda_malloc_bytes(ple);
+                c.workspace += scratch;
+            } else {
+                p.host.ple_mode = !integrated || ram ? "ram" : "direct";
+            }
+        }
+        if (p.host.ple_mode == "ram") p.host.ple = ple;
+    }
     // the block drafter when speculation is on
     const bool dflash2 = k.dflash2;
     if (dflash2) {
@@ -700,8 +729,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
                 c.workspace += b.vram;
             }
         }
-        const uint64_t ple = ask.req.ple_io == "ram" ? tensor_bytes(tensors, "per_layer_token_embd.weight") : 0;
-        c.workspace += core::pin_mapping_bytes(p.host.pinned + ple);
+        c.workspace += core::pin_mapping_bytes(p.host.pinned + p.host.ple);
     }
 
     // what the start allocates after the cache, beside the reserve: cache_size's late terms, from the same functions
@@ -756,6 +784,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
                                                     : 0;
     if (!split) {   // the host bytes the server locks after the cache (pin_plan.hpp): the RAM copy of the experts and the checkpoints
         generate::PinFacts pf;
+        pf.integrated = integrated;
         pf.experts_in_ram = r.resident_cpu_experts;
         pf.pin = r.resident_pin;
         pf.expert_bytes = experts_bytes;
@@ -851,18 +880,23 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
         }
     }
 
-    // the host: the experts the cards do not hold once the full context's KV has taken its slots run from RAM, from a
-    // page-locked copy the start sizes up to the whole expert set (the cache's complement, the prompt path's loans and the
-    // adaptive swaps' spares); the start refuses a machine whose RAM cannot hold every expert (weights)
+    // The CPU count is for a full context. The host copy is chosen at load, before the KV grows.
     p.host.experts = n_experts - on_gpus_full;
-    p.host.expert_bytes = experts_bytes;
+    const bool skip_copy = integrated && !r.resident_budget_given && !p.cards.empty() &&
+                           p.cards.front().experts == n_experts && !k.profile_blobs.empty();
+    p.host.expert_bytes = generate::host_expert_bound(experts_bytes, r.mmap_experts, r.resident_cpu_experts,
+                                                     r.resident_budget, skip_copy);
     p.host.pinned += checkpoints + peer_prompt.host;
-    if (const uint64_t ple = tensor_bytes(tensors, "per_layer_token_embd.weight"); ple > 0) {
-        p.host.ple_mode = ask.req.ple_io;
-        if (ask.req.ple_io == "ram") p.host.ple = ple;
-    }
     p.host.available = ask.host_available;
 
+    if (p.why.empty() && p.host.ple && ask.host_available) {
+        // Only the mandatory host allocations count here. The mapped resident copy can shrink.
+        const uint64_t room = core::ram_tier_room(ask.host_available, (uint64_t) r.ram_reserve_mib << 20, true);
+        const uint64_t buffers = p.host.pinned + p.host.pageable + (r.mmap_experts ? 0 : experts_bytes);
+        if (room < buffers || room - buffers < p.host.ple)
+            p.why = "the n-gram table needs " + std::to_string(p.host.ple >> 20) +
+                    " MiB of RAM beside the other buffers and reserve. Use --ple-io direct";
+    }
     if (p.why.empty() && !r.mmap_experts && experts_bytes > ask.host_available) {
         p.why = "the experts need " + std::to_string(experts_bytes >> 30) + " GiB of RAM, " +
                 std::to_string(ask.host_available >> 30) + " GiB is available";

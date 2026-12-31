@@ -10,7 +10,7 @@
 "  --ple-io direct|ram|vram  n-gram table reads. direct (default): 4 KiB SSD\n"
 "                       reads, the table stays out of the engine's memory; ram: mmap with the whole table locked in RAM at start;\n"
 "                       vram: the table copied to the GPU when it fits there beside every expert, its rows decoded on the GPU\n"
-"                       and no RAM taken; otherwise as ram (models whose table rows have a GPU decode)\n"
+"                       and no RAM taken. Falls back to ram, then direct on an integrated GPU short of RAM\n"
 "  --ple-row-cache N    bounded cache of fetched n-gram rows (default 1048576; 0 = off)\n"
 "  --ple-inflight N     outstanding SSD reads (default 256)\n"
 "  --ple-delay-us U     fault injection: each row read completes no earlier than U us\n"

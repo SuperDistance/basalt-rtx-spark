@@ -42,27 +42,30 @@ int vision(Context& context) {
     float* ple_emb_dev = nullptr;
     float* ple_scratch = nullptr;
     if (has_ple) {
-        if (!o.ple_io_given && basalt::core::current_device_integrated()) {
-            const uint64_t table_b = basalt::kernels::PleTable::table_bytes(o.model);
+        const uint64_t experts = *context.expert_total_bytes;
+        const bool integrated = basalt::core::current_device_integrated();
+        const uint64_t table_b = integrated && (!o.ple_io_given || o.ple_io == "vram")
+                                     ? basalt::kernels::PleTable::table_bytes(o.model) : 0;
+        const auto ram_fits = [&] {
             size_t own_free = 0, own_total = 0;
             if (!basalt::core::nvml_device_memory(own_free, own_total)) own_free = 0;
             AutoPleInputs ap;
             ap.integrated = true;
-            ap.ple_io_given = o.ple_io_given;
             ap.table_bytes = table_b;
-            ap.expert_bytes = context.expert_total_bytes != nullptr ? *context.expert_total_bytes : 0;
+            ap.expert_bytes = experts;
             ap.carveout_free = own_free;
             ap.ram_available = basalt::platform::available_memory();
             ap.commit_available = basalt::platform::available_commit();
             ap.ram_reserve = basalt::platform::ram_reserve();
-            if (auto_ple_in_ram(ap)) {
-                o.ple_io = "ram";
-                basalt::log::info("basalt generate", "n-gram table: auto-selected --ple-io ram on integrated GPU (%.2f GiB)",
-                                  (double) table_b / 1073741824.0);
-            }
+            return auto_ple_in_ram(ap);
+        };
+        if (!o.ple_io_given && integrated && ram_fits()) {
+            o.ple_io = "ram";
+            basalt::log::info("basalt generate", "n-gram table: auto-selected --ple-io ram on integrated GPU (%.2f GiB)",
+                              (double) table_b / 1073741824.0);
         }
         basalt::kernels::PleIoOptions pio;
-        // vram maps the table and copies it to the card below; if the card has no room it is held in RAM as with ram
+        // vram maps the table and copies it to the card below; on a tight integrated device the file is the last fallback
         const bool want_vram = o.ple_io == "vram";
         pio.mode = o.ple_io == "ram" || want_vram ? basalt::kernels::PleIo::Mmap : basalt::kernels::PleIo::Direct;
         pio.lock = o.ple_io == "ram";
@@ -92,13 +95,16 @@ int vision(Context& context) {
         if (want_vram) {
             // the card keeps room beside the table for every expert, the reserve and 4 GiB for the KV and the buffers
             // that load after the cache: the table is not worth an expert moved off the card
-            const uint64_t experts = context.expert_total_bytes ? *context.expert_total_bytes : 0;
-            const uint64_t keep_free = experts + ((uint64_t) std::max(o.vram_reserve_mib, 0) << 20) + (4ull << 30);
+            const uint64_t keep_free = ple_keep_free(experts, (uint64_t) std::max(o.vram_reserve_mib, 0) << 20);
             std::string why;
             if (!basalt::kernels::ple_dev_hold_in_vram(ple_table, ple_consts, keep_free, why)) {
-                basalt::log::warn("basalt generate", "--ple-io vram: %s. The n-gram table is held in RAM instead "
-                                  "(--ple-io ram)", why.c_str());
-                pio.lock = true;
+                pio.lock = !integrated || ram_fits();
+                o.ple_io = pio.lock ? "ram" : "direct";
+                if (!pio.lock) {
+                    pio.mode = basalt::kernels::PleIo::Direct;
+                    pio.keepalive_ms = 40.0;
+                }
+                basalt::log::warn("basalt generate", "--ple-io vram: %s. Using --ple-io %s instead", why.c_str(), o.ple_io.c_str());
                 if (!ple_table.open(o.model, err, pio)) return fatal_start_error(err);
             }
         }
