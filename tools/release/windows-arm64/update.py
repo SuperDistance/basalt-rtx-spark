@@ -5,8 +5,8 @@ in (or shares them) and asks whether to clean this folder up or leave it.
     python update.py            show this version and the latest ones, ask which to install
     python update.py --check    print whether a newer release is out (exit 0) or not (exit 1); change nothing
     python update.py --notice   start.cmd's once-a-day line when a newer release is out; silent otherwise
-    python update.py --pre      also offer pre-releases
-    python update.py --yes      install the newest without asking
+    python update.py --pre      include pre-releases in checks and unattended upgrades
+    python update.py --yes      install the latest stable release without asking (add --pre for previews)
 """
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 import sys
+import tempfile
 import time
 import urllib.request
 import zipfile
@@ -50,7 +50,7 @@ def releases(timeout: float = 20) -> list[dict]:
         tag = rel.get("tag_name", "")
         assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
         name = f"basalt-{tag}-windows-arm64.zip"
-        if rel.get("draft") or name not in assets:
+        if rel.get("draft") or name not in assets or not re.fullmatch(r"v[0-9][0-9A-Za-z._+-]*", tag):
             continue
         out.append({"tag": tag, "pre": bool(rel.get("prerelease")), "title": rel.get("name") or tag,
                     "zip": assets[name], "sha": assets.get(name + ".sha256", ""), "name": name})
@@ -90,6 +90,38 @@ def download(url: str, dst: Path) -> None:
     print()
 
 
+def unpack(release: dict, dest: Path) -> None:
+    """Check the entire download in a private sibling directory before publishing the new folder."""
+    if not release["sha"]:
+        raise ValueError("No SHA-256 file is available for this release.")
+    req = urllib.request.Request(release["sha"], headers={"User-Agent": UA["User-Agent"]})
+    with urllib.request.urlopen(req, timeout=30) as data:
+        parts = data.read(4096).decode("utf-8").split()
+    if not parts or not re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+        raise ValueError("Invalid release checksum.")
+
+    with tempfile.TemporaryDirectory(dir=HERE.parent, prefix=".basalt-update-") as folder:
+        work = Path(folder)
+        archive = work / "release.zip"
+        print(f"Downloading {release['name']} ...")
+        download(release["zip"], archive)
+        with archive.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != parts[0].lower():
+                raise ValueError("The download does not match the release SHA-256.")
+        print("SHA-256 checked.")
+        with zipfile.ZipFile(archive) as z:
+            for name in z.namelist():
+                if (not name.startswith(dest.name + "/") or "\\" in name or ":" in name
+                        or ".." in name.split("/")):
+                    raise ValueError("Unexpected archive layout.")
+            z.extractall(work)
+        ready = work / dest.name
+        tag = (ready / "release.txt").read_text(encoding="utf-8").strip()
+        if not (ready / "setup.cmd").is_file() or tag != release["tag"]:
+            raise ValueError("The archive does not contain setup for the selected version.")
+        ready.rename(dest)
+
+
 def notice() -> int:
     """At most once a day: one line when a newer stable release is out. Never fails start.cmd."""
     try:
@@ -111,15 +143,17 @@ def notice() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 allow_abbrev=False)
     ap.add_argument("--check", action="store_true", help="exit 0 when a newer release is out")
     ap.add_argument("--notice", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--pre", action="store_true", help="also offer pre-releases")
+    ap.add_argument("--pre", action="store_true", help="include pre-releases in checks and unattended upgrades")
     ap.add_argument("--yes", action="store_true", help="install the newest without asking")
     a = ap.parse_args(argv)
     if a.notice:
         return notice()
-    NEXT.unlink(missing_ok=True)
+    if not a.check:
+        NEXT.unlink(missing_ok=True)
     cur = current_tag()
     try:
         rels = releases()
@@ -127,56 +161,44 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Could not read the releases from GitHub ({e}). Check the connection, or download the ZIP from "
               f"https://github.com/{REPO}/releases and run its setup.cmd.")
         return 2
-    stable = newer(rels, cur, False)
-    pre = [r for r in newer(rels, cur, True) if r["pre"]]
+    offer = newer(rels, cur, a.pre)
     print(f"\nThis install: {cur or 'an unknown release'} ({HERE})")
     if a.check:
-        offer = stable + (pre if a.pre else [])
         print(f"Newer: {offer[0]['tag']}" if offer else "This is the latest release.")
         return 0 if offer else 1
-    options = stable[:1] + pre[:1] if not a.pre else (stable[:1] + pre[:3])
-    if not stable and not a.pre:
-        options = pre[:1]
+    if a.yes:
+        options = offer[:1]
+    else:
+        stable = newer(rels, cur, False)
+        pre = [r for r in newer(rels, cur, True) if r["pre"]]
+        options = stable[:1] + (pre[:3] if a.pre else pre[:1])
+        if a.pre:
+            options.sort(key=lambda r: key(r["tag"]), reverse=True)
     if not options:
         print("This is the latest release.")
         return 0
     for i, r in enumerate(options, 1):
         print(f"  [{i}] {r['tag']}{'  (pre-release: newer, tested less)' if r['pre'] else ''}  {r['title']}")
-    pick = ask("Install which? [1, or Enter to cancel with n] ", "1", a.yes)
+    pick = ask("Install which? [Enter for 1, n to cancel] ", "1", a.yes)
     if not pick.isdigit() or not 1 <= int(pick) <= len(options):
         print("Nothing changed.")
         return 0
     r = options[int(pick) - 1]
     dest = HERE.parent / f"basalt-{r['tag']}-windows-arm64"
-    if dest.exists() and any(dest.iterdir()):
-        print(f"{dest} already exists: run its setup.cmd, or delete it and run update.cmd again.")
-        NEXT.write_text(str(dest) + "\n", encoding="utf-8")
+    if dest.parent != HERE.parent:
+        print("Unexpected release name.")
+        return 1
+    if dest.exists():
+        print(f"{dest} already exists. Check the folder and run its setup.cmd if it is complete.")
         return 0
-    zip_path = HERE.parent / r["name"]
-    print(f"Downloading {r['name']} ...")
-    download(r["zip"], zip_path)
-    if r["sha"]:
-        want = urllib.request.urlopen(urllib.request.Request(r["sha"], headers={"User-Agent": UA["User-Agent"]}),
-                                      timeout=30).read().decode("utf-8").split()[0].lower()
-        h = hashlib.sha256()
-        with open(zip_path, "rb") as f:
-            while chunk := f.read(1 << 20):
-                h.update(chunk)
-        if h.hexdigest() != want:
-            zip_path.unlink(missing_ok=True)
-            print("The download's SHA-256 does not match the release's: deleted it. Run update.cmd again.")
-            return 1
-        print("SHA-256 checked.")
-    print(f"Unpacking into {dest} ...")
-    with zipfile.ZipFile(zip_path) as z:
-        top = {n.split("/")[0] for n in z.namelist()}
-        if top != {dest.name}:
-            print(f"Unexpected archive layout ({', '.join(sorted(top))}); nothing unpacked.")
-            return 1
-        z.extractall(HERE.parent)
-    zip_path.unlink(missing_ok=True)
-    NEXT.write_text(str(dest) + "\n", encoding="utf-8")
-    print(f"Ready. Its setup.cmd runs next in a new window: it brings your models and settings over and asks whether to "
+    try:
+        unpack(r, dest)
+        # update.cmd reads this from HERE in the console code page. Keep the parent path out of the handoff.
+        NEXT.write_text(str(Path("..") / dest.name) + "\n", encoding="utf-8")
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        print(f"Could not install {r['tag']}. {exc}")
+        return 1
+    print(f"Ready in {dest}. Its setup.cmd runs next in a new window: it brings your models and settings over and asks whether to "
           f"clean this install up or leave it.")
     return 0
 

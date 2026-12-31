@@ -1,9 +1,13 @@
 """The Windows Arm64 release's upgrade path: upgrade.py (an earlier install's models and settings into a new one) and
-update.py (which release is newer)."""
+update.py (release selection, download and setup)."""
+import hashlib
 import importlib.util
+import io
 import json
 import os
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -204,3 +208,118 @@ def test_failed_repoint_keeps_the_task_target(here, tmp_path, monkeypatch):
     monkeypatch.setattr(upgrade, "delete_install", lambda *args: pytest.fail("unsafe cleanup"))
     assert upgrade.main(["--yes", "--from", str(old)]) == 0
     assert (old / "start.cmd").exists()
+
+
+@pytest.fixture
+def release_download(tmp_path, monkeypatch):
+    here = tmp_path / "previous version"
+    here.mkdir()
+    (here / "release.txt").write_text("v0.8.0-rtx-spark.2")
+    monkeypatch.setattr(update, "HERE", here)
+    monkeypatch.setattr(update, "NEXT", here / "update-next.txt")
+    tag = "v0.12.0-rtx-spark.1"
+    dest = tmp_path / f"basalt-{tag}-windows-arm64"
+    archive = tmp_path / (dest.name + ".zip")
+    rel = {"name": archive.name, "title": tag, "tag": tag, "pre": False, "zip": "https://example.org/z",
+           "sha": "https://example.org/sum"}
+    monkeypatch.setattr(update, "releases", lambda: [rel])
+
+    def assets(*, marker=tag, setup=True, checksum=None, extra=False):
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, "w") as z:
+            z.writestr(dest.name + "/release.txt", marker + "\n")
+            if setup:
+                z.writestr(dest.name + "/setup.cmd", "@echo off")
+            if extra:
+                z.writestr("unexpected.txt", "another root")
+        data = payload.getvalue()
+        digest = hashlib.sha256(data).hexdigest() if checksum is None else checksum
+        monkeypatch.setattr(update, "download", lambda url, path: path.write_bytes(data))
+        monkeypatch.setattr(update.urllib.request, "urlopen",
+                            lambda *a, **kw: io.BytesIO(f"{digest}  {archive.name}\n".encode()))
+
+    assets()
+    return dest, archive, rel, assets
+
+
+def test_check_leaves_pending_setup_alone(release_download):
+    update.NEXT.write_text("pending")
+    assert update.main(["--check"]) == 0
+    assert update.NEXT.read_text() == "pending"
+
+
+def test_install_leaves_an_existing_download_alone(release_download):
+    dest, archive, _, _ = release_download
+    archive.write_bytes(b"earlier download")
+    assert update.main(["--yes"]) == 0
+    assert (dest / "setup.cmd").is_file()
+    assert (update.HERE / update.NEXT.read_text().strip()).resolve() == dest.resolve()
+    assert update.NEXT.read_text().isascii()
+    assert archive.read_bytes() == b"earlier download"
+    assert set(dest.parent.iterdir()) == {dest, archive, update.HERE}
+
+
+@pytest.mark.parametrize("problem", ["missing sum", "bad sum", "missing setup", "different release", "empty sum", "extra root"])
+def test_invalid_download_leaves_no_install_or_handoff(release_download, problem):
+    dest, archive, rel, assets = release_download
+    if problem == "missing sum":
+        rel["sha"] = ""
+    elif problem == "bad sum":
+        assets(checksum="0" * 64)
+    elif problem == "missing setup":
+        assets(setup=False)
+    elif problem == "extra root":
+        assets(extra=True)
+    elif problem == "different release":
+        assets(marker="v0.7.2-rtx-spark.2")
+    else:
+        assets(checksum="")
+    assert update.main(["--yes"]) == 1
+    assert not update.NEXT.exists()
+    assert set(dest.parent.iterdir()) == {update.HERE}
+
+
+def test_existing_folder_is_never_marked_for_automatic_setup(release_download):
+    dest, archive, _, _ = release_download
+    dest.mkdir()
+    (dest / "setup.cmd").write_text("an earlier install")
+    assert update.main(["--yes"]) == 0
+    assert (dest / "setup.cmd").read_text() == "an earlier install"
+    assert not update.NEXT.exists()
+
+
+def test_unattended_update_requires_opt_in_for_a_pre_release(release_download):
+    dest, _, rel, _ = release_download
+    rel["pre"] = True
+    assert update.main(["--yes"]) == 0
+    assert not dest.exists()
+    assert not update.NEXT.exists()
+    assert update.main(["--yes", "--pre"]) == 0
+    assert (dest / "setup.cmd").is_file()
+
+
+def test_check_and_unattended_update_use_the_same_order(release_download, monkeypatch, capsys):
+    dest, _, rel, _ = release_download
+    rel["pre"] = True
+    stable = dict(rel, pre=False, tag="v0.9.0-rtx-spark.1")
+    monkeypatch.setattr(update, "releases", lambda: [rel, stable])
+    assert update.main(["--pre", "--check"]) == 0
+    assert "Newer: " + rel["tag"] in capsys.readouterr().out
+    assert update.main(["--pre", "--yes"]) == 0
+    assert (dest / "setup.cmd").is_file()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="uses the Windows release launcher")
+def test_launcher_queries_return_status_without_consuming_setup(tmp_path):
+    # Use the test interpreter and an offline stand-in so the launcher sees both outcomes.
+    launcher = (HERE / "update.cmd").read_text(encoding="utf-8")
+    launcher = launcher.replace(r".venv\Scripts\python.exe", "%TEST_PYTHON%")
+    (tmp_path / "update.cmd").write_text(launcher, encoding="utf-8")
+    (tmp_path / "update.py").write_text('import sys\nsys.exit(int("--pre" not in sys.argv))\n')
+    pending = tmp_path / "update-next.txt"
+    pending.write_text("pending")
+    for args, status in [("--pre --check", 0), ("--check", 1)]:
+        result = subprocess.run([os.environ["COMSPEC"], "/d", "/c", f"call update.cmd {args}"], cwd=tmp_path,
+                                env={**os.environ, "TEST_PYTHON": sys.executable}, stdin=subprocess.DEVNULL, timeout=30)
+        assert result.returncode == status
+        assert pending.read_text() == "pending"

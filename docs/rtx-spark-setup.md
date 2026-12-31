@@ -69,13 +69,21 @@ On Qwen4-35B-A3B, setup chooses `"ple-io": "vram"` when the GPU can hold the wei
 24 GiB to spare. This moves a 10.7 GiB table out of host RAM. If keeping the table there would displace experts,
 the engine warns and falls back to RAM or direct reads according to the current memory and commit budgets.
 
-To upgrade a release, run `update.cmd` in the install: it lists the latest release and pre-release, downloads the
-one you pick, checks its SHA-256, unpacks it beside the current folder and runs its `setup.cmd`. A ZIP extracted by
-hand works the same way through its `setup.cmd`, which finds the earlier install (beside the new folder, in
-Downloads, Desktop or Documents) and offers to move its packs, n-gram tables and settings in without copying them and
-then delete or keep the old folder, to share the packs through hard links and leave the old install working, or to
-leave it alone. Extract versions side by side. Setup skips nested installs. After a move, check any scheduled
-task or launcher that still points to the old folder. The packs may already have moved.
+### Upgrade an existing installation
+
+Run `update.cmd` in the install and choose a release, or extract the new ZIP into its own folder and run
+`setup.cmd`. The updater in this ZIP downloads into a temporary folder, checks the SHA-256 and starts
+setup in the new folder beside the current one. Your own ZIP files stay in place. If the destination
+already exists, check its contents before starting `setup.cmd` there. Earlier releases use their own updater.
+
+Run `update.cmd --check` to check for updates. It returns 0 for an available release, 1 for no update and
+2 if GitHub is unavailable. `--yes` downloads the latest stable version without asking. Add `--pre` to
+include pre-releases in a check or unattended upgrade.
+
+Setup looks beside the new folder and in Downloads, Desktop and Documents for an earlier install. It
+offers to move your packs, n-gram tables and settings, share packs through hard links, or leave the old
+install alone. After a move you can keep or delete the old folder. Check any scheduled task or launcher
+that still points to it. The packs may already have moved. Setup skips nested installs.
 
 ## Model names in Basalt 0.12
 
