@@ -53,6 +53,9 @@ $env:PATH = "C:\cuda-13.5\bin\arm64;C:\cuda-13.5\bin;$env:PATH"
 bin\basalt.exe serve --config config.json
 ```
 
+In setup, `auto` lets the engine choose between RAM and SSD reads at load time. Choose `direct` to
+write `"ple-io": "direct"` and request SSD reads even when the table would fit in RAM.
+
 With direct reads and enough disk space, the first start writes the n-gram table beside the pack (about 29 GB for Flash-Next). The server is ready when it
 prints `weights loaded`; open `http://127.0.0.1:8080/` for its web UI and live stats. Build details and tests:
 [Arm64 build guide](arm64.md#building).

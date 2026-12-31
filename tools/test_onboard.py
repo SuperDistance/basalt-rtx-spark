@@ -44,7 +44,7 @@ def test_a3b_puts_its_ngram_table_on_the_gpu_or_in_ram_where_there_is_room(total
     a3b = next(o for o in options if o.key == "qwen4-35b-a3b")
     fn = next(o for o in options if o.key == "flash-next")
     assert a3b.entry.get("ple-io") == where
-    assert "ple-io" not in fn.entry   # Flash-Next keeps the SSD reads until it is measured
+    assert "ple-io" not in fn.entry   # the engine chooses at load time
 
 
 @pytest.mark.parametrize("total,gpu,fn_cap,a3b_cap", [(128, 96, 1, 1), (128, 80, None, 1), (128, 64, None, 1),
@@ -73,9 +73,23 @@ def test_settings_say_the_capped_copy_is_a_copy():
 
 def test_ple_choices_offer_only_what_fits():
     a3b = onboard.a3b()
-    assert list(onboard.ple_choices(a3b, machine(128, 96))) == ["vram", "ram", "direct"]
-    assert list(onboard.ple_choices(a3b, machine(32, 16))) == ["direct"]
+    assert list(onboard.ple_choices(a3b, machine(128, 96))) == ["auto", "vram", "ram", "direct"]
+    assert list(onboard.ple_choices(a3b, machine(32, 16))) == ["auto", "direct"]
     assert "vram" not in onboard.ple_choices(onboard.flash_next(), machine(128, 96))
+
+
+@pytest.mark.parametrize("choice", ["auto", "direct", "ram"])
+def test_table_choice_distinguishes_direct_from_auto(monkeypatch, choice):
+    machine_size = machine(128, 80)
+    c = onboard.flash_next()
+    assert "auto" in dict(onboard.settings(c, 8080))["n-gram table"]
+    answers = iter(["", "", choice])
+    monkeypatch.setattr(onboard, "ask", lambda prompt, default, auto: next(answers, "") or default)
+    onboard.customize(c, machine_size, 8080, auto=False)
+    model = onboard.config_for(c, 8080)["models"][0]
+    assert model.get("ple-io") == (None if choice == "auto" else choice)
+    table = dict(onboard.settings(c, 8080))["n-gram table"]
+    assert {"auto": "auto", "direct": "SSD", "ram": "RAM"}[choice] in table
 
 
 def test_config_shape():
