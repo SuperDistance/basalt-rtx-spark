@@ -21,16 +21,22 @@ static void check_prompt_chunks() {
     using basalt::models::qwen4exp::serve::can_overlap_ple;
     using basalt::models::qwen4exp::serve::alone_part_rows;
     for (int cap : {4096, 8192, 16384}) {
-        check(alone_part_rows(cap, true, 0, false) == cap, "a resident read can give way at a full integrated chunk");
-        check(alone_part_rows(cap, true, 16406, false) == 65536, "a restored prefix preserves attention tile boundaries");
-        check(alone_part_rows(cap, true, 0, true) == 65536, "media blocks keep the wide grid");
-        check(alone_part_rows(cap, false, 0, false) == 65536, "a discrete card keeps the wide grid");
+        check(alone_part_rows(cap, true, 0, 83259, false, 2048) == cap, "a cold read can yield at a full chunk");
+        check(alone_part_rows(cap, true, 16406, 83259, false, 2048) == 65536, "a restored prefix keeps the wide grid");
+        check(alone_part_rows(cap, true, 0, 83259, true, 2048) == 65536, "media blocks keep the wide grid");
+        check(alone_part_rows(cap, false, 0, 83259, false, 2048) == 65536, "a discrete card keeps the wide grid");
     }
     for (int cap : {0, 1024, 2048, 4095, 6144, 12288, 32768, 65536})
-        check(alone_part_rows(cap, true, 0, false) == 65536, "other widths keep the wide grid");
+        check(alone_part_rows(cap, true, 0, 83259, false, 2048) == 65536, "other widths keep the wide grid");
+    check(alone_part_rows(4096, true, 0, 32816, false, 2048) == 65536, "a new last chunk would fall below the threshold");
+    check(alone_part_rows(4096, true, 0, 66599, false, 2048) == 65536, "the existing short last chunk keeps its path");
+    check(alone_part_rows(4096, true, 0, 32816, false, 1840) == 4096, "the active threshold admits equality");
+    check(alone_part_rows(4096, true, 0, 65536 + 32816, false, 2048) == 65536, "a full leading part keeps the tail");
+    check(alone_part_rows(4096, true, 0, 0, false, 2048) == 65536, "an empty part has no cut");
     using basalt::models::qwen4exp::serve::split_mtp_chunks;
     for (int rows : {0, 8192, 12288, 16383})
         check(!split_mtp_chunks(rows, 8192, 2048), "a short read stays whole between MTP windows");
+    check(!split_mtp_chunks(16384, 8192, 4097), "a full half chunk must still stream");
     check(!split_mtp_chunks(20500, 8192, 2048), "a new cut must not leave a twenty-row tail");
     for (int tail = 0; tail < 8192; ++tail) {
         const int rows = 16384 + tail;

@@ -4,6 +4,7 @@
 
 #include "engine.hpp"
 #include "fixed_prefix.hpp"
+#include "prompt_chunks.hpp"
 #include "basalt/core/head_draws.hpp"
 #include <limits>
 
@@ -13,7 +14,6 @@ class Session final : public basalt::model::BatchSession {
 public:
     static constexpr int kBetweenRows = 8192;   ///< a read's chunk while other slots decode (prefill_window_rows)
     static constexpr int kBetweenRowsPeer = 4096;   ///< with a peer card (= Engine::kBesideChunkFloor)
-    static constexpr int kAloneMinRows = 16384; ///< the fewest rows of such a part (prefill_alone_min_rows)
     static constexpr int kBesideMinRows = 2048;   ///< beside the windows, the fewest rows of a longer read's chunk
     static constexpr int kBesideOnePartRows = 1024;   ///< beside the windows, a read shorter than this goes whole
     Session(Engine& e, int b);
@@ -198,6 +198,7 @@ private:
         sp.logit_bias = draws_.bias();
         return sp;
     }
+    int alone_rows_ = kAloneRows;  ///< the grid for this span while no other slot is running
     int64_t read_from_ = INT64_MAX;   ///< prefill_from (a picture before it keeps the read between the windows)
     bool read_pictures_ = false;      ///< prefill_from: the request brings pictures, which keep it there too
     bool split_mtp_ = false;          ///< halve the grid between rounds for this read
