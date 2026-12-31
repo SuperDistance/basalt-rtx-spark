@@ -46,6 +46,8 @@ def engine_labels(labels: list[str]) -> tuple[list[str], list[str], int]:
 def grouped_rates(title, unit, groups, series, path, names, packs, project_count):
     """Label every value by row and column so both the engine and its pack are readable without color."""
     left, col, row = 116, {5: 114}.get(len(series), 127 if len(series) < 5 else 128), 39
+    if project_count == 1:
+        col = max(col, 154, 8 * len(names[0]) + 18)
     width, height = left + col * len(series) + 12, 142 + row * len(groups)
     title = escape(title)
     desc = ". ".join(f"{group}: " + ", ".join(
@@ -57,8 +59,9 @@ def grouped_rates(title, unit, groups, series, path, names, packs, project_count
            f'<rect width="{width}" height="{height}" rx="10" fill="#fbfcfc"/>',
            f'<text x="16" y="28" font-size="20" font-weight="700" fill="#182c33">{title}</text>',
            f'<text x="{width - 16}" y="28" font-size="14" text-anchor="end" fill="#435760">{escape(unit)}</text>']
+    project = "THIS PROJECT" if project_count == 1 else f"THIS PROJECT · {names[0].upper()}"
     for first, count, label, bg, ink in (
-        (0, project_count, f"THIS PROJECT · {names[0].upper()}", "#e8f4e9", "#245239"),
+        (0, project_count, project, "#e8f4e9", "#245239"),
         (project_count, len(series) - project_count, "REFERENCE ENGINES", "#edf1f4", "#3d5363"),
     ):
         if count:
@@ -70,7 +73,7 @@ def grouped_rates(title, unit, groups, series, path, names, packs, project_count
         x = left + col * j + 4
         name = names[j]
         if j < project_count:
-            headings = [packs[j]]
+            headings = [name, packs[j]] if project_count == 1 else [packs[j]]
         else:
             first, sep, rest = name.partition(" for ")
             engine_lines = [first, "for " + rest] if sep else [name]
