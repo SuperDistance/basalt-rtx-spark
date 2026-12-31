@@ -19,6 +19,15 @@ static void check(bool ok, const char* what) {
 static void check_prompt_chunks() {
     using basalt::models::qwen4exp::serve::PromptHead;
     using basalt::models::qwen4exp::serve::can_overlap_ple;
+    using basalt::models::qwen4exp::serve::alone_part_rows;
+    for (int cap : {4096, 8192, 16384}) {
+        check(alone_part_rows(cap, true, 0, false) == cap, "a resident read can give way at a full integrated chunk");
+        check(alone_part_rows(cap, true, 16406, false) == 65536, "a restored prefix preserves attention tile boundaries");
+        check(alone_part_rows(cap, true, 0, true) == 65536, "media blocks keep the wide grid");
+        check(alone_part_rows(cap, false, 0, false) == 65536, "a discrete card keeps the wide grid");
+    }
+    for (int cap : {0, 1024, 2048, 4095, 6144, 12288, 32768, 65536})
+        check(alone_part_rows(cap, true, 0, false) == 65536, "other widths keep the wide grid");
     using basalt::program::GpuMode;
     check(can_overlap_ple(GpuMode::One, 1000, 1000, 2100, 2100), "the pinned copy covers the loan and KV tail");
     check(!can_overlap_ple(GpuMode::One, 1000, 999, 2100, 2100), "a partially registered copy keeps one pass");
