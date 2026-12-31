@@ -43,6 +43,11 @@ The prompt is what chooses the architecture on Windows: an x64 prompt builds an 
 start. The NEON kernels are the same sources under MSVC as under GCC, and CMake finds the toolkit's `lib/arm64` import libraries
 itself. Serve it with an Arm64 Python.
 
+For the RTX Spark Windows release, replace `-DBASALT_MODELS=all` with `"-DBASALT_MODELS=qwen4exp;qwen35"`.
+Use a clean build directory. The ZIP includes the server, benchmark, vision helper and their CUDA libraries.
+Run `python tools/check_spills.py build` with `cuobjdump` and `llvm-cxxfilt` or `c++filt` on `PATH` to compare
+the CUDA stack frames. CMake with Ninja names the CUDA objects `*.cu.obj` on Windows.
+
 ## What an Arm64 build changes
 
 - **CPU kernels are NEON.** The dot products and activation quantizers of every format a pack uses are generated from llama.cpp's

@@ -351,9 +351,10 @@ then waits up to that long for the running and queued requests, refusing new one
 answering `409` at once; `queue: true`, which keeps the requests that arrive from then until `/wake` in the queue instead
 of answering `503`, and runs them in their order once the model is awake (also when the sleep fails); and `hold: false`,
 which lets the next request wake the model as an idle sleep does instead of holding it until `/wake`. These controls use
-same-origin/trusted-origin checks as `/load`. `/sleep` checkpoints the current model through the same Linux driver
-suspend path as idle sleep and stops its vision sidecar. `200 {"status": "asleep"}` confirms that both have released
-their VRAM. Its process, RAM and conversations remain. Repeated sleep/wake calls are idempotent.
+same-origin/trusted-origin checks as `/load`. On the [RTX Spark Windows build](rtx-spark-setup.md#free-gpu-memory-between-sessions),
+an eligible single-GPU model can release its expert cache and reload it from the pack when woken. On Linux the
+driver suspend path checkpoints the model as for idle sleep. `200 {"status": "asleep"}` confirms the hold.
+The process and conversations remain. Repeated sleep/wake calls are idempotent.
 
 A refused control keeps its status and code (`409 busy`, `501 unsupported`, `503 no ram` or `503 not loaded`) and adds a `reason`. `no ram` also returns `ram_free_mib` (free host RAM), `state_mib` (the GPU state to hold) and `keep_mib` (the RAM to keep free). `/wake` gives a reason only when the router is busy; `not loaded` has none.
 
