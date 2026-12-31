@@ -936,7 +936,27 @@ int main() {
         std::string why;
         CHECK(core::device_memory(-1, free_b, total_b, why));
         const uint64_t home_room = 8 * one_each + one_each / 2;
-        const uint64_t total_room = 24 * one_each + one_each / 2;
+        uint64_t total_room = 24 * one_each + one_each / 2;
+        if (platform::gpu_memory_pages() && free_b > total_room + (64ull << 20)) {
+            // A paged device can charge more for the tier's fixed allocations and the host mappings than
+            // this tiny fixture's whole cache. Measure the same homes without copies, then allow 16 more
+            // slots per layer above that cost. Keep the homes budget and the automatic copy sizing intact.
+            auto sp = make_spec(0, /*keep_homes=*/true, "ext-base");
+            sp.diag_tier_ram = sp.diag_tier_vram = -1;
+            core::ExpertTier::Reserve res;
+            res.homes = free_b - home_room;
+            res.beside_homes = free_b;
+            res.modules = 0;
+            auto tier = std::make_unique<core::ExpertTier>(sp);
+            core::LoadPlan plan;
+            core::Loader loader;
+            const bool ok = tier->open(res, h_rows, plan, err) && loader.run(plan, err) && tier->attach(err);
+            CHECK(ok);
+            uint64_t after = 0;
+            CHECK(core::device_memory(-1, after, total_b, why));
+            if (ok && free_b > after)
+                total_room = std::max(total_room, free_b - after + 16 * one_each + one_each / 2);
+        }
         if (free_b > total_room + (64ull << 20)) {
 #include "expert_tier_grow_test_ext.inc"
         } else {
