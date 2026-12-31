@@ -85,6 +85,11 @@ offers to move your packs, n-gram tables and settings, share packs through hard 
 install alone. After a move you can keep or delete the old folder. Check any scheduled task or launcher
 that still points to it. The packs may already have moved. Setup skips nested installs.
 
+Absolute paths to moved packs and adapters follow the files. If a different file already occupies the
+destination, the importer keeps the original and points the settings to it. A custom pack or adapter
+outside the earlier models folder can also keep the earlier folder in use. Check the paths in the
+imported settings before removing it.
+
 ## Model names in Basalt 0.12
 
 Setup writes one model entry plus an optional named adapter. For instance,

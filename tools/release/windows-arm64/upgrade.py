@@ -237,26 +237,43 @@ def read_settings(src: Path) -> dict:
     return cfg
 
 
-def carry_config(old: Path, dry: bool) -> None:
-    """The old settings become this folder's: model paths that pointed into its models\\ now point into ours."""
+def carry_config(old: Path, dry: bool) -> Path | None:
+    """Import the settings and return a file outside models that still needs the old folder, if any."""
     src = old / "basalt_config.json"
     if not src.is_file():
-        return
+        return None
     cfg = read_settings(src)
     if isinstance(cfg.get("engine"), dict):
         rename_parallel(cfg["engine"])
     for model in cfg["models"]:
         rename_parallel(model)
     cfg["models"] = split_adapters(cfg["models"])
-    for e in cfg["models"]:
-        if "model" not in e:
-            continue
-        p = Path(e["model"])
-        if not p.is_absolute() and not (HERE / p).is_file() and (old / p).is_file():
-            e["model"] = str((old / p).resolve())   # left behind (another drive): the config names it where it is
+    old = old.resolve()
+    packs_dir = (old / "models").resolve()
+    needed = None
+    for entry in cfg["models"]:
+        for row, key in ((entry, "model"), (entry, "control-vector"), (entry.get("adapter"), "file")):
+            if not isinstance(row, dict) or not isinstance(row.get(key), str) or not row[key]:
+                continue
+            p = Path(row[key])
+            source = (old / p).resolve()
+            if source.is_relative_to(packs_dir):
+                target = MODELS / source.relative_to(packs_dir)
+                # A rename removes the source. A shared pack has two names for the same file.
+                if target.is_file() and (not source.exists() or same(source, target)):
+                    if p.is_absolute() or not same(HERE / p, target):
+                        row[key] = str(target)
+                    continue
+            elif key != "model" and not p.is_absolute() and p.is_relative_to("data/control-vectors") and (HERE / p).is_file():
+                continue  # a vector supplied with the release
+            if source.is_file():
+                if not p.is_absolute():
+                    row[key] = str(source)
+                if source.is_relative_to(old) and not source.is_relative_to(packs_dir):
+                    needed = source
     if dry:
         print("  would carry basalt_config.json over")
-        return
+        return needed
     dst = HERE / "basalt_config.json"
     if dst.is_file():
         shutil.copyfile(dst, HERE / "basalt_config.json.release")
@@ -271,6 +288,7 @@ def carry_config(old: Path, dry: bool) -> None:
         if (old / name).is_file() and not (HERE / name).is_file():
             shutil.copyfile(old / name, HERE / name)
     print("  Carried basalt_config.json over: setup offers the same model and port, with this version's settings.")
+    return needed
 
 
 def same_drive(a: Path, b: Path) -> bool:
@@ -287,8 +305,7 @@ def bring_models(old: Path, link: bool, dry: bool) -> list[Path]:
         rel = f.relative_to(old / "models")
         dst = MODELS / rel
         if dst.exists():
-            same = dst.stat().st_size == f.stat().st_size
-            print(f"  {rel} is already here" if same else
+            print(f"  {rel} is already here" if same(f, dst) else
                   f"  {rel}: a different file of that name is already here; the old one stays")
             left.append(f)
             continue
@@ -306,7 +323,7 @@ def bring_models(old: Path, link: bool, dry: bool) -> list[Path]:
             print(f"  could not {verb} {rel}: {e}")
             left.append(f)
             continue
-        print(f"  {verb}ed {rel} ({dst.stat().st_size / GIB:.1f} GiB)" if not link else f"  linked {rel}")
+        print(f"  moved {rel} ({dst.stat().st_size / GIB:.1f} GiB)" if not link else f"  linked {rel}")
     return left
 
 
@@ -388,7 +405,7 @@ def upgrade(old: Path, a: argparse.Namespace) -> None:
     if how == "m" and not stop_server(old, a):
         return
     left = bring_models(old, how == "s", a.dry_run)
-    carry_config(old, a.dry_run)
+    needed = carry_config(old, a.dry_run)
     if how == "s":
         print("  The earlier install keeps working as before. Run one server at a time: both use the GPU's memory.")
         return
@@ -407,6 +424,9 @@ def upgrade(old: Path, a: argparse.Namespace) -> None:
         else:
             print("  The task still points to the earlier folder. Update it in Task Scheduler.")
             still_in_use = True
+    if needed:
+        print(f"  Keeping the earlier folder. The imported settings still refer to {needed}.")
+        return
     if still_in_use:
         print("  Keeping the earlier folder. Point its tasks and launchers at the new folder before restarting.")
         return

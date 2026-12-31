@@ -323,3 +323,70 @@ def test_launcher_queries_return_status_without_consuming_setup(tmp_path):
                                 env={**os.environ, "TEST_PYTHON": sys.executable}, stdin=subprocess.DEVNULL, timeout=30)
         assert result.returncode == status
         assert pending.read_text() == "pending"
+
+
+def test_moved_pack_and_vector_with_absolute_paths_follow_the_files(here, tmp_path):
+    old = install(tmp_path / "old", packs=("a.basalt", "custom.gguf"))
+    src = old / "basalt_config.json"
+    cfg = json.loads(src.read_text())
+    cfg["models"][0]["model"] = str(old / "models" / "a.basalt")
+    cfg["models"].append({"alias": "style", "base": "a",
+                          "adapter": {"file": str(old / "models" / "custom.gguf"), "mode": "project"}})
+    src.write_text(json.dumps(cfg))
+    assert upgrade.bring_models(old, link=False, dry=False) == []
+    upgrade.carry_config(old, dry=False)
+    model, style = json.loads((here / "basalt_config.json").read_text())["models"]
+    assert (here / model["model"]).resolve() == here / "models" / "a.basalt"
+    assert (here / style["adapter"]["file"]).resolve() == here / "models" / "custom.gguf"
+    assert json.loads((here / "basalt_config.json.previous").read_text()) == cfg
+
+
+def test_same_name_and_size_do_not_redirect_imported_settings_to_another_pack(here, tmp_path):
+    old = install(tmp_path / "old")
+    target = here / "models" / "a.basalt"
+    target.write_text("pack b.basalt")
+    assert upgrade.bring_models(old, link=False, dry=False) == [old / "models" / "a.basalt"]
+    upgrade.carry_config(old, dry=False)
+    model = json.loads((here / "basalt_config.json").read_text())["models"][0]["model"]
+    assert (here / model).read_text() == "pack a.basalt"
+    assert target.read_text() == "pack b.basalt"
+
+
+@pytest.mark.parametrize("asset", ["local.basalt", "vector.gguf"])
+def test_referenced_file_outside_models_preserves_the_earlier_folder(here, tmp_path, monkeypatch, asset):
+    old = install(tmp_path / "old")
+    (old / asset).write_text("custom file")
+    src = old / "basalt_config.json"
+    cfg = json.loads(src.read_text())
+    if asset.endswith(".basalt"):
+        cfg["models"][0]["model"] = asset
+    else:
+        cfg["models"][0].update({"alias": "a", "uncensored-alias": "b", "control-vector": asset,
+                                 "cvec-mode": "project"})
+    src.write_text(json.dumps(cfg))
+    monkeypatch.setattr(upgrade, "servers_in", lambda path: [])
+    monkeypatch.setattr(upgrade, "tasks_in", lambda path: [])
+    monkeypatch.setattr(upgrade, "delete_install", lambda *args: pytest.fail("still in use"))
+    assert upgrade.main(["--yes", "--from", str(old)]) == 0
+    migrated = json.loads((here / "basalt_config.json").read_text())["models"]
+    file = migrated[0]["model"] if len(migrated) == 1 else migrated[1]["adapter"]["file"]
+    assert (here / file).samefile(old / asset)
+
+
+def test_pack_sharing_and_bundled_vector_keep_relative_paths(here, tmp_path):
+    old = install(tmp_path / "old")
+    path = "data/control-vectors/projection.gguf"
+    for d in (old, here):
+        (d / path).parent.mkdir(parents=True)
+        (d / path).write_text(d.name)
+    src = old / "basalt_config.json"
+    cfg = json.loads(src.read_text())
+    cfg["models"][0].update({"alias": "a", "uncensored-alias": "b", "control-vector": path,
+                             "cvec-mode": "project"})
+    src.write_text(json.dumps(cfg))
+    assert upgrade.bring_models(old, link=True, dry=False) == []
+    assert upgrade.carry_config(old, dry=False) is None
+    model, style = json.loads((here / "basalt_config.json").read_text())["models"]
+    assert model["model"] == "models/a.basalt"
+    assert style["adapter"]["file"] == path
+    assert (here / model["model"]).samefile(old / model["model"])
