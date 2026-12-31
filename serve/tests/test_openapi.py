@@ -3,13 +3,18 @@ import json
 import unittest
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
+
+from jsonschema import Draft202012Validator, ValidationError
 
 from serve.api import openapi
 from serve.engine.mock import MockEngine
 from serve.frontend import ChatTemplate
 from serve.handler import POST_ONLY_PATHS, serve
 from serve.service import Service
+from serve.tests.test_loading import GatedEngine
+from serve.tests.test_startup import Up
 from serve.util.text import ByteTokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,8 +24,8 @@ TEMPLATE = ROOT / "serve/chat_template.jinja"
 # server's own figures and the controls. A route added without a word in the document fails the drift check.
 COVERED = set(POST_ONLY_PATHS) | {
     "/v1/models", "/v1/models/{model}", "/health", "/metrics", "/props", "/slots", "/status", "/v1/status",
-    "/v1/load", "/v1/unload", "/sleep", "/wake", "/v1/vram", "/v1/trace", "/v1/cache/clear", "/v1/answer_now",
-    "/apply-template",
+    "/v1/load", "/v1/unload", "/sleep", "/wake", "/pause", "/v1/vram", "/v1/trace", "/v1/cache/clear",
+    "/v1/answer_now", "/apply-template",
 }
 
 
@@ -50,6 +55,11 @@ class Spec(unittest.TestCase):
         for ref in seen:
             self.assertIn(ref.rsplit("/", 1)[1], s["components"]["schemas"], ref)
 
+    def test_messages_tool_result_error_flag(self):
+        blocks = openapi.spec()["components"]["schemas"]["MessagesBlock"]["oneOf"]
+        result, = [b["properties"] for b in blocks if b["properties"]["type"]["const"] == "tool_result"]
+        self.assertEqual(result["is_error"]["type"], "boolean")
+
     def test_the_spec_covers_the_routes(self):
         s = openapi.spec()
         self.assertTrue(COVERED <= set(s["paths"]), sorted(COVERED - set(s["paths"])))
@@ -67,6 +77,42 @@ class Spec(unittest.TestCase):
             self.assertIn("openapi.json", html)
             self.assertIn(marker, html)
             self.assertNotIn("http://127.0.0.1", html)          # a proxy prefix keeps working
+
+    def test_the_pages_pin_cdn_assets_with_sri(self):
+        class Assets(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                values = dict(attrs)
+                if (tag == "link" and values.get("rel") == "stylesheet") or (tag == "script" and "src" in values):
+                    assets.append(values)
+
+        for kind, count in (("/docs", 2), ("/redoc", 1)):
+            assets = []
+            Assets().feed(openapi.docs_page(kind))
+            self.assertEqual(len(assets), count)
+            for tag in assets:
+                url = tag.get("href") or tag.get("src", "")
+                self.assertRegex(url, r"^https://unpkg\.com/[a-z0-9-]+@\d+\.\d+\.\d+/\S+$")
+                self.assertEqual(tag.get("crossorigin"), "anonymous")
+                self.assertRegex(tag.get("integrity", ""), r"^sha384-[A-Za-z0-9+/]{64}$")
+
+    def test_chat_reasoning_budget_has_no_request_default(self):
+        chat = openapi.spec()["components"]["schemas"]["ChatRequest"]
+        budget = chat["properties"]["reasoning_budget_tokens"]
+        self.assertEqual(budget["type"], "integer")
+        self.assertNotIn("reasoning_budget_tokens", chat["required"])
+        self.assertNotIn("default", budget)  # sending zero would opt out of the answer reserve
+
+    def test_sleep_wait_is_for_the_whole_server(self):
+        spec = openapi.spec()
+        body = spec["paths"]["/sleep"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        schema = Draft202012Validator(spec["components"]["schemas"][body["$ref"].split("/")[-1]])
+        for req in ({}, {"model": "A"}, {"wait_s": 0}, {"wait_s": 0.25, "queue": True}, {"wait_s": 3600}):
+            schema.validate(req)
+        for req in ({"model": "A", "wait_s": 1}, {"wait_s": -1}, {"wait_s": 3601}, {"wait_s": True}, {"x": 1}):
+            self.assertFalse(schema.is_valid(req), req)
+        wake = spec["paths"]["/wake"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        wake_schema = Draft202012Validator(spec["components"]["schemas"][wake["$ref"].split("/")[-1]])
+        self.assertFalse(wake_schema.is_valid({"wait_s": 1}))
 
     def test_the_schemas_hold_what_the_server_accepts(self):
         # #2613's review: a text part matches two of ContentPart's branches, a completion names its prompt, and a
@@ -95,12 +141,82 @@ class Spec(unittest.TestCase):
         self.assertEqual(tok_ok["$ref"], "#/components/schemas/Tokens")
 
 
+class ModelDiscovery(Up):
+    def setUp(self):
+        super().setUp()
+        self.spec = self.call("GET", "/openapi.json")[1]
+
+    def response(self, path, code=200):
+        status, body, _ = self.call("GET", path)
+        self.assertEqual(status, code, body)
+        route = "/v1/models/{model}" if path.startswith("/v1/models/") else path
+        response = self.spec["paths"][route]["get"]["responses"][str(code)]
+        schema = response["content"]["application/json"]["schema"]
+        Draft202012Validator(
+            {**schema, "components": self.spec["components"]}
+        ).validate(body)
+        return body
+
+    def test_discovery_before_and_after_the_checks(self):
+        self.assertEqual(
+            self.response("/v1/models")["data"][0]["status"]["value"], "starting"
+        )
+        tok = ByteTokenizer()
+        engine = GatedEngine(tok)
+        svc = Service(engine, tok, ChatTemplate.from_file(TEMPLATE), model_name="Alpha")
+        self.router.add_service(svc, 0)
+        self.registry.failed(1, "bad pack")
+        self.registry.finish()
+        self.assertEqual(
+            self.response("/v1/models/Beta")["status"],
+            {"value": "failed", "error": "bad pack"},
+        )
+        self.assertEqual(
+            self.response("/v1/models/Alpha")["status"]["value"], "unloaded"
+        )
+        svc.loading = True
+        self.assertEqual(
+            self.response("/v1/models/Alpha")["status"]["value"], "loading"
+        )
+        svc.loading, engine.up = False, True
+        row = self.response("/v1/models")["models"][0]
+        self.assertEqual(row["status"]["value"], "loaded")
+        self.assertEqual(row["architecture"]["input_modalities"], ["text"])
+
+        model = Draft202012Validator(self.spec["components"]["schemas"]["Model"])
+        for bad in (
+            {"status": {"value": "unknown"}},
+            {"status": {"value": "failed", "error": 42}},
+            {"meta": {"n_ctx": "unknown"}},
+            {"architecture": {**row["architecture"], "input_modalities": "text"}},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValidationError):
+                model.validate({**row, **bad})
+
+    def test_multi_model_rows_for_clients_that_reject_unknown_fields(self):
+        self.router.max_loaded = 2
+        self.register(0, "Alpha")
+        self.router.front.card = {"gpus": 2, "gpu_ids": [0, 1], "slots": 4, "kv": "int8", "video": True}
+        listing = self.response("/v1/models")
+        model = self.spec["components"]["schemas"]["Model"]
+        strict = Draft202012Validator({**model, "additionalProperties": False})
+        for row in listing["data"]:
+            strict.validate(row)
+        with self.assertRaises(ValidationError):
+            Draft202012Validator(self.spec["components"]["schemas"]["ModelList"]).validate({})
+
+    def test_the_unknown_id_error_matches_the_documented_404(self):
+        error = self.response("/v1/models/missing", 404)["error"]
+        self.assertEqual(error["code"], "model_not_found")
+        self.assertIsNone(error["param"])
+
+
 class OverHttp(unittest.TestCase):
     def setUp(self):
         tok = ByteTokenizer()
         self.engine = MockEngine(tok, "Hi.", max_context=4096)
-        self.engine.info = {"version": "1.2.3"}
         self.svc = Service(self.engine, tok, ChatTemplate.from_file(TEMPLATE))
+        self.svc.build = {"version": "1.2.3", "commit": "4503d9a78a"}     # the binary's --version, read once at start
         self.httpd = serve(self.svc, port=0)
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
@@ -127,7 +243,7 @@ class OverHttp(unittest.TestCase):
         self.assertEqual(status, 200)
         s = json.loads(body)
         self.assertEqual(s["openapi"], "3.1.0")
-        self.assertEqual(s["info"]["version"], "1.2.3")          # the engine's build, when it knows one
+        self.assertEqual(s["info"]["version"], "1.2.3")          # the binary's build, when the server read one
         self.assertIn("/v1/chat/completions", s["paths"])
         for path, marker in (("/docs", "swagger-ui-bundle"), ("/redoc", "redoc.standalone")):
             status, body = self.get(path)

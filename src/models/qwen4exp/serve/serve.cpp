@@ -1,10 +1,12 @@
 // src/models/qwen4exp/serve/serve.cpp - Flash-Next's engine handed to the shared server: the slots' sessions, the model they
 // belong to, and the checks that run in place of serving.
 #include "basalt/core/elastic_kv.hpp"
+#include "basalt/core/checkpoint_transfer.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/core/device_memory.hpp"
 #include "basalt/model/batch_check.hpp"
+#include "basalt/model/session_check.hpp"
 #include "basalt/models/qwen4exp/kernels/dec_moe.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "../../../program/serve/session_engine.hpp"
@@ -44,25 +46,23 @@ private:
 }  // namespace
 
 int Engine::init_slots() {
-    rviews = std::vector<basalt::core::SessionState>((size_t) std::max(o.batch, 1));
+    rviews = std::vector<basalt::core::SessionState>((size_t) std::max(o.batch, 1) * (g.adapters != nullptr ? 2 : 1));
+    if (tp.active) tp_rviews = std::vector<basalt::core::SessionState>((size_t) std::max(o.batch, 1));
     sviews.assign(stages.size(), std::vector<basalt::core::SessionState>((size_t) std::max(o.batch, 1)));
     // stage_evicted is sized in init_verify; kv_side() hands out pointers into it, so keep it here
     if (stage_evicted.size() != stages.size()) stage_evicted.assign(stages.size(), {});
     vis_slot.assign((size_t) std::max(o.batch, 1), SlotVision{});
     for (Chain& c : chains_) c.commit_open = false;
-    // the real MTP drafts in the batch windows (a draft K/V per slot); `--exp n1x_batch_draft=0` turns them off for slots
-    // without a prompt cache, so an uncached batch benchmark keeps the same allocations and solo drafter in both arms
-    batch_spec = ((mtp_on && mtp.main_store() > 0) || df_on) && o.batch > 0 &&
-                 (o.prompt_cache > 0 || basalt::core::exp_flag("n1x_batch_draft", 1) != 0);
-    drive.d.count_cpu_group_sizes = basalt::core::exp_flag("n1x_cpu_group_stats", 0) != 0;
+    // the real MTP drafts in the batch windows (a draft K/V per slot)
+    batch_spec = ((mtp_on && mtp.main_store() > 0) || df_on) && o.batch > 0;
     S_all = S;
     bt_draft = 0;
     bt_slotwin = 0;
     bt_dr_off = 0;
     bt_dr_acc = 0;
-    bt_dr_together = 0;
     // concur9_logit_hash: a hash of the head logits of every accepted row, on stderr
     logit_hash = basalt::core::exp_flag("concur9_logit_hash", 0) != 0;
+    reset_solo_rule(-1);
     solo_rule_on_ = basalt::core::exp_flag("mtp_rule", 0) != 0;
     solo_skip_on_ = solo_rule_on_ && basalt::core::exp_flag("mtp_skip", 0) != 0;
     solo_rule_.use_top1 = solo_rule_on_ && basalt::core::exp_flag("mtp_top1", 0) != 0;
@@ -74,7 +74,6 @@ int Engine::init_slots() {
     ba_job = false;
     bt_run = bt_commit = bt_wait0 = bt_pool0 = 0;
     bt_miss0 = bt_hits0 = bt_pcie0 = 0;
-    bt_offload0 = drive.d.offload_entries;
     bt_windows = bt_rows = bt_tokens = 0;
     bt_start = Clock::now();
     drive.d.plan = ver.plan_sink();
@@ -82,7 +81,6 @@ int Engine::init_slots() {
     drive.d.fixed_costs = o.reproducible;
     // (the idle link; the windows measure what the copies reach beside the pool)
     drive.d.bus_gbps = main_link_gbps;   // the probe seeds it; the batch windows' own copies then set it (Engine::measure_link)
-    ver.set_staged_link(main_link_gbps > 0.0 ? main_link_gbps : basalt::kernels::kStagedLinkGBps);
     return 0;
 }
 
@@ -169,6 +167,12 @@ void Engine::warm_pipe_graphs() {
         else
             basalt::log::warn("basalt serve", "pipe batch: verifier %d of A0 A1 B0 B1 lacks its %d-row graphs: the pipeline "
                               "waits for a window to capture them", lack_v, lack_r);
+        // A partial warm-up still needs room for the missing graphs on the first batch.
+        if (lack_v < 0 && pipe_reserve_held_) {
+            release_pipe_reserve();
+            basalt::log::info("basalt serve", "pipe batch: released %d MiB startup reserve (vram_reserve_mib=%d)",
+                              kPipeReserveMib, o.vram_reserve_mib);
+        }
     }
 }
 
@@ -181,7 +185,7 @@ void Engine::warm_batch_graphs() {
     const auto t0 = Clock::now();
     size_t f0 = 0, f1 = 0, total_b = 0;
     cudaDeviceSynchronize();
-    basalt::core::device_mem_info(&f0, &total_b);
+    basalt::core::gpu_mem_info(&f0, &total_b);
     // the graphs take at most the VRAM the start set aside for them (Options::window_graph_bytes), and leave the reserve
     // and the pool's graph headroom free
     const int64_t keep = ((int64_t) o.vram_reserve_mib << 20) + (int64_t) kGraphHeadroom;
@@ -191,7 +195,7 @@ void Engine::warm_batch_graphs() {
     for (int R = 1; R <= ver.max_t(); ++R) {
         if (R != basalt::core::Verifier::batch_graph_bucket(R, ver.max_t())) continue;
         size_t fr = 0;
-        basalt::core::device_mem_info(&fr, &total_b);
+        basalt::core::gpu_mem_info(&fr, &total_b);
         if ((int64_t) fr < keep + step || (int64_t) f0 - (int64_t) fr + step > o.window_graph_bytes) break;
         if (!ver.capture_batch_rows(R, err)) {
             basalt::log::warn("basalt serve", "batch window graphs: the %d-row window did not capture (%s); later row counts "
@@ -199,12 +203,12 @@ void Engine::warm_batch_graphs() {
             break;
         }
         size_t fa = 0;
-        basalt::core::device_mem_info(&fa, &total_b);
+        basalt::core::gpu_mem_info(&fa, &total_b);
         step = std::max<int64_t>(step, (int64_t) fr - (int64_t) fa);
         ++n;
         last = R;
     }
-    basalt::core::device_mem_info(&f1, &total_b);
+    basalt::core::gpu_mem_info(&f1, &total_b);
     batch_graphs_warm = last == ver.max_t();
     basalt::log::info("basalt serve", "batch window graphs: %d row counts up to %d captured at the start in %.1f s, %.0f MiB%s", n,
                       last, std::chrono::duration<double>(Clock::now() - t0).count(),
@@ -214,16 +218,13 @@ void Engine::warm_batch_graphs() {
 }
 
 void Engine::warm_prompt_path(Session& s) {
-    if (solo() || turns || !stages.empty() || o.prefill_chunk <= 0 || kv_floor <= 0) return;
+    if (solo() || turns || !stages.empty() || o.prefill_chunk <= 0 || kv_floor <= 0 || o.kv_resident != 0) return;
     const auto t0 = Clock::now();
     const std::vector<float> usage = drive.d.usage;   // the warm prompts' routing must not seed the first request's adaptation
     // a pass of `n` tokens: only when its cells fit beside the cache as it is (no expert leaves the cache for them)
     const int64_t cells0 = basalt::core::session_kv_cells(slot_state(0));
-    int64_t read_n[2] = {0, 0};
-    int k = 0;
-    const auto pass = [&](int64_t n) {
+    const auto pass = [&](int64_t& n) {
         while (n > 1024 && slot_room_wanted(0, n) > 0) n -= 256;
-        read_n[k++ & 1] = n;
         if (slot_room_wanted(0, n) > 0) return false;
         std::vector<int32_t> ids((size_t) n);
         uint32_t x = 12345u;
@@ -244,14 +245,23 @@ void Engine::warm_prompt_path(Session& s) {
         return kv_release(slot_state(0), cells0, ke) && ok;   // the slot's cells back to what the start gave it
     };
     const int64_t cap = o.max_context - 2;   // (the slot's cells end there)
-    const int64_t n1 = std::min<int64_t>(o.prefill_chunk + 1, cap), n2 = std::min<int64_t>(o.prefill_chunk / 2 + 257, cap);
+    // Keep explicit and ordinary auto chunks warm at their own shapes. Only cap oversized auto warmups before READY.
+    constexpr int64_t kWarmChunk = 16384;
+    const int64_t chunk = o.prefill_auto ? std::min<int64_t>(o.prefill_chunk, kWarmChunk) : o.prefill_chunk;
+    int64_t n1 = std::min<int64_t>(chunk + 1, cap), n2 = std::min<int64_t>(chunk / 2 + 257, cap);
+    // Exercise the small prefill just beyond the default verifier cutoff before
+    // READY. Neither large prompt loads all the kernels used by a short turn.
+    int64_t small = basalt::model::flag_default::short_read + 2;
+    const bool warmed_small = df_on && !mtp_on && !multi_gpu && ver.zero_doorbell() &&
+                              o.short_read < small - 1 && small < n1 && small < n2 && pass(small);
     const bool a = pass(n1);
     const bool b = pass(n2);
     drive.d.usage = usage;
     cudaDeviceSynchronize();
     (void) cudaGetLastError();
-    basalt::log::info("basalt serve", "prompt path warmed by two internal prompts of %lld and %lld tokens (%s) in %.1f s",
-                      (long long) read_n[0], (long long) read_n[1], a && b ? "both read" : "one or both skipped",
+    basalt::log::info("basalt serve", "prompt path warmup: %lld and %lld tokens (%s), short warmup %lld tokens in %.1f s",
+                      (long long) n1, (long long) n2, a && b ? "both read" : "one or both skipped",
+                      (long long) (warmed_small ? small : 0),
                       std::chrono::duration<double>(Clock::now() - t0).count());
 }
 
@@ -269,8 +279,12 @@ void Engine::state_kv_ceiling() {
     for (int k = 0; k <= (int) stages.size(); ++k) {
         if (k > 0) kv_room_info += " ";
         const int dev = k == 0 ? 0 : stages[(size_t) k - 1]->dev;
-        kv_room_info += basalt::core::kv_room_word(basalt::core::LoadProgress::cuda(dev),
-                                                   (uint64_t) kv_ceiling_side(kv_side(k), c.cells).grow_bytes, c.cells);
+        const std::string target = basalt::core::LoadProgress::cuda(dev);
+        kv_room_info += basalt::core::kv_room_word(target, (uint64_t) kv_ceiling_side(kv_side(k), c.cells).grow_bytes, c.cells);
+        if ((size_t) k < kv_pools.size() && kv_pools[(size_t) k] != nullptr) {
+            if (const uint64_t held = kv_pools[(size_t) k]->reservoir.floor_bytes(); held > 0)
+                kv_room_info += " " + basalt::core::kv_floor_word(target, held);
+        }
     }
 }
 
@@ -321,6 +335,7 @@ basalt::model::Result Session::prepare() {
         if (std::string e; !e_.hold_pool_floor(e)) return {basalt::model::Status::Error, e};
         e_.init_repro_kv_budget();
         e_.state_kv_ceiling();
+        e_.size_vision();
     }
     return {};
 }
@@ -338,7 +353,15 @@ int Engine::serve() {
     }
     if (o.diag_batch_check) {   // the diag drives batch windows over a post-window commit: it never wedges, and it
         warm_dflash2_commit();  // keeps its own memory layout - only the commit kernels' warm runs ahead of it
-        return batch_check(started);
+        const int result = batch_check(started);
+#ifdef BASALT_MTP_SLOT_CHECKS
+        if (result == 0 && ver.fold_on()) {
+            std::vector<Session*> fs;
+            for (const auto& s : started.sessions) fs.push_back(static_cast<Session*>(s.get()));
+            return fold_selftest(fs);
+        }
+#endif
+        return result;
     }
     warm_solo_graphs();
     warm_batch_graphs();
@@ -376,7 +399,28 @@ int Engine::batch_check(basalt::model::Started& started) {
         return 1;
     }
     std::printf("%s", bc.summary().c_str());
-    return bc.failed() ? 1 : 0;
+    if (bc.failed()) return 1;
+    basalt::model::SessionCopyCheck copy;
+    r = basalt::model::check_session_copy(ss.data(), (int) ss.size(), prompt, (int) std::max<int64_t>(o.max_new, 4), n_vocab,
+                                          {basalt::core::running_copy_out, basalt::core::running_copy_in}, copy);
+    std::printf("%s", copy.report.c_str());
+    if (!r.ok()) {
+        basalt::log::error("basalt batch", "%s", r.message.c_str());
+        return 1;
+    }
+    std::printf("%s", copy.summary().c_str());
+    // a prompt read beside decode windows: neither changes the other's bits
+    if (ss.size() < 3 || ss[0]->prefill_window_rows() <= 0 || ss[0]->prefill_beside_rows() > ss[0]->prefill_window_rows()) return 0;
+    basalt::model::BatchCheck mc;
+    r = basalt::model::check_mixed(ss.data(), (int) ss.size(), prompt, n_vocab, mc);
+    if (std::string ce; r.ok() && !commit_settle(ce)) r = {basalt::model::Status::Error, ce};
+    std::printf("%s", mc.report.c_str());
+    if (!r.ok()) {
+        basalt::log::error("basalt batch", "%s", r.message.c_str());
+        return 1;
+    }
+    std::printf("mixed-step check: %d windows compared, %d differ: %s\n", mc.compared, mc.differ, mc.differ ? "FAILED" : "PASSED");
+    return mc.differ ? 1 : 0;
 }
 
 }  // namespace basalt::models::qwen4exp::serve

@@ -111,3 +111,21 @@ def test_current_tag_from_the_release_file_or_the_folder_name(tmp_path, monkeypa
     assert update.current_tag() == "v0.8.0-rtx-spark.1"
     (d / "release.txt").write_text("v0.8.0-rtx-spark.2\n")
     assert update.current_tag() == "v0.8.0-rtx-spark.2"
+
+
+def test_import_previous_two_names_without_steering_the_base(here, tmp_path):
+    old = install(tmp_path / "old")
+    source = old / "basalt_config.json"
+    base = {"alias": "work", "model": "models/a.basalt", "max-running": 3}
+    previous = dict(base, **{"uncensored-alias": "custom", "control-vector": "v.gguf",
+                             "cvec-mode": "project", "control-vector-layer-range": [4, 44]})
+    cfg = {"version": 2, "models": [previous], "server": {"port": 8123}}
+    source.write_text(json.dumps(cfg))
+    upgrade.bring_models(old, link=True, dry=False)
+    upgrade.carry_config(old, dry=False)
+    migrated = json.loads((here / "basalt_config.json").read_text())
+    assert migrated["models"] == [base, {"alias": "custom", "base": "work",
+                                         "adapter": {"file": "v.gguf", "mode": "project", "layers": [4, 44]}}]
+    assert migrated["server"] == cfg["server"]
+    assert upgrade.split_adapters(migrated["models"]) == migrated["models"]
+    assert json.loads(source.read_text()) == json.loads((here / "basalt_config.json.previous").read_text()) == cfg

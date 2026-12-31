@@ -127,14 +127,11 @@ struct Top {
 
 // Lane L stands for native_mmvq's threads L, L+32, L+64, L+96, whose blocks are kbx = v, v + 4, v + 8 (v = tid / 32);
 // their sums are added in the cross-warp order before the same xor tree.  The next row's weights are loaded while
-// this one is computed.  NC 16 takes nc (9..16) columns in two halves of 8 over the same weight registers, each column's
-// sums as in a call of 8 (xc past nc repeats a column; those sums are not stored).
+// this one is computed.
 template <int NC, bool TOP = false>
 __device__ __forceinline__ void q6k_rows(const Q6KBlock* __restrict__ w, const int2* const* xc, float* __restrict__ y,
                                          int n_out, int row0, int stride, int lane, Top* top = nullptr,
-                                         const int32_t* __restrict__ map = nullptr, int nc = NC) {
-    static_assert(NC <= 8 || NC == 16, "one or two halves of 8 columns");
-    constexpr int NH = NC > 8 ? 8 : NC;
+                                         const int32_t* __restrict__ map = nullptr) {
     constexpr int kb[BPR] = {0, 4, 8, 1, 5, 9, 2, 6, 3, 7};
     constexpr int vt[BPR] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 3};
     W6 cur[BPR];
@@ -149,32 +146,27 @@ __device__ __forceinline__ void q6k_rows(const Q6KBlock* __restrict__ w, const i
 #pragma unroll
             for (int c = 0; c < BPR; ++c) nxt[c] = q6_load(w + (size_t) nrow * BPR + kb[c], lane);
         }
+        float p[VT][NC];
 #pragma unroll
-        for (int h = 0; h < NC / NH; ++h) {
-            float p[VT][NH];
+        for (int v = 0; v < VT; ++v)
 #pragma unroll
-            for (int v = 0; v < VT; ++v)
+            for (int j = 0; j < NC; ++j) p[v][j] = 0.0f;
 #pragma unroll
-                for (int jj = 0; jj < NH; ++jj) p[v][jj] = 0.0f;
+        for (int c = 0; c < BPR; ++c)
 #pragma unroll
-            for (int c = 0; c < BPR; ++c)
+            for (int j = 0; j < NC; ++j) p[vt[c]][j] += q6_apply(cur[c], xc[j], kb[c] * (QK / Q8K), lane);
 #pragma unroll
-                for (int jj = 0; jj < NH; ++jj) p[vt[c]][jj] += q6_apply(cur[c], xc[h * NH + jj], kb[c] * (QK / Q8K), lane);
+        for (int j = 0; j < NC; ++j) {
+            float t = p[0][j];
 #pragma unroll
-            for (int jj = 0; jj < NH; ++jj) {
-                const int j = h * NH + jj;
-                if (NC > 8 && j >= nc) continue;
-                float t = p[0][jj];
-#pragma unroll
-                for (int v = 1; v < VT; ++v) t += p[v][jj];
-                t = warp_sum(t);
-                if constexpr (TOP) {
-                    // a row whose id is negative holds no token: it never wins and adds nothing to the sum
-                    if (map != nullptr && map[row] < 0) t = __int_as_float(0xff800000);
-                    else top->take(t, row);
-                }
-                if (lane == 0) y[(size_t) j * n_out + row] = t;
+            for (int v = 1; v < VT; ++v) t += p[v][j];
+            t = warp_sum(t);
+            if constexpr (TOP) {
+                // a row whose id is negative holds no token: it never wins and adds nothing to the sum
+                if (map != nullptr && map[row] < 0) t = __int_as_float(0xff800000);
+                else top->take(t, row);
             }
+            if (lane == 0) y[(size_t) j * n_out + row] = t;
         }
 #pragma unroll
         for (int c = 0; c < BPR; ++c) cur[c] = nxt[c];
@@ -186,9 +178,9 @@ constexpr int XBLK = BPR * QK / Q8K;   // q8_1 blocks per column
 template <int NC>
 __global__ void __launch_bounds__(WPB * WARP) q6k_head_kernel(const Q6KBlock* __restrict__ w,
                                                               const Q81Block* __restrict__ x, float* __restrict__ y,
-                                                              int n_out, int nc) {
+                                                              int n_out) {
     extern __shared__ __align__(16) int2 xe[];
-    for (int i = threadIdx.x; i < nc * XBLK * 8; i += blockDim.x) {
+    for (int i = threadIdx.x; i < NC * XBLK * 8; i += blockDim.x) {
         const int b = i / 8, pos = i % 8;
         const Q81Block* blk = x + b;
         const unsigned dsb = __ldg(reinterpret_cast<const unsigned*>(&blk->ds));
@@ -198,9 +190,9 @@ __global__ void __launch_bounds__(WPB * WARP) q6k_head_kernel(const Q6KBlock* __
     __syncthreads();
     const int2* xc[NC];
 #pragma unroll
-    for (int j = 0; j < NC; ++j) xc[j] = xe + (size_t) (j < nc ? j : nc - 1) * XBLK * 8;
+    for (int j = 0; j < NC; ++j) xc[j] = xe + (size_t) j * XBLK * 8;
     const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
-    q6k_rows<NC>(w, xc, y, n_out, blockIdx.x * WPB + warp, gridDim.x * WPB, lane, nullptr, nullptr, nc);
+    q6k_rows<NC>(w, xc, y, n_out, blockIdx.x * WPB + warp, gridDim.x * WPB, lane);
 }
 
 // One column, n_in 2560: the logits, and the argmax (first on ties) with its softmax probability over all rows,
@@ -236,7 +228,7 @@ __global__ void __launch_bounds__(WPB * WARP) q6k_head_top1_kernel(const Q6KBloc
         part[3 * blockIdx.x + 1] = __int_as_float(b.idx);
         part[3 * blockIdx.x + 2] = b.s;
         __threadfence();
-        last = atomicAdd(count, 1u) == gridDim.x - 1;
+        last = atomicInc(count, gridDim.x - 1) == gridDim.x - 1;
     }
     __syncthreads();
     if (!last) return;
@@ -265,12 +257,11 @@ __global__ void __launch_bounds__(WPB * WARP) q6k_head_top1_kernel(const Q6KBloc
         const int id = b.idx < n_out ? b.idx : 0;
         *out_id = map != nullptr ? map[id] : id;
         *out_prob = 1.0f / b.s;
-        *count = 0u;
     }
 }
 
 template <int NC>
-void launch_nc(const void* w, const void* x, float* y, int n_out, cudaStream_t s, int nc = NC) {
+void launch_nc(const void* w, const void* x, float* y, int n_out, cudaStream_t s) {
     // one resident wave: every warp walks rows with the grid's stride
     static int grid_max[64] = {};
     static std::atomic<bool> ready[64];
@@ -290,21 +281,20 @@ void launch_nc(const void* w, const void* x, float* y, int n_out, cudaStream_t s
     }
     const long long want = ((long long) n_out + WPB - 1) / WPB;
     const unsigned grid = (unsigned) (want < grid_max[dev] ? want : grid_max[dev]);
-    q6k_head_kernel<NC><<<grid, WPB * WARP, smem, s>>>((const Q6KBlock*) w, (const Q81Block*) x, y, n_out, nc);
+    q6k_head_kernel<NC><<<grid, WPB * WARP, smem, s>>>((const Q6KBlock*) w, (const Q81Block*) x, y, n_out);
 }
 
 // ---- the 2-bit copy and the two-stage argmax (head_proxy.cuh)
 
 constexpr int kProxyIn = 2560;   // the copy's row width
 
-// The approximate pass over the 2-bit copy, a tile of 32 rows a block, for n_x activation rows (row r at
-// x + r * kProxyIn / 32, its scratch px::row_cand / px::row_part); the tile's weights are read once for all rows.
+// The approximate pass over the 2-bit copy, a tile of 32 rows a block (head_proxy.cuh).
 __global__ void __launch_bounds__(128) proxy_score_kernel(const uint4* __restrict__ wq, const uint32_t* __restrict__ sc,
                                                          const px::X81* __restrict__ x, int n_rows,
-                                                         const int32_t* __restrict__ map, void* __restrict__ scratch,
-                                                         int64_t n_cap, int n_x) {
+                                                         const int32_t* __restrict__ map, float2* __restrict__ cand,
+                                                         float2* __restrict__ part) {
     __shared__ px::ScoreShared<kProxyIn> sh;
-    px::score_tile_rows<kProxyIn, true>(sh, (int) blockIdx.x, wq, sc, x, n_rows, map, scratch, n_cap, n_x);
+    px::score_tile<kProxyIn, true>(sh, (int) blockIdx.x, wq, sc, x, n_rows, map, cand, part);
 }
 
 // One row's logit by one warp, in q6k_rows' order (the same bits as its one-column result).
@@ -342,24 +332,17 @@ __global__ void q6k_proxy_pack_kernel(const Q6KBlock* __restrict__ q6, int64_t r
     px::pack_group<kProxyIn, true>(w, row, g, wq, sc);
 }
 
-// One block per activation row (row r: x + r * kProxyIn / 32, its scratch, out_id[r] / out_prob[r], draw row r): the rows
-// near the best approximate score are scored exactly (a warp per row), the exact best is the pick.
+// One block: the rows near the best approximate score are scored exactly (a warp per row), the exact best is the pick.
 // `by_map`: w is the whole head and row r is w's row map[r].
 __global__ void __launch_bounds__(512) q6k_proxy_final_kernel(const Q6KBlock* __restrict__ w,
-                                                              const Q81Block* __restrict__ x_rows, int n_tiles,
-                                                              const int32_t* __restrict__ map, void* __restrict__ scratch,
-                                                              int64_t n_cap, int* __restrict__ out_ids,
-                                                              float* __restrict__ out_probs, int by_map,
-                                                              DraftDrawArgs dd_rows) {
+                                                              const Q81Block* __restrict__ x, int n_tiles,
+                                                              const int32_t* __restrict__ map,
+                                                              const float2* __restrict__ cand,
+                                                              const float2* __restrict__ part, int* __restrict__ out_id,
+                                                              float* __restrict__ out_prob, int by_map) {
     __shared__ __align__(16) int2 xe[XBLK * 8];
     __shared__ px::Final f;
-    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, xr = blockIdx.x;
-    const Q81Block* const x = x_rows + (size_t) xr * (kProxyIn / 32);
-    const float2* const cand = px::row_cand(scratch, n_cap, xr);
-    const float2* const part = px::row_part(scratch, n_cap, xr);
-    int* const out_id = out_ids + xr;
-    float* const out_prob = out_probs + xr;
-    const DraftDrawArgs dda = px::row_draw(dd_rows, xr);
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
     pdl_wait();
     if (tid == 0) f.cnt = 0;
     for (int i = tid; i < XBLK * 8; i += blockDim.x) {
@@ -378,12 +361,12 @@ __global__ void __launch_bounds__(512) q6k_proxy_final_kernel(const Q6KBlock* __
     }
     __syncthreads();
     if (warp != 0) return;
-    px::pick_draw<true>(f, n, n_tiles, map, part, out_id, out_prob, dda.draw, dda.cell, dda.q_ids, dda.q_p);
+    px::pick<true, true>(f, n, n_tiles, map, part, out_id, out_prob);
 }
 
 }  // namespace
 
-bool q6k_head_supported(int n_in, int ncols) { return n_in == BPR * QK && ncols >= 1 && ncols <= 16; }
+bool q6k_head_supported(int n_in, int ncols) { return n_in == BPR * QK && ncols >= 1 && ncols <= 8; }
 
 size_t q6k_head_top1_scratch_bytes() { return 4096 * 3 * sizeof(float) + 256; }
 
@@ -431,8 +414,7 @@ void q6k_head_mmvq(const void* weights, const void* x_q8_1, float* y, int n_in, 
         case 5: launch_nc<5>(weights, x_q8_1, y, n_out, s); break;
         case 6: launch_nc<6>(weights, x_q8_1, y, n_out, s); break;
         case 7: launch_nc<7>(weights, x_q8_1, y, n_out, s); break;
-        case 8: launch_nc<8>(weights, x_q8_1, y, n_out, s); break;
-        default: launch_nc<16>(weights, x_q8_1, y, n_out, s, ncols); break;
+        default: launch_nc<8>(weights, x_q8_1, y, n_out, s); break;
     }
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {
@@ -454,40 +436,20 @@ void q6k_proxy_pack(const void* q6k_rows, int64_t row0, int64_t n, void* proxy, 
     }
 }
 
-// A draft step that took the argmax (no proxy head): its proposal is one-hot at the pick, which keeps speculative
-// sampling exact (the draft is kept with probability p(d), else the residual draws without it).
-__global__ void draft_q_onehot_kernel(const int* __restrict__ id, DraftDrawArgs dd) {
-    pdl_wait();
-    const int k = threadIdx.x;
-    if (k >= kDraftDrawQ) return;
-    dd.q_ids[k] = k == 0 ? *id : -1;
-    dd.q_p[k] = k == 0 ? 1.0f : 0.0f;
-}
-
-void draft_q_onehot(const int* id, const DraftDrawArgs& dd, void* stream) {
-    if (dd.q_ids == nullptr || dd.q_p == nullptr) return;
-    launch_pdl(draft_q_onehot_kernel, dim3(1), dim3(kDraftDrawQ), 0, (cudaStream_t) stream, id, dd);
-    const cudaError_t e = cudaGetLastError();
-    if (e != cudaSuccess) {
-        basalt::log::error("basalt", "draft_q_onehot: %s", cudaGetErrorString(e));
-        std::exit(1);
-    }
-}
-
 bool q6k_proxy_top1(const void* proxy, const void* q6k_rows, const void* x_q8_1, int n_rows, int64_t n_cap,
-                    const int32_t* map, int* out_id, float* out_prob, void* scratch, void* stream, bool rows_by_map,
-                    const DraftDrawArgs* dd, int n_x) {
-    if (n_rows <= 0 || n_rows > n_cap || n_x < 1 || n_x > px::kMaxX || !proxy || !q6k_rows || !x_q8_1 || !map || !out_id ||
-        !out_prob || !scratch)
+                    const int32_t* map, int* out_id, float* out_prob, void* scratch, void* stream, bool rows_by_map) {
+    if (n_rows <= 0 || n_rows > n_cap || !proxy || !q6k_rows || !x_q8_1 || !map || !out_id || !out_prob || !scratch)
         return false;
     const int tiles = (int) px::tiles(n_rows);
     const uint4* wq = (const uint4*) proxy;
     const uint32_t* sc = (const uint32_t*) px::scales(const_cast<void*>(proxy), n_cap, kProxyIn);
+    float2* cand = (float2*) scratch;
+    float2* part = cand + (size_t) px::tiles(n_cap) * px::kPer;
     launch_pdl(proxy_score_kernel, dim3((unsigned) tiles), dim3(128), 0, (cudaStream_t) stream, wq, sc,
-               (const px::X81*) x_q8_1, n_rows, map, scratch, n_cap, n_x);
-    launch_pdl(q6k_proxy_final_kernel, dim3((unsigned) n_x), dim3(512), 0, (cudaStream_t) stream, (const Q6KBlock*) q6k_rows,
-               (const Q81Block*) x_q8_1, tiles, map, scratch, n_cap, out_id, out_prob, rows_by_map ? 1 : 0,
-               dd ? *dd : DraftDrawArgs{});
+               (const px::X81*) x_q8_1, n_rows, map, cand, part);
+    launch_pdl(q6k_proxy_final_kernel, dim3(1), dim3(512), 0, (cudaStream_t) stream, (const Q6KBlock*) q6k_rows,
+               (const Q81Block*) x_q8_1, tiles, map, (const float2*) cand, (const float2*) part, out_id, out_prob,
+               rows_by_map ? 1 : 0);
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {
         basalt::log::error("basalt", "q6k_proxy_top1: %s", cudaGetErrorString(e));

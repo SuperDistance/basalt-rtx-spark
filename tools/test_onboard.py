@@ -106,10 +106,14 @@ def test_check_reports_a_missing_pack(tmp_path, monkeypatch, capsys):
 
 def test_each_model_has_the_uncensored_name_and_its_vector():
     for choice, layers in ((onboard.flash_next(), [4, 44]), (onboard.a3b(), [1, 39])):
-        entry = onboard.config_for(choice, 8080)["models"][0]
-        assert entry["uncensored-alias"] == choice.alias + "-uncensored" and entry["cvec-mode"] == "project"
-        assert entry["control-vector-layer-range"] == layers
-        assert (SRC.parent.parent.parent.parent / entry["control-vector"]).is_file()   # shipped under data/control-vectors
+        entry, view = onboard.config_for(choice, 8080)["models"]
+        assert "adapter" not in entry and "uncensored-alias" not in entry
+        assert view["base"] == entry["alias"] and view["alias"] == choice.alias + "-uncensored"
+        adapter = view["adapter"]
+        assert adapter["layers"] == layers and adapter["mode"] == "project"
+        assert (SRC.parent.parent.parent.parent / adapter["file"]).is_file()
+        choice.adapter.clear()
+        assert onboard.config_for(choice, 8080)["models"] == [entry]
 
 
 def test_info_names_the_uncensored_alias(tmp_path, monkeypatch, capsys):

@@ -1,4 +1,5 @@
 #include "common.hpp"
+#include "basalt/models/qwen4exp/decode/mtp_scratch.hpp"
 #include "basalt/models/qwen4exp/kernels/i8p_head.hpp"
 #include "basalt/models/qwen4exp/kernels/q80_vhead.hpp"
 #include "basalt/kernels/q80_screen.hpp"
@@ -7,19 +8,20 @@ namespace basalt::core {
 
 using namespace mtp_detail;
 
+// Every hyper-connection read of the round and chain graphs (and the MLP read's router) as the one-kernel read, whose
+// bits are fused_gr_read_multi's.
+bool mtp_detail::dec_draft_hcf() {
+    // the fused read is built for Flash-Next's widths
+    static const bool on = basalt::kernels::hc_fused_supported() && basalt::models::qwen4exp::shape_is_flash();
+    return on;
+}
+
 namespace {
 
 // The round and chain graphs run independent branches on a second stream (the embedding beside the hidden input,
 // K/V beside Q, the shared expert beside the routed ones, the next step's hidden input beside the head); the same
 // kernels on the same inputs, so the same bits.
 constexpr bool dec_draft_par() { return true; }
-// Every hyper-connection read of those graphs (and the MLP read's router) as the one-kernel read, whose bits are
-// fused_gr_read_multi's.
-bool dec_draft_hcf() {
-    // the fused read is built for Flash-Next's widths
-    static const bool on = basalt::kernels::hc_fused_supported() && basalt::models::qwen4exp::shape_is_flash();
-    return on;
-}
 
 // The one-kernel hyper-connection read of the rows fa[0..T) (rows at the layer's fixed strides)
 basalt::kernels::HcFusedArgs hcf_args(const basalt::kernels::FusedGrArgs* fa, int T, float* xn, int n_embd) {
@@ -40,8 +42,8 @@ void MtpDrafter::record_hidden(const float* R, int T, uint8_t* xq, cudaStream_t 
     using namespace basalt::kernels;
     const int64_t N = g_->n_embd, HC = g_->hc;
     native_qsa_rms_norm_weighted(R, f32("pre_fc_norm_hidden.weight"), hn_, (int) (HC * N), T, EPS, cs);
-    for (int c0 = 0; c0 < T * HC; c0 += 8) {
-        const int nc = (int) std::min<int64_t>(8, T * HC - c0);
+    for (int c0 = 0; c0 < T * HC; c0 += kHiddenChunk) {
+        const int nc = (int) std::min<int64_t>(kHiddenChunk, T * HC - c0);
         native_quantize_q8_1(hn_ + (size_t) c0 * N, xq, (int) N, nc, cs);
         native_mmvq(GGML_Q8_0, q8("fc_hidden.weight"), xq, h2_ + (size_t) c0 * N, (int) N, (int) N, nc, cs);
     }
@@ -55,8 +57,7 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
     // step_row0 >= 0: the full layer on step rows [step_row0, +T); step_row0 < 0: K/V only on rows [-1 - step_row0, +T)
     const bool full = step_row0 >= 0;
     const int row0 = full ? step_row0 : -1 - step_row0;
-    // the full layer runs one row, or (rows_mode_) one row per sequence of a batched draft, each row in its own slot
-    if (full && T != 1 && !rows_mode_) { err = "mtp: the full layer runs one row at a time (its attention scratch is sized for one)"; return false; }
+    if (full && T != 1) { err = "mtp: the full layer runs one row at a time (its attention scratch is sized for one)"; return false; }
     if (reuse_row && !full) { err = "mtp: only the full layer reuses a catch-up row"; return false; }
     const int64_t N = g.n_embd, HC = g.hc, K = ss.k, NH = g.n_head, HD = g.head_dim, NKV = g.n_head_kv;
     const QsaShapes s = shapes_of(g);
@@ -158,10 +159,7 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
                 kp.k_norm = f32("self_attn.k_norm.weight"); kp.steps = step;
                 kp.k_q = st_.k_q; kp.v_q = st_.v_q; kp.k_scale = st_.k_scale; kp.v_scale = st_.v_scale;
                 kp.page_table = st_.page_table; kp.host = st_.host; kp.eps = EPS;
-                if (seg_on_)   // the target sequence's own pools and page table (st_'s for the main sequence)
-                    qsa_dec_kv_post_seg(kp, seg_table(), T, s, rope_scaling(), st_.kv_int8, ckv);
-                else
-                    qsa_dec_kv_post(kp, T, s, rope_scaling(), ckv);
+                qsa_dec_kv_post(kp, T, s, rope_scaling(), ckv);
             } else
             for (int t = 0; t < T; ++t) {
                 norm_rope(kcur_ + t * NKV * HD, f32("self_attn.k_norm.weight"), (int) NKV, (int) HD, pos + t * NH);
@@ -215,12 +213,8 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
         bool aq_done = false;
         if (qsa_dec_attn_supported(pools, s)) {   // the merge un-rotates rotated pools, then gates and writes q8_1
             aq_done = true;
-            if (seg_on_)   // the target sequence's pools, each query bitwise qsa_dec_attn's over them
-                qsa_draft_attn_seg(qcur_, seg_table(), true, ident_, step, cap_, s, attn_scratch_, attn_, T, cs, qfull_,
-                                   attn32_, (void*) xq_);
-            else
-                qsa_dec_attn(qcur_, pools, ident_, step, cap_, s, attn_scratch_, attn_, T, cs, qfull_, attn32_, (void*) xq_,
-                             nullptr, st_.kv_rot);
+            qsa_dec_attn(qcur_, pools, ident_, step, cap_, s, attn_scratch_, attn_, T, cs, qfull_, attn32_, (void*) xq_,
+                         nullptr, st_.kv_rot);
         } else {
             qsa_decode_attn_batch(qcur_, pools, ident_, step, cap_, s, attn_scratch_, attn_, T, cs);
             if (st_.kv_rot) fwht256_inplace_cuda(attn_, (int64_t) T * NH, cs);
@@ -319,8 +313,8 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
             fa[0].w_down = hc("hyper_connection_mixer.input_mix_weight_down.weight");
             fa[0].w_up = hc("hyper_connection_mixer.input_mix_weight_up.weight");
             fa[0].w_inject = nullptr; fa[0].eps = EPS; fa[0].lo = lo_; fa[0].rs = rs_; fa[0].mixed = sample_;
-            if (T != 1 && !rows_mode_) { err = "mtp: the one-kernel mixer read runs one row"; return false; }
-            HcFusedArgs h = hcf_args(fa, T, xn_, (int) g_->n_embd);   // rows at the layer's fixed strides, each row's own bits
+            if (T != 1) { err = "mtp: the one-kernel mixer read runs one row"; return false; }
+            HcFusedArgs h = hcf_args(fa, 1, xn_, (int) g_->n_embd);
             if (hc_fused_q8_rows_ok()) { h.xq = xq_; mixer_q8 = true; }
             h.next_early = head_pdl;   // the head's blocks start with the read
             hc_fused_read(h, cs);
@@ -343,142 +337,61 @@ bool MtpDrafter::record_forward(int T, int step_row0, cudaStream_t cs, std::stri
         const bool sub = dvocab_ != nullptr;
         // the argmax drafts over the base rows only on tier 0
         const int64_t nv = sub ? (tier_ == 0 ? n_tier1_ : n_dvocab_) : n_vocab_;
-        // the head's logits of `rows` rows from their q8_1 rows `x` (the int8 head reads the mixer's rows `sample_`
-        // again, rounded once into xq_: only the window's own rows, x == xq_)
-        auto project_head = [&](const uint8_t* x, float* logits, int rows) {
-            if (head_->i8p() != nullptr) {   // the int8 rows (W8A8, the activations rounded once): the subset's read in place
-                w8a8_quantize(sample_, xq_, (int) N, rows, cs);
-                if (sub)
-                    i8p_head_rows(head_->i8p(), (int) N, (int) n_vocab_, dvocab_, (int) nv, xq_, rows, logits, cs);
-                else
-                    i8p_head(head_->i8p(), (int) N, (int) n_vocab_, xq_, rows, logits, cs);
-            } else if (q4_ != nullptr) {   // the Q4 proposal head (the subset's rows, or the whole vocabulary)
-                native_mmvq(2, q4_, x, logits, (int) N, (int) nv, rows, cs);
-            } else if (rows_mapped_ && head_->type() == GGML_Q8_0)   // the subset's rows of the main head: the bits of a copy's rows
-                q80_mmvq_rows(head_->weights(), dvocab_, x, logits, (int) N, (int) nv, cs);
-            else if (rows_mapped_)
-                native_q6_k_mmvq_rows(head_->weights(), dvocab_, x, logits, (int) N, (int) nv, cs);
-            else if (head_->type() == 13 && q5k_head_supported((int) N, rows))   // the same bits
-                q5k_head_mmvq(sub ? dhead_ : head_->weights(), x, logits, (int) N, (int) nv, rows, cs);
-            else if (head_->planes() && !sub)   // the whole head, in bit planes (a subset's rows are a Q8_0 copy or the map)
-                q80p_mmvq(head_->weights(), x, logits, (int) N, (int) nv, rows, cs);
-            else
-                native_mmvq(head_->type(), sub ? dhead_ : head_->weights(), x, logits, (int) N, (int) nv, rows, cs);
-            if (sub && n_xcap_ > 0)   // a context row without a token never wins (the other rows always have one)
-                for (int t = 0; t < rows; ++t)
-                    q5k_head_mask_unmapped(logits + (size_t) t * (size_t) nv + (size_t) xbase_, dvocab_ + xbase_,
-                                           (int) n_xcap_, cs);
-        };
-        auto pick_head = [&](const float* logits, int rows, int32_t* ids, float* probs) {
-            if (sample_greedy_top_prob(logits, rows, (int) nv, sub ? dvocab_ : nullptr, ids, probs, cs)) return;
-            SamplerParams sp;
-            sp.greedy = true;
-            sp.temperature = 0.0f;
-            sample_tokens(logits, rows, (int) nv, nullptr, 0, sp, ids, cs);
-            row_top_prob(logits, rows, (int) nv, ids, probs, cs);
-            if (sub) map_ids(ids, dvocab_, rows, cs);
-        };
-        // The head, its argmax and the argmax's probability in one launch (the probability's sum in
-        // another order: last bits).  A batched draft's rows take the two-stage head in one pass (the 2-bit copy read
-        // once for every row, each row's bits its own pass's), or else the one-row head kernels row by row.
-        if (rows_mode_ && T > 1) {
-            static_assert(kDraftRowsMax <= basalt::kernels::kProxyMaxRows, "the two-stage head takes every draft row");
-            // row t's draw (speculative sampling, set_draw_rows): draw t, step record t (its cell) and proposal t
-            basalt::kernels::DraftDrawArgs rdd;
-            if (m_draw_rows_ != nullptr) rdd = {m_draw_rows_, step_, m_qids_rows_, m_qp_rows_};
-            const basalt::kernels::DraftDrawArgs* rdp = rdd.draw != nullptr ? &rdd : nullptr;
-            if (sub && proxy_ != nullptr && nv == n_tier1_) {
-                const bool ok =
-                    head_->type() == 13
-                        ? basalt::kernels::q5k_proxy_top1(proxy_, dhead_, xq_, (int) nv, n_tier1_, dvocab_, out_ids_, probs_,
-                                                          proxy_scratch_, cs, rdp, T)
-                    : head_->type() == GGML_Q8_0
-                        ? basalt::kernels::q80_proxy_top1(proxy_, head_->weights(), xq_, (int) nv, n_tier1_, dvocab_, out_ids_,
-                                                          probs_, proxy_scratch_, cs, true, rdp, T)
-                        : basalt::kernels::q6k_proxy_top1(proxy_, rows_mapped_ ? head_->weights() : (const void*) dhead_, xq_,
-                                                          (int) nv, n_tier1_, dvocab_, out_ids_, probs_, proxy_scratch_, cs,
-                                                          rows_mapped_, rdp, T);
-                if (ok) return true;   // refused (nothing launched): the heads below take the rows, as a one-row step's do
-            }
-            auto onehot_rows = [&] {
-                if (rdp == nullptr) return;
-                constexpr int Q = basalt::kernels::kDraftDrawQ;
-                for (int t = 0; t < T; ++t) {
-                    const basalt::kernels::DraftDrawArgs row_draw{m_draw_rows_ + t, step_ + (size_t) t * 4,
-                                                                 m_qids_rows_ + (size_t) t * Q, m_qp_rows_ + (size_t) t * Q};
-                    basalt::kernels::draft_q_onehot(out_ids_ + t, row_draw, cs);
-                }
-            };
-            if (head_->i8p() != nullptr) {
-                // The int8 head rounds its rows from the mixer's floats (sample_) into the plane kept for xq_, so the
-                // row-by-row loop below (row t of xq_) cannot serve it: the T rows are rounded in one pass, column t
-                // of the plane from row t of sample_, and the head reads the T columns together (at most
-                // kDraftRowsMax = 8, what i8p_head_rows takes), as a one-row step does for its one row.
-                static_assert(kDraftRowsMax <= 8, "i8p_head_rows takes at most 8 columns");
-                if (T > logit_rows()) { err = "mtp: a batched draft's rows exceed the draft head's logits"; return false; }
-                project_head(xq_, head_logits_, T);
-                pick_head(head_logits_, T, out_ids_, probs_);
-                onehot_rows();
-                return true;
-            }
-            const size_t xb = native_q8_1_bytes((int) N, 1);
-            for (int t = 0; t < T; ++t) {
-                const uint8_t* xr = xq_ + (size_t) t * xb;
-                float* logits = head_logits_ + (size_t) t * (size_t) nv;
-                const bool picked = head_->type() == 13 && top_scratch_ != nullptr &&
-                    q5k_head_top1(sub ? dhead_ : head_->weights(), xr, logits, (int) N, (int) nv,
-                                  sub ? dvocab_ : nullptr, out_ids_ + t, probs_ + t, top_scratch_, cs);
-                if (!picked) {
-                    project_head(xr, logits, 1);
-                    pick_head(logits, 1, out_ids_ + t, probs_ + t);
-                }
-                if (rdp != nullptr) {
-                    constexpr int Q = basalt::kernels::kDraftDrawQ;
-                    const basalt::kernels::DraftDrawArgs row_draw{m_draw_rows_ + t, step_ + (size_t) t * 4,
-                                                                 m_qids_rows_ + (size_t) t * Q, m_qp_rows_ + (size_t) t * Q};
-                    basalt::kernels::draft_q_onehot(out_ids_ + t, row_draw, cs);
-                }
-            }
-            return true;
-        }
-        // speculative sampling: a chain step's draw (read at launch) and its proposal slot; the argmax paths below
-        // write a one-hot proposal at their pick
-        basalt::kernels::DraftDrawArgs dda;
-        const bool draw_slot = T == 1 && h_draw_ != nullptr && step_row0 >= 0 && chain_j_ >= 0 && chain_j_ < kMtpChainMax;
-        if (draw_slot)
-            dda = {m_draw_, step_ + (size_t) step_row0 * 4, m_qids_ + (size_t) chain_j_ * basalt::kernels::kDraftDrawQ,
-                   m_qp_ + (size_t) chain_j_ * basalt::kernels::kDraftDrawQ};
-        const basalt::kernels::DraftDrawArgs* ddp = draw_slot ? &dda : nullptr;
-        auto onehot = [&]() { if (draw_slot) basalt::kernels::draft_q_onehot(out_ids_, dda, cs); };
         if (T == 1 && screen_ != nullptr && diag_ == nullptr) {   // the screened whole vocabulary
             basalt::kernels::q80_screen_top1(screen_, head_->weights(), xq_, (int) N, n_vocab_, screen_scr_, out_ids_, cs,
                                              nullptr, probs_, head_->planes());
-            onehot();
             return true;
         }
+        // The head, its argmax and the argmax's probability in one launch (the probability's sum in
+        // another order: last bits)
         if (T == 1 && sub && proxy_ != nullptr && nv == n_tier1_ && diag_ == nullptr &&
             (head_->type() == 13
                  ? basalt::kernels::q5k_proxy_top1(proxy_, dhead_, xq_, (int) nv, n_tier1_, dvocab_, out_ids_, probs_,
-                                                   proxy_scratch_, cs, ddp)
+                                                   proxy_scratch_, cs)
              : head_->type() == GGML_Q8_0
                  ? basalt::kernels::q80_proxy_top1(proxy_, head_->weights(), xq_, (int) nv, n_tier1_, dvocab_, out_ids_,
-                                                   probs_, proxy_scratch_, cs, true, ddp)
+                                                   probs_, proxy_scratch_, cs, true)
                  : basalt::kernels::q6k_proxy_top1(proxy_, rows_mapped_ ? head_->weights() : (const void*) dhead_, xq_,
                                                    (int) nv, n_tier1_, dvocab_, out_ids_, probs_, proxy_scratch_, cs,
-                                                   rows_mapped_, ddp)))
+                                                   rows_mapped_)))
             return true;
         if (T == 1 && head_->type() == 13 && top_scratch_ != nullptr && diag_ == nullptr &&
             q5k_head_top1(sub ? dhead_ : head_->weights(), xq_, head_logits_, (int) N, (int) nv, sub ? dvocab_ : nullptr,
-                          out_ids_, probs_, top_scratch_, cs)) {
-            onehot();
+                          out_ids_, probs_, top_scratch_, cs))
             return true;
-        }
-        project_head(xq_, head_logits_, T);
+        if (head_->i8p() != nullptr) {   // the int8 rows (W8A8, the activations rounded once): the subset's read in place
+            w8a8_quantize(sample_, xq_, (int) N, T, cs);
+            if (sub)
+                i8p_head_rows(head_->i8p(), (int) N, (int) n_vocab_, dvocab_, (int) nv, xq_, T, head_logits_, cs);
+            else
+                i8p_head(head_->i8p(), (int) N, (int) n_vocab_, xq_, T, head_logits_, cs);
+        } else if (q4_ != nullptr) {   // the Q4 proposal head (the subset's rows, or the whole vocabulary)
+            native_mmvq(2, q4_, xq_, head_logits_, (int) N, (int) nv, T, cs);
+        } else if (rows_mapped_ && head_->type() == GGML_Q8_0)   // the subset's rows of the main head: the bits of a copy's rows
+            q80_mmvq_rows(head_->weights(), dvocab_, xq_, head_logits_, (int) N, (int) nv, cs);
+        else if (rows_mapped_)
+            native_q6_k_mmvq_rows(head_->weights(), dvocab_, xq_, head_logits_, (int) N, (int) nv, cs);
+        else if (head_->type() == 13 && q5k_head_supported((int) N, T))   // the same bits
+            q5k_head_mmvq(sub ? dhead_ : head_->weights(), xq_, head_logits_, (int) N, (int) nv, T, cs);
+        else if (head_->planes() && !sub)   // the whole head, in bit planes (a subset's rows are a Q8_0 copy or the map)
+            q80p_mmvq(head_->weights(), xq_, head_logits_, (int) N, (int) nv, T, cs);
+        else
+            native_mmvq(head_->type(), sub ? dhead_ : head_->weights(), xq_, head_logits_, (int) N, (int) nv, T, cs);
+        if (sub && n_xcap_ > 0)   // a context row without a token never wins (the other rows always have one)
+            for (int t = 0; t < T; ++t)
+                q5k_head_mask_unmapped(head_logits_ + (size_t) t * (size_t) nv + (size_t) xbase_, dvocab_ + xbase_,
+                                       (int) n_xcap_, cs);
         if (diag_ != nullptr && T == 1)   // the step's logits to the host, for the draft-tree study
             cudaMemcpyAsync(diag_ + (size_t) chain_j_ * (size_t) diag_stride_, head_logits_, (size_t) nv * sizeof(float),
                             cudaMemcpyDeviceToHost, cs);
-        pick_head(head_logits_, T, out_ids_, probs_);
-        onehot();
+        if (sample_greedy_top_prob(head_logits_, T, (int) nv, sub ? dvocab_ : nullptr, out_ids_, probs_, cs))
+            return true;
+        SamplerParams sp;
+        sp.greedy = true;
+        sp.temperature = 0.0f;
+        sample_tokens(head_logits_, T, (int) nv, nullptr, 0, sp, out_ids_, cs);
+        row_top_prob(head_logits_, T, (int) nv, out_ids_, probs_, cs);
+        if (sub) map_ids(out_ids_, dvocab_, T, cs);
     } catch (const std::exception& e) {
         err = std::string("mtp: ") + e.what();
         return false;

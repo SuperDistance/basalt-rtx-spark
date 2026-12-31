@@ -1,8 +1,11 @@
 // src/models/qwen4exp/kernels/ple_dev.cu - see include/basalt/models/qwen4exp/kernels/ple_dev.hpp.
 #include "basalt/models/qwen4exp/kernels/ple_dev.hpp"
+#include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/kernels/f16_bits.hpp"
 #include "basalt/log.hpp"
 #include "basalt/platform/memory.hpp"
+#include "basalt/platform/clock.hpp"
+#include "basalt/throw.hpp"
 
 #include <cuda_runtime.h>
 #include <algorithm>
@@ -12,6 +15,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <vector>
+#include <string>
 
 namespace basalt::kernels {
 namespace {
@@ -258,7 +262,7 @@ bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t kee
     const uint64_t bytes = v.n_rows * (uint64_t) v.row_bytes;
     const uint64_t slot_bytes = (uint64_t) kSlots * kSlotTokens * PLE_N_HEADS * (sizeof(uint32_t) + (uint64_t) v.hd * sizeof(float));
     size_t free_b = 0, total_b = 0;
-    if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) {
+    if (basalt::core::gpu_mem_info(&free_b, &total_b) != cudaSuccess) {
         cudaGetLastError();
         why = "the card's free memory could not be read";
         return false;
@@ -325,10 +329,10 @@ bool ple_dev_in_vram() {
 }
 
 void ple_dev_gather(const PleDev& d, const int32_t* tokens, const int32_t* prev2, int T, float* out, void* stream) {
-    if (T < 1 || d.rows == nullptr) throw std::invalid_argument("ple_dev_gather: no table or no tokens");
+    if (T < 1 || d.rows == nullptr) basalt::throw_invalid("ple_dev_gather: no table or no tokens");
     ple_dev_gather_kernel<<<dim3(PLE_N_HEADS, (unsigned) T), PLE_HEAD_DIM, 0, (cudaStream_t) stream>>>(d, tokens, prev2, out);
     const cudaError_t e = cudaGetLastError();
-    if (e != cudaSuccess) throw std::runtime_error(std::string("ple_dev_gather: ") + cudaGetErrorString(e));
+    if (e != cudaSuccess) basalt::throw_runtime("ple_dev_gather: %s", cudaGetErrorString(e));
 }
 
 }  // namespace basalt::kernels

@@ -53,7 +53,7 @@ $env:PATH = "C:\cuda-13.5\bin\arm64;C:\cuda-13.5\bin;$env:PATH"
 bin\basalt.exe serve --config config.json
 ```
 
-The first start writes a copy of the model's n-gram table next to it (about 29 GB, once). The server is ready when it
+With direct reads and enough disk space, the first start writes the n-gram table beside the pack (about 29 GB for Flash-Next). The server is ready when it
 prints `weights loaded`; open `http://127.0.0.1:8080/` for its web UI and live stats. Build details and tests:
 [Arm64 build guide](arm64.md#building).
 
@@ -69,6 +69,17 @@ hand works the same way through its `setup.cmd`, which finds the earlier install
 Downloads, Desktop or Documents) and offers to move its packs, n-gram tables and settings in without copying them and
 then delete or keep the old folder, to share the packs through hard links and leave the old install working, or to
 leave it alone.
+
+## Model names in Basalt 0.12
+
+Setup writes one model entry plus an optional named adapter. For instance,
+`flash-next-uncensored` has `base` set to `flash-next`. The request selects the adapter by model name.
+The engine loads one copy of the weights. See [adapters](configuration/adapters.md) for the format and
+the rules for retaining a conversation when the model name changes.
+
+The upgrade tool converts settings written by earlier Windows releases and saves the original file as
+`basalt_config.json.previous` when it changes those settings. Check hand-edited configurations with
+`bin\basalt.exe config check basalt_config.json` before starting the server.
 
 ## Use it from your tools
 

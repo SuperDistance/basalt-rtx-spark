@@ -44,6 +44,7 @@ class Choice:
     alias: str
     entry: dict = field(default_factory=dict)
     engine: dict = field(default_factory=dict)
+    adapter: dict = field(default_factory=dict)
     why: str = ""
 
     @property
@@ -55,18 +56,12 @@ FLASH_NEXT_VECTOR = "data/control-vectors/Qwen3.8-Flash-Next-refusal-projection.
 A3B_VECTOR = "data/control-vectors/Qwen4-35B-A3B-refusal-projection.gguf"
 
 
-def uncensored(alias: str, vector: str, layers: list[int]) -> dict:
-    """The model entry's refusal vector and its second name: requests naming `alias`-uncensored run with the vector,
-    requests naming `alias` without it (data/control-vectors/SOURCE.md)."""
-    return {"uncensored-alias": f"{alias}-uncensored", "control-vector": vector,
-            "control-vector-layer-range": layers, "cvec-mode": "project"}
-
-
 def flash_next() -> Choice:
     return Choice(
         key="flash-next", title="Qwen3.8-Flash-Next", quant="UD-IQ3_XXS",
         repo="jesdga/Qwen3.8-Flash-Next-Basalt", file="Qwen3.8-FN-UD-IQ3_XXS.basalt", size_gib=81.6, ple_gib=26.8, gpu_weights_gib=76.0, alias="flash-next",
-        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic", **uncensored("flash-next", FLASH_NEXT_VECTOR, [4, 44])},
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"},
+        adapter={"file": FLASH_NEXT_VECTOR, "mode": "project", "layers": [4, 44]},
         engine={"spec": 8})
 
 
@@ -74,8 +69,8 @@ def a3b() -> Choice:
     return Choice(
         key="qwen4-35b-a3b", title="Qwen4-35B-A3B", quant="NVFP4 (Basalt's pack)",
         repo="jesdga/Qwen4-35B-A3B-Basalt", file="Qwen4-35B-A3B-NVFP4.basalt", size_gib=32.0, ple_gib=10.7, gpu_weights_gib=19.0, alias="qwen4-35b-a3b",
-        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic",
-               **uncensored("qwen4-35b-a3b", A3B_VECTOR, [1, 39])})
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"},
+        adapter={"file": A3B_VECTOR, "mode": "project", "layers": [1, 39]})
 
 
 @dataclass
@@ -210,6 +205,8 @@ def ask(prompt: str, default: str, auto: bool) -> str:
 def config_for(c: Choice, port: int, where: str = "") -> dict:
     entry = {"model": where or f"models/{c.file}", "alias": c.alias, **c.entry}
     cfg = {"version": 2, "models": [entry], "server": {"port": port}}
+    if c.adapter:
+        cfg["models"].append({"alias": c.alias + "-uncensored", "base": c.alias, "adapter": dict(c.adapter)})
     if c.engine:
         cfg["engine"] = dict(c.engine)
     return cfg
@@ -231,7 +228,7 @@ def check() -> int:
     except (OSError, ValueError) as e:
         print(f"basalt_config.json cannot be read: {e}")
         return 1
-    missing = [x.get("model", "") for x in cfg.get("models", []) if not (HERE / x.get("model", "")).is_file()]
+    missing = [x.get("model", "") for x in cfg.get("models", []) if "base" not in x and not (HERE / x.get("model", "")).is_file()]
     for x in missing:
         print(f"Model pack not found: {x}")
     return 1 if missing else 0
@@ -240,7 +237,9 @@ def check() -> int:
 def info() -> int:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     e = cfg["models"][0]
-    print(e.get("alias") or Path(e["model"]).stem, cfg.get("server", {}).get("port", 8080), e.get("uncensored-alias") or "-")
+    name = e.get("alias") or Path(e["model"]).stem
+    second = next((m["alias"] for m in cfg["models"] if m.get("base") == name and m.get("alias") == name + "-uncensored"), "-")
+    print(name, cfg.get("server", {}).get("port", 8080), second)
     return 0
 
 
@@ -286,7 +285,7 @@ def settings(c: Choice, port: int) -> list[tuple[str, str]]:
     elif e.get("resident-budget-gib"):
         rows.append(("Experts in RAM", f"at most {e['resident-budget-gib']} GiB, the rest read from the file"))
     rows += [("Pictures", "on" if e.get("vision") else "off"),
-             ("Second, uncensored name", e.get("uncensored-alias") or "off"),
+             ("Second, uncensored name", c.alias + "-uncensored" if c.adapter else "off"),
              ("Port", str(port))]
     return rows
 
@@ -321,11 +320,10 @@ def customize(c: Choice, m: Machine, port: int, auto: bool) -> int:
         e["vision"] = "dynamic"
     elif got.lower().startswith("n"):
         e.pop("vision", None)
-    if e.get("control-vector"):
+    if c.adapter:
         got = ask("  Second, uncensored model name (a refusal vector on the same loaded model), y/n [y]: ", "y", auto)
         if got.lower().startswith("n"):
-            for k in ("uncensored-alias", "control-vector", "control-vector-layer-range", "cvec-mode"):
-                e.pop(k, None)
+            c.adapter.clear()
     got = ask(f"  Port [{port}]: ", str(port), auto)
     return int(got) if got.isdigit() and 1 <= int(got) <= 65535 else port
 
@@ -415,8 +413,8 @@ def main(argv: list[str] | None = None) -> int:
         print("The previous configuration is kept as basalt_config.json.bak.")
     CONFIG.write_text(text, encoding="utf-8")
     CHOSEN.write_text(json.dumps({"model": cfg["models"][0]["model"], "port": port}) + "\n", encoding="utf-8")
-    names = f"model name \"{c.alias}\"" + (f" (uncensored: \"{c.entry['uncensored-alias']}\")"
-                                          if c.entry.get("uncensored-alias") else "")
+    names = f"model name \"{c.alias}\"" + (f" (uncensored: \"{c.alias}-uncensored\")"
+                                          if c.adapter else "")
     print(f"Wrote basalt_config.json: {c.title} {c.quant} on port {port}, {names}.")
 
     print()

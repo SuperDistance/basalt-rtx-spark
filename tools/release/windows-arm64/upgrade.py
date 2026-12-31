@@ -193,6 +193,25 @@ def ask(prompt: str, default: bool, auto: bool) -> bool:
     return default if not got else got in ("y", "yes")
 
 
+def split_adapters(models: list[dict]) -> list[dict]:
+    """Turn the two names written by earlier setup releases into a base and its named adapter."""
+    rows = []
+    for entry in models:
+        name, base = entry.get("uncensored-alias"), entry.get("alias")
+        path = entry.get("control-vector")
+        if not (name and base and isinstance(path, str) and path and entry.get("cvec-mode") == "project"
+                and "adapter" not in entry):
+            rows.append(entry)
+            continue
+        row = dict(entry)
+        adapter = {"file": row.pop("control-vector"), "mode": row.pop("cvec-mode")}
+        if "control-vector-layer-range" in row:
+            adapter["layers"] = row.pop("control-vector-layer-range")
+        row.pop("uncensored-alias")
+        rows.extend([row, {"alias": name, "base": base, "adapter": adapter}])
+    return rows
+
+
 def carry_config(old: Path, dry: bool) -> None:
     """The old settings become this folder's: model paths that pointed into its models\\ now point into ours."""
     src = old / "basalt_config.json"
@@ -203,8 +222,11 @@ def carry_config(old: Path, dry: bool) -> None:
     except ValueError:
         print("  Its basalt_config.json cannot be read; setup writes a new one.")
         return
-    for e in cfg.get("models", []):
-        p = Path(e.get("model", ""))
+    cfg["models"] = split_adapters(cfg.get("models", []))
+    for e in cfg["models"]:
+        if "model" not in e:
+            continue
+        p = Path(e["model"])
         if not p.is_absolute() and not (HERE / p).is_file() and (old / p).is_file():
             e["model"] = str((old / p).resolve())   # left behind (another drive): the config names it where it is
     if dry:
@@ -213,6 +235,8 @@ def carry_config(old: Path, dry: bool) -> None:
     dst = HERE / "basalt_config.json"
     if dst.is_file():
         shutil.copyfile(dst, HERE / "basalt_config.json.release")
+    if cfg != json.loads(src.read_text(encoding="utf-8")):
+        shutil.copyfile(src, HERE / "basalt_config.json.previous")
     dst.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     first = (cfg.get("models") or [{}])[0]
     (HERE / "setup.json").write_text(json.dumps({"model": first.get("model", ""),

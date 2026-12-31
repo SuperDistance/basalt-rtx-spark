@@ -317,7 +317,7 @@ __global__ void __launch_bounds__(WPB * WARP) q5k_head_top1_kernel(const Q5KBloc
         part[3 * blockIdx.x + 1] = __int_as_float(b.idx);
         part[3 * blockIdx.x + 2] = b.s;
         __threadfence();
-        last = atomicAdd(count, 1u) == gridDim.x - 1;
+        last = atomicInc(count, gridDim.x - 1) == gridDim.x - 1;
     }
     __syncthreads();
     if (!last) return;
@@ -346,7 +346,6 @@ __global__ void __launch_bounds__(WPB * WARP) q5k_head_top1_kernel(const Q5KBloc
         const int id = b.idx < n_out ? b.idx : 0;
         *out_id = map != nullptr ? map[id] : id;
         *out_prob = 1.0f / b.s;
-        *count = 0u;
     }
 }
 
@@ -459,14 +458,13 @@ namespace {
 
 constexpr int kProxyIn = 2560;   // the copy's row width
 
-// The approximate pass over the 2-bit copy, a tile of 32 rows a block, for n_x activation rows (row r at
-// x + r * kProxyIn / 32, its scratch px::row_cand / px::row_part); the tile's weights are read once for all rows.
+// The approximate pass over the 2-bit copy, a tile of 32 rows a block (head_proxy.cuh).
 __global__ void __launch_bounds__(128) proxy_score_kernel(const uint4* __restrict__ wq, const uint32_t* __restrict__ sc,
                                                          const px::X81* __restrict__ x, int n_rows,
-                                                         const int32_t* __restrict__ map, void* __restrict__ scratch,
-                                                         int64_t n_cap, int n_x) {
+                                                         const int32_t* __restrict__ map, float2* __restrict__ cand,
+                                                         float2* __restrict__ part) {
     __shared__ px::ScoreShared<kProxyIn> sh;
-    px::score_tile_rows<kProxyIn, true>(sh, (int) blockIdx.x, wq, sc, x, n_rows, map, scratch, n_cap, n_x);
+    px::score_tile<kProxyIn, true>(sh, (int) blockIdx.x, wq, sc, x, n_rows, map, cand, part);
 }
 
 // One thread per 32-weight group: the group's dequantized Q5_K values to the 2-bit copy.
@@ -495,22 +493,16 @@ __global__ void q5k_proxy_pack_kernel(const uint8_t* __restrict__ q5, int64_t ro
     px::pack_group<kProxyIn, true>(w, row, g, wq, sc);
 }
 
-// One block per activation row (row r: x + r * kProxyIn / 32, its scratch, out_id[r] / out_prob[r], draw row r): the rows
-// near the best approximate score are scored exactly (a warp per row), the exact best is the pick.
+// One block: the rows near the best approximate score are scored exactly (a warp per row), the exact best is the pick.
 __global__ void __launch_bounds__(512) q5k_proxy_final_kernel(const Q5KBlock* __restrict__ w,
-                                                              const Q81Block* __restrict__ x_rows, int n_tiles,
-                                                              const int32_t* __restrict__ map, void* __restrict__ scratch,
-                                                              int64_t n_cap, int* __restrict__ out_ids,
-                                                              float* __restrict__ out_probs, DraftDrawArgs dd_rows) {
+                                                              const Q81Block* __restrict__ x, int n_tiles,
+                                                              const int32_t* __restrict__ map,
+                                                              const float2* __restrict__ cand,
+                                                              const float2* __restrict__ part, int* __restrict__ out_id,
+                                                              float* __restrict__ out_prob) {
     __shared__ __align__(16) int4 xe[80 * XS];
     __shared__ px::Final f;
-    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, xr = blockIdx.x;
-    const Q81Block* const x = x_rows + (size_t) xr * (kProxyIn / 32);
-    const float2* const cand = px::row_cand(scratch, n_cap, xr);
-    const float2* const part = px::row_part(scratch, n_cap, xr);
-    int* const out_id = out_ids + xr;
-    float* const out_prob = out_probs + xr;
-    const DraftDrawArgs dda = px::row_draw(dd_rows, xr);
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
     pdl_wait();
     if (tid == 0) f.cnt = 0;
     for (int i = tid; i < 80 * 4; i += blockDim.x) {
@@ -532,7 +524,7 @@ __global__ void __launch_bounds__(512) q5k_proxy_final_kernel(const Q5KBlock* __
     }
     __syncthreads();
     if (warp != 0) return;
-    px::pick_draw<true>(f, n, n_tiles, map, part, out_id, out_prob, dda.draw, dda.cell, dda.q_ids, dda.q_p);
+    px::pick<true, true>(f, n, n_tiles, map, part, out_id, out_prob);
 }
 
 }  // namespace
@@ -556,18 +548,18 @@ void q5k_proxy_pack(const void* q5k_rows, int64_t row0, int64_t n, void* proxy, 
 }
 
 bool q5k_proxy_top1(const void* proxy, const void* q5k_rows, const void* x_q8_1, int n_rows, int64_t n_cap,
-                    const int32_t* map, int* out_id, float* out_prob, void* scratch, void* stream, const DraftDrawArgs* dd,
-                    int n_x) {
-    if (n_rows <= 0 || n_rows > n_cap || n_x < 1 || n_x > px::kMaxX || !proxy || !q5k_rows || !x_q8_1 || !map || !out_id ||
-        !out_prob || !scratch)
+                    const int32_t* map, int* out_id, float* out_prob, void* scratch, void* stream) {
+    if (n_rows <= 0 || n_rows > n_cap || !proxy || !q5k_rows || !x_q8_1 || !map || !out_id || !out_prob || !scratch)
         return false;
     const int tiles = (int) px::tiles(n_rows);
     const uint4* wq = (const uint4*) proxy;
     const uint32_t* sc = (const uint32_t*) px::scales(const_cast<void*>(proxy), n_cap, kProxyIn);
+    float2* cand = (float2*) scratch;
+    float2* part = cand + (size_t) px::tiles(n_cap) * px::kPer;
     launch_pdl(proxy_score_kernel, dim3((unsigned) tiles), dim3(128), 0, (cudaStream_t) stream, wq, sc,
-               (const px::X81*) x_q8_1, n_rows, map, scratch, n_cap, n_x);
-    launch_pdl(q5k_proxy_final_kernel, dim3((unsigned) n_x), dim3(512), 0, (cudaStream_t) stream, (const Q5KBlock*) q5k_rows,
-               (const Q81Block*) x_q8_1, tiles, map, scratch, n_cap, out_id, out_prob, dd ? *dd : DraftDrawArgs{});
+               (const px::X81*) x_q8_1, n_rows, map, cand, part);
+    launch_pdl(q5k_proxy_final_kernel, dim3(1), dim3(512), 0, (cudaStream_t) stream, (const Q5KBlock*) q5k_rows,
+               (const Q81Block*) x_q8_1, tiles, map, (const float2*) cand, (const float2*) part, out_id, out_prob);
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {
         basalt::log::error("basalt", "q5k_proxy_top1: %s", cudaGetErrorString(e));

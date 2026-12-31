@@ -1,14 +1,10 @@
 # Basalt RTX Spark
 
-### A 120B-class model at 104 tokens/s on your RTX Spark laptop. Native Windows on Arm, no WSL.
+### Native Windows on Arm for RTX Spark
 
-Run **Qwen3.8-Flash-Next**, a ~120B-parameter mixture-of-experts model, entirely on an NVIDIA RTX Spark N1X laptop:
-**104 tok/s** for one chat, **137 tok/s** across four, long prompts read at up to **2,766 tok/s**, at about **55 W**
-of GPU power, and nothing leaves the machine.
-
-**New: Qwen4-35B-A3B** (35B parameters, 3B active per token), the pick for RTX Spark machines with 48 to 64 GB. On
-Basalt's `NVFP4` pack it decodes **132 tok/s** for one chat and **288 tok/s** across four, and reads a 64K-token prompt
-at **7,381 tok/s**, with about 19 GiB of weights on the GPU. [Qwen4-35B-A3B](#qwen4-35b-a3b)
+This branch ports [Basalt v0.12.0](https://github.com/jesdga95/basalt/releases/tag/v0.12.0)
+to the RTX Spark N1X. The Windows build includes Qwen3.8-Flash-Next and Qwen4-35B-A3B.
+The charts below show earlier releases. Results depend on the GPU memory split, power and workload.
 
 **The goal:** a customized engine that serves Qwen3.8-Flash-Next and Qwen4-35B-A3B at top speed on RTX Spark machines
 running Windows on Arm: the fastest single-chat decode and prompt reads, up to four streams at once, and benchmarks and
@@ -119,8 +115,8 @@ and free disk for the model: about 115 GB for Flash-Next, 48 GB for Qwen4-35B-A3
    OpenAI- and Anthropic-compatible API at `http://127.0.0.1:8080/v1` (any API key) with the default port. To switch
    model, quant or port later, run `start.cmd --setup`.
 
-The first start writes the model's n-gram table beside it, once (about 29 GB for Flash-Next, 11 GB for
-Qwen4-35B-A3B). Each model gets four slots and an INT8 KV cache.
+With direct reads on Windows, the first start can write a separate n-gram table beside the pack
+(about 29 GB for Flash-Next or 11 GB for Qwen4-35B-A3B). Each model gets four slots and an INT8 KV cache.
 [Setup guide and building from source](docs/rtx-spark-setup.md) ·
 [Engine changes](docs/rtx-spark-setup.md#what-changed-from-basalt) · [Quality measurements](docs/precision/)
 
@@ -137,11 +133,11 @@ Check the names your server lists at `http://127.0.0.1:8080/v1/models` (`start.c
 request, or per chat in the web UI. The vector is a per-layer refusal direction, removed by projection
 (`data/control-vectors`): [Cudecnik's](https://huggingface.co/Cudecnik/Qwen3.8-Flash-Next-refusal-projection) for Flash-Next (layers 4 to 44,
 Qwen Community License) and [alesha-pro's](https://huggingface.co/alesha-pro/Qwen4-35B-A3B-Uncensored-GGUF) for
-Qwen4-35B-A3B (layers 1 to 39, Apache 2.0). The plain name writes the same text as a server without the vector. The
-vector is one switch for the whole engine, so requests for the two names take turns: requests for one name run
-together, and a request for the other name starts when they finish. A request can also set
-`"experimental_speed_projection": true` or `false` itself. To serve one name only, remove `uncensored-alias` and the
-`control-vector` lines from `basalt_config.json`.
+Qwen4-35B-A3B (layers 1 to 39, Apache 2.0). Basalt 0.12 serves the second name through a
+[named adapter](docs/configuration/adapters.md). The base entry has no adapter. To serve only the plain name,
+remove the second entry with `base` and `adapter` from `models` in `basalt_config.json` or turn off the
+second name in setup. The upgrade tool converts both names written by earlier setup versions and keeps a
+copy of the original configuration as `basalt_config.json.previous` when it changes the settings.
 
 ## Results
 
@@ -340,7 +336,7 @@ and in removing serving stalls like the one above.
 ## Credits
 
 - [Basalt](https://github.com/jesdga95/basalt) by Jesus Gulfo and contributors (MIT): the engine this fork builds on,
-  currently its v0.7.2 release, including its control-vector support.
+  currently its v0.12.0 release, including named adapters.
 - [basalt-arm-sm121](https://github.com/yanmindi/basalt-arm-sm121) (MIT): the Arm64 and compute capability 12.1 port
   this fork started from.
 - The projects and models Basalt credits in [README.basalt.md](README.basalt.md) and

@@ -8,20 +8,25 @@
       "max-running": 4,
       "max-context": 262144,
       "gpu": "0",
-      "vision": "dynamic",
-      "uncensored-alias": "flash-next-uncensored",
-      "control-vector": "data/control-vectors/Qwen3.8-Flash-Next-refusal-projection.gguf",
-      "control-vector-layer-range": [
-        4,
-        44
-      ],
-      "cvec-mode": "project"
+      "vision": "dynamic"
+    },
+    {
+      "alias": "flash-next-uncensored",
+      "base": "flash-next",
+      "adapter": {
+        "file": "data/control-vectors/Qwen3.8-Flash-Next-refusal-projection.gguf",
+        "mode": "project",
+        "layers": [
+          4,
+          44
+        ]
+      }
     }
   ],
-  "engine": {
-    "spec": 8
-  },
   "server": {
     "port": 8080
+  },
+  "engine": {
+    "spec": 8
   }
 }

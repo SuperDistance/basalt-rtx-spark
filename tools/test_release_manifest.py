@@ -6,9 +6,44 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+import package_release as package
 import release_manifest as rm
 
 SHA = "a" * 40
+
+
+@pytest.mark.parametrize("platform", ["linux-x64", "windows-x64", "windows-arm64"])
+def test_package_includes_bench_device_helper(tmp_path, platform):
+    suffix = ".exe" if platform.startswith("windows") else ""
+    (tmp_path / "bin").mkdir()
+    for name in set(package.EXECUTABLES) | {"basalt-device"}:
+        (tmp_path / "bin" / (name + suffix)).touch()
+    for rel in package.FILES + package.TOOLS:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    for tree in package.TREES:
+        (tmp_path / tree).mkdir(parents=True, exist_ok=True)
+
+    if platform == "windows-arm64":
+        release = tmp_path / "tools/release/windows-arm64"
+        release.mkdir(parents=True, exist_ok=True)
+        (release / "README.md").touch()
+        for name in package.ARM64_EXTRAS:
+            (release / name).touch()
+
+    executables = {rel for _, rel, exe in package.members(tmp_path, platform) if exe}
+    assert f"bin/basalt-bench{suffix}" in executables
+    assert f"bin/basalt-device{suffix}" in executables
+
+
+def test_container_image_ships_every_release_tree():
+    dockerfile = (Path(__file__).parents[1] / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", "")
+    copied = {src for line in dockerfile.splitlines() if line.startswith("COPY --from=builder ") for src in line.split()[2:-1]}
+    readable = dockerfile.split("chmod -R a+rX,go-w ")[1].split("&&")[0].split()
+    trees = {tree.split("/")[0] for tree in package.TREES}
+    assert {f"/opt/basalt/{tree}" for tree in trees} <= copied
+    assert trees <= set(readable)
 
 
 def folder(tmp_path):

@@ -19,7 +19,10 @@
 #include "basalt/core/hit_hook.hpp"
 #include "basalt/core/model_file.hpp"
 #include "basalt/core/ram_load.hpp"
+#include "basalt/core/shared_ram.hpp"
+#include "basalt/kernels/cpu/expert_layout.hpp"
 #include "basalt/kernels/cpu/pool.hpp"
+#include "basalt/platform/clock.hpp"
 #include "basalt/platform/mapped_file.hpp"
 
 #include <atomic>
@@ -27,7 +30,6 @@
 #include <functional>
 #include <cstddef>
 #include <condition_variable>
-#include <chrono>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -85,6 +87,13 @@ int64_t choose_resident_keep_from(const std::vector<uint64_t>& slot_bytes, uint6
 int64_t choose_resident_room(const std::vector<uint64_t>& slot_bytes, uint64_t base_bytes, uint64_t budget,
                              int64_t lend_from, uint64_t spare_bytes, bool& spares_fit);
 
+/// Per-layer victim reserve for the prompt suffix: marks (in `reserved`, parallel to `primary_gpu_pairs`)
+/// the coldest `quota[layer]` primaries with slot in [lo, hi) per layer, for the caller to leave unbacked
+/// so adaptive promotion keeps an eligible victim in every layer. Returns the marked count.
+int64_t select_victim_reserve(const std::vector<std::pair<int32_t, int32_t>>& primary_gpu_pairs,
+                              const std::vector<int32_t>& pair_slot, const std::vector<int64_t>& quota,
+                              int64_t lo, int64_t hi, std::vector<char>& reserved);
+
 /// A RAM budget's room for the prompt path's lend region and the free places after the complement: the budget itself
 /// when it holds every expert of the complement (`complement_bytes`), so nothing is left to the files; otherwise 0,
 /// and the budget keeps the hottest experts it holds with no lend region.
@@ -98,8 +107,8 @@ uint64_t complement_lend_room(bool derived_roof, bool peer_start, uint64_t budge
 /// The share of total RAM a page-locked arena's roof allows (pinned_arena_roof).
 inline constexpr uint64_t kPinnedArenaRoofPercent = 45;
 
-/// The most one page-locked arena may take: the RAM room the machine offers, capped at kPinnedArenaRoofPercent of its
-/// total RAM (0 total: no cap). The complement, the adaptive swaps' places and the prompt path's lend region all count
+/// The most one page-locked arena may take under the Windows driver model (Windows, and WSL2 through it):
+/// the RAM room the machine offers, capped at kPinnedArenaRoofPercent of its total RAM (0 total: no cap). The complement, the adaptive swaps' places and the prompt path's lend region all count
 /// against it.
 uint64_t pinned_arena_roof(uint64_t room, uint64_t total_ram);
 
@@ -166,9 +175,6 @@ public:
 
     /// The DEVICE address of a pinned, mapped blob (the GPU can read it over PCIe), or null.
     virtual const uint8_t* device_alias(int64_t layer, int64_t expert) const { (void) layer; (void) expert; return nullptr; }
-    /// Changes whenever an expert's RAM place (so its `device_alias`) may have changed: a swap's exchange, a spare
-    /// place landing or freed, a RAM home, the top-up.  The places move only between verify windows.
-    virtual uint64_t places_generation() const { return 0; }
     /// A file-backed source: start reading this expert's pages now (it will be needed by the CPU); no-op elsewhere.
     virtual void prefetch(int64_t layer, int64_t expert) { (void) layer; (void) expert; }
     /// A file-backed source: queue the read of these experts' file pages now (a helper thread issues it, the caller
@@ -276,8 +282,9 @@ public:
     /// `budget_bytes` > 0 (`--resident-budget-gib`): only as many of those experts as fit `budget_bytes`, taken in
     /// `rank` order (the expert profile: the hottest after the GPU cache's), are copied; the rest stay on the mapped
     /// files (the SSD tier).  No lend region then (a lent slot's expert is read from the files).
-    /// `budget_bytes` = `kResidentWhatFits` uses the remaining RAM and commit budgets. It is the soft
-    /// --resident-experts mode's second try when the whole complement does not fit. Returns false when no expert fits.
+    /// `budget_bytes` = `kResidentWhatFits` is that path sized by the RAM alone (ram_tier_room of the available RAM and
+    /// the headroom) - the soft --resident-experts mode's second try when the whole complement does not fit; false when
+    /// not even one expert fits.
     /// `budget_bytes` = 0 with `pin` and a `rank`: the room is derived from available RAM, capped at 45% of total
     /// RAM, and experts are taken in rank order to that room; false when not even one expert fits. With no rank,
     /// a pinned budget-0 start keeps the whole complement, as before.
@@ -287,6 +294,9 @@ public:
         const std::vector<std::pair<int32_t, int32_t>>& additional_gpu_pairs = {}, int64_t lend_from_slot = -1,
         uint64_t headroom_bytes = 8ull << 30, uint64_t budget_bytes = 0,
         const std::vector<std::pair<int32_t, int32_t>>* rank = nullptr);
+    /// `victim_quota` (optional, per layer): coldest prompt-lend primaries of each layer to leave unbacked as
+    /// eligible eviction victims for adaptive promotion; [`prompt_lend_from`, `prompt_lend_hi`) bounds the
+    /// prompt region (the KV tail at the cache's top stays backed). Both apply only with a lend region.
     /// pin_cache_complement in two steps, for a start's one pass: the copy is allocated and laid out and its reads are
     /// queued in `reads` (complement_ready() is true, blob() points at where each expert lands); a step of `reads` pins
     /// it once they have landed, before the pass copies from it, and finish_complement() reports it (`unbuffered`: the
@@ -296,14 +306,10 @@ public:
         const std::vector<std::pair<int32_t, int32_t>>& additional_gpu_pairs = {}, int64_t lend_from_slot = -1,
         uint64_t headroom_bytes = 8ull << 30, uint64_t budget_bytes = 0,
         const std::vector<std::pair<int32_t, int32_t>>* rank = nullptr, bool allow_empty = false,
-        bool peer_start = false);
+        bool peer_start = false,
+        const std::vector<int64_t>* victim_quota = nullptr, int64_t prompt_lend_from = -1,
+        int64_t prompt_lend_hi = -1);
     bool finish_complement(bool unbuffered, std::string& err);
-    /// Register read-only model pages for GPU staging without allocating a second host copy.
-    /// Call before capture or between requests. The return value is the number of bytes registered.
-    uint64_t pin_file_experts(const std::vector<std::pair<int32_t, int32_t>>& rank,
-                             const std::function<bool(int32_t, int32_t)>& skip, uint64_t bytes);
-    void drop_file_pins();
-    bool file_resident(int64_t layer, int64_t expert) const { return file_device_alias(layer, expert) != nullptr; }
     /// The bytes of a planned copy its step registers with the driver once its reads have landed (0 when there is none
     /// or it is registered): a tier sized before then leaves their mapping free (pin_mapping_bytes).
     uint64_t pin_pending() const;
@@ -311,7 +317,7 @@ public:
 
     bool mapped() const { return base_ != nullptr; }
     int64_t blobs() const { return blobs_; }
-    uint64_t pinned_bytes() const { return complement_pinned_ ? complement_pin_limit_ : 0; }
+    uint64_t pinned_bytes() const { return complement_pinned_ && !unpinned_ ? complement_pin_limit_ : 0; }
     uint64_t resident_bytes() const { return complement_bytes_; }
     bool complement_pinned() const { return complement_pinned_; }
     bool complement_allocation_pinned() const { return complement_allocation_.allocation_pinned(); }
@@ -327,15 +333,28 @@ public:
     void repin_start(int threads);
     bool repin_wait(const void* p, uint64_t n) const;
     bool repin_finish(std::string& err);
-    /// PARK: the RAM copy's memory goes back to the OS with its commit, its addresses (host and device) kept; only a
-    /// copy allocated through host VMM can.  plan_unpark_ram maps it again and adds to `plan` the file reads that
-    /// fill it as the start's pass did.  Nothing may read the copy in between.
+    /// Release the backing of the private host VMM copy while the GPU cache is parked.
     uint64_t parkable_ram_bytes() const;
     bool park_ram(std::string& err);
     bool plan_unpark_ram(LoadPlan& plan, uint64_t& bytes, std::string& err);
     bool ram_parked() const { return ram_parked_; }
-    /// Lend-region slots whose experts the compact copy holds (the last ones of the cache).
+    /// Backed primaries in the lend region (the suffix may have victim-quota holes).
     int64_t resident_lent_slots() const { return complement_lent_slots_; }
+    /// Lent slots the victim quota left unbacked on purpose.
+    int64_t quota_reserved_slots() const { return complement_quota_reserved_; }
+    /// Highest slot the victim quota left unbacked, plus one (0 without a reserve): elastic-KV reclaim
+    /// must not shrink the cache below this, or regrow cannot restore the reserved victims.
+    int64_t quota_floor_slots() const { return complement_quota_hi_; }
+    /// Whether the victim quota left `(layer, expert)` unbacked at plan time (its reserve eligibility
+    /// survives later RAM homes, e.g. across SLEEP/WAKE).
+    bool quota_reserved(int64_t layer, int64_t expert) const {
+        if (layer < 0 || expert < 0 || layer >= n_layers_ || expert >= n_expert_) return false;
+        const size_t i = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
+        return i < complement_reserved_.size() && complement_reserved_[i] != 0;
+    }
+    /// Backed primaries in the contiguous run from the cache's top slot down (the beside-decode loan's
+    /// RAM-backed limit; quota holes break the run at the highest reserved slot).
+    int64_t resident_backed_top() const { return complement_backed_top_; }
 
     // ---- the resident RAM mode and the adaptive tier.  A swap puts `in` (held here) into a GPU slot and evicts
     // `out` (held only by that slot).  Before the slot is overwritten the caller copies it back into an exchange
@@ -366,11 +385,9 @@ public:
     // place joins the free ones (`spare_release`) once it is resident on the GPU: no host copy, no exchange buffer.
     // Call between verify windows (the pool reads the offsets during one).
     void set_spares(int64_t n) { spares_want_ = n; }
-    /// With no RAM budget (`budget_bytes` 0), the most the copy may reach once the prompt path's lend region is added
-    /// (before plan_cache_complement; 0: as far as the RAM allows).  It never cuts the experts no GPU holds or the free
-    /// places: only the optional copies of lendable slots stop at it.
-    void set_lend_cap(uint64_t bytes) { lend_cap_auto_ = bytes; }
     int64_t spares_free() const { return (int64_t) spare_free_.size(); }
+    bool complement_shared() const { return complement_shared_.valid(); }
+    bool complement_shared_attached() const { return complement_shared_.valid() && !complement_shared_.is_owner(); }
     /// A free place for `layer`'s blob (or `expert`'s exact v8 size when `expert >= 0`), or nullptr.
     uint8_t* spare_take(int64_t layer, uint64_t& off, int64_t expert = -1);
     /// `out` (held by no place) is read from the place at `off` from now on.
@@ -406,6 +423,9 @@ public:
     void set_homes_reserve(uint64_t bytes) { homes_reserve_ = bytes; }
     /// The shape of the file cache the experts left in the file read through: the top-up leaves its floor free.
     void set_file_cache(const FileCache& c) { file_cache_ = c; }
+    /// Whether host VMM allocations for the cache complement map into every host-mappable GPU (true for cross-card
+    /// readers such as layer split; false when only the allocating main card reads it).
+    void set_complement_all_devices(bool all_devices) { complement_all_devices_ = all_devices; }
     /// Debug: whether `bytes` equal the expert's bytes in the model files.
     bool equals_file(int64_t layer, int64_t expert, const uint8_t* bytes) const;
     /// With the compact copy ready: blobs read from the mapped file since (what the plain mmap mode may read from
@@ -427,17 +447,16 @@ public:
     bool pinned(int64_t layer, int64_t expert) const override;
     bool file_extent(int64_t layer, int64_t expert, int& fd, uint64_t& offset) const override;
     const uint8_t* device_alias(int64_t layer, int64_t expert) const override;
-    uint64_t places_generation() const override { return places_gen_; }
     bool pcie_layer(int64_t layer) const override;
     bool copy_blob(int64_t layer, int64_t expert, uint8_t* dst) override;
     /// Blobs touched, for the driver to report.  With `h = 0` this is `48 * k` per token and the number is only
     /// interesting once Phase 3 makes it not so.
-    int64_t reads() const override { return reads_; }
+    int64_t reads() const override { return reads_.load(std::memory_order_relaxed); }
 
 private:
     struct AdviseWorker;
     mutable std::unique_ptr<AdviseWorker> advise_worker_;
-    mutable std::once_flag advise_once_;
+    mutable std::mutex advise_mu_;
     const uint8_t* mapped_blob(int64_t layer, int64_t expert) const;
     /// The blob's exact bytes, and its offset in the mapped section: per expert for a v8 layer, else the slot stride.
     uint64_t blob_bytes_at(int64_t layer, int64_t expert) const {
@@ -468,10 +487,12 @@ private:
     void* complement_arena_ = nullptr;
     const uint8_t* complement_host_ = nullptr;
     RamAllocation complement_allocation_;
+    SharedRamRegion complement_shared_;
     const uint8_t* complement_device_ = nullptr;
     std::vector<uint64_t> complement_slice_at_;
     std::vector<const uint8_t*> complement_slice_dev_;
     uint64_t complement_bytes_ = 0;
+    bool complement_all_devices_ = true;      ///< host VMM scope for complement_allocation_
     // the top-up region: offsets from complement_bytes_ on lie in it
     void* top_arena_ = nullptr;
     const uint8_t* top_device_ = nullptr;
@@ -489,7 +510,6 @@ private:
     std::vector<uint64_t> complement_offsets_;
     bool complement_pinned_ = false;
     bool unpinned_ = false;                   ///< SLEEP dropped the copy's registration; WAKE puts it back
-    bool ram_parked_ = false;                 ///< PARK unmapped the copy's memory; UNPARK maps and reads it again
     std::vector<uint64_t> pin_units_;         ///< registered again in these ranges: starts into the arena, then the end
     std::unique_ptr<std::atomic<int>[]> pin_state_;   ///< per range: 0 waiting, 1 registered, 2 refused
     std::atomic<size_t> pin_next_{0};
@@ -499,15 +519,19 @@ private:
     bool complement_partial_ = false;         ///< CS-T: only the first complement_pin_limit_ bytes are registered
     uint64_t complement_pin_limit_ = 0;
     uint64_t complement_lock_off_ = 0;        ///< the working-set lock covers [lock_off, lock_off + locked)
+    bool ram_parked_ = false;
     bool complement_ready_ = false;
     uint64_t complement_locked_ = 0;          ///< bytes held in the working set (pin refused)
     int64_t complement_lent_slots_ = 0;
+    int64_t complement_quota_reserved_ = 0;   // of the lent slots, the ones the victim quota left unbacked
+    int64_t complement_quota_hi_ = 0;         // highest reserved slot + 1 (0 = no reserve)
+    int64_t complement_backed_top_ = 0;       // backed primaries in the contiguous run from the top slot down
+    std::vector<char> complement_reserved_;   // per expert: left unbacked by the victim quota at plan time
     /// What finish_complement needs of plan_cache_complement's choices once the reads have landed.
     struct PendingComplement {
         double reg_s = 0;
         bool pinned_ok = false;
         std::string note;
-        bool pin = false;
         std::chrono::steady_clock::time_point pin_t0{};
         double alloc_s = 0;
         uint64_t read_bytes = 0;
@@ -532,20 +556,13 @@ private:
     int64_t xstage_cap_ = 0;
     uint64_t xstage_blob_ = 0;
     int64_t exchanges_ = 0;
-    uint64_t places_gen_ = 0;   ///< places_generation
-    struct FilePin { uint64_t begin, end; const uint8_t* device; };
-    std::vector<FilePin> file_pins_;   ///< ordered, non-overlapping intervals in the mapped view
-    std::vector<const uint8_t*> file_aliases_;   ///< one device address per completely registered expert
-    platform::MappedFile file_pin_view_;  ///< separate virtual view of the same file pages for CUDA registration
-    const uint8_t* file_device_alias(int64_t layer, int64_t expert) const;
     int64_t spares_want_ = 0;
-    uint64_t lend_cap_auto_ = 0;   ///< set_lend_cap
     std::vector<std::pair<uint64_t, uint64_t>> spare_free_;   // (offset, capacity bytes) of free places
     std::unordered_map<uint64_t, uint64_t> spare_cap_;        // offset -> true slot capacity while taken or landed
     std::atomic<int64_t> file_reads_{0};
-    int64_t reads_ = 0;
-    int fd_ = -1;
-    std::string path_;   ///< the mapped file, which the bulk reads open unbuffered
+    std::atomic<int64_t> reads_{0};
+    std::shared_ptr<const platform::OpenedFile> file_;
+    std::string path_;   ///< the mapped file's path for diagnostics
 };
 
 // ================================ THE RESIDENT ARENA ================================
@@ -574,7 +591,7 @@ public:
     int64_t blobs() const { return blobs_; }
     const uint8_t* blob(int64_t layer, int64_t expert) override;
     const uint8_t* resident_blob(int64_t layer, int64_t expert) const override;
-    int64_t reads() const { return reads_; }
+    int64_t reads() const override { return reads_.load(std::memory_order_relaxed); }
     bool pinned(int64_t layer, int64_t expert) const override;
     const uint8_t* device_alias(int64_t layer, int64_t expert) const override;
     void prefetch(int64_t layer, int64_t expert) override;
@@ -588,6 +605,7 @@ public:
     double load_gib_per_second() const { return gib_per_s_; }
 
 private:
+    basalt::kernels::cpu::ExpertLayout layout_;
     void* arena_ = nullptr;          ///< the PinnedArena, owned
     platform::MappedFile map_;       ///< the arena file, mapped read-only (not the PinnedArena)
     std::vector<const uint8_t*> dev_slice_;   ///< device alias of each registered slice (or of the whole range)
@@ -595,7 +613,7 @@ private:
     const uint8_t* base_ = nullptr;
     int64_t blobs_ = 0;
     int64_t n_expert_ = 0;
-    int64_t reads_ = 0;
+    std::atomic<int64_t> reads_{0};
     std::string note_;
     std::string ram_warning_;
     double gib_per_s_ = 0.0;

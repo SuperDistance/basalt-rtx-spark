@@ -84,20 +84,19 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
                smi) {
         if (const double w = first_positive_csv(*smi); w > 0) power = fmt("%.0f W", w);
     }
-    // An integrated GPU shares the host's memory: NVML gives it no memory size on Linux, and on Windows the engine says so
-    // (NVML reports the firmware's GPU share there as its memory)
-    const std::vector<std::string> engine_integrated =
-        basalt::program::split_gpu_ids(info.count("integrated") ? info["integrated"] : "");
-    auto is_integrated = [&](const std::string& id, const Nvml::Snap& s) {
-        if (s.vram_gib <= 0) return true;
-        const std::string k = basalt::program::normalize_bus_id(id);
-        for (const std::string& x : engine_integrated)
-            if (basalt::program::normalize_bus_id(x) == k) return true;
-        return false;
-    };
     // an integrated GPU has no power limit NVML reads (the system's is not the GPU's): no warning, the table says unknown.
     // Under --community a discrete GPU cannot use --power-label; the community-row check below reports any unread limit.
-    const bool primary_integrated = have_primary && is_integrated(primary_bus, primary);
+    bool primary_integrated = have_primary && (primary.vram_gib <= 0 || hw.is_integrated(primary_bus));
+    if (power == "unknown" && !primary_integrated && !o.community && have_primary) {
+        const std::string dev = default_beside(basalt::platform::module_path(), "basalt-device", BASALT_BENCH_DEVICE);
+        if (!dev.empty() && fs::exists(dev)) {
+            if (const auto out = basalt::platform::capture_output({dev, "--integrated"}, false)) {
+                Hardware devices;
+                devices.integrated = basalt::program::parse_integrated_devices(*out);
+                primary_integrated = devices.is_integrated(primary_bus);
+            }
+        }
+    }
     if (power == "unknown" && !primary_integrated && !o.community)
         basalt::log::warn("basalt-bench", "the power limit could not be read; pass --power-label W");
 
@@ -109,11 +108,11 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
         bool spec = false;   // some request drafted
     };
     std::vector<Row> rows;
-    for (long long depth : o.depths) {
+    for (const auto& d : o.depths) {
         Row r;
-        r.test = fmt("pp%lld", depth);
+        r.test = fmt("pp%lld", d.tokens);
         for (const Result& x : results)
-            if (x.name == "prefill" && x.depth == depth) r.ts.push_back(prefill_engine_ts(x.d));
+            if (x.name == "prefill" && x.depth == d.tokens) r.ts.push_back(prefill_engine_ts(x.d));
         if (!r.ts.empty()) rows.push_back(std::move(r));
     }
     for (size_t i = 0; i < kDecodeCount; ++i) {
@@ -201,41 +200,51 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
             }
         }
         std::string gpu_err;
-        double shared_gib = 0;   // memory set aside for integrated GPUs, which the system does not count
         std::vector<std::pair<std::string, Nvml::Snap>> cards;
         const uint64_t ram_b = basalt::platform::total_physical_memory();
+        const double host_ram_gib = (double) ram_b / (double) (1ull << 30);
+        double carveout_total_gib = 0;
+        std::vector<std::string> seen_carveouts;
         for (const std::string& id : basalt::program::split_gpu_ids(info.count("gpus") ? info["gpus"] : "")) {
             Nvml::Snap g;
             if (!nvml.snap_bus(id, g) || g.name.empty()) {
                 gpu_err = "NVML could not read the GPU at " + id;
                 break;
             }
-            // NVML gives an integrated GPU no memory size and no power limit: its memory is the machine's, and
-            // its power is the submitter's to state, since the SoC's limit is not the GPU's
-            const bool integrated = is_integrated(id, g);
+            // an integrated GPU shares the machine's memory and has no power limit NVML reads: its memory is the
+            // host RAM plus any dedicated carve-out NVML reports (which the OS excludes from total physical memory),
+            // and its power is the submitter's to state, since the SoC's limit is not the GPU's
+            const bool integrated = g.vram_gib <= 0 || hw.is_integrated(id);
+            gpu_err = community_power_error(id, integrated, o.community_power_w);
+            if (!gpu_err.empty()) break;
             if (integrated) {
-                // Windows sets the GPU's share of the memory aside: NVML reports it as the GPU's memory and the system
-                // sees only the rest, so the GPU keeps that size and the row's RAM is the two together
-                if (g.vram_gib > 0) shared_gib += g.vram_gib;
-                else g.vram_gib = (double) ram_b / (double) (1ull << 30);
-                g.power_enforced_w = o.power_label.empty() ? -1 : std::atof(o.power_label.c_str());
-                g.pcie_gen = g.pcie_width = -1;   // no PCIe link: NVML's answer for one is not a link
-                if (g.power_enforced_w <= 0) {
-                    gpu_err = "the GPU at " + id + " is integrated and NVML reads no power limit for it: pass --power-label W "
-                              "with the system's power limit";
-                    break;
+                const double carveout_gib = g.vram_gib > 0 ? g.vram_gib : 0.0;
+                g.vram_gib = host_ram_gib + carveout_gib;
+                const std::string norm_id = basalt::program::normalize_bus_id(id);
+                if (carveout_gib > 0 && !norm_id.empty() &&
+                    std::find(seen_carveouts.begin(), seen_carveouts.end(), norm_id) == seen_carveouts.end()) {
+                    seen_carveouts.push_back(norm_id);
+                    carveout_total_gib += carveout_gib;
                 }
-            }
-            if (!integrated && !o.power_label.empty()) {   // a discrete card's row takes the limit NVML reads, never a label
-                gpu_err = "--power-label is for an integrated GPU; NVML reads the limit of the GPU at " + id;
-                break;
+                g.power_enforced_w = o.community_power_w;
+                g.pcie_gen = g.pcie_width = -1;   // no PCIe link: NVML's answer for one is not a link
             }
             if (g.vram_gib <= 0 || g.power_enforced_w <= 0) {
                 gpu_err = "NVML could not read the GPU at " + id;
                 break;
             }
             g.name = short_card(g.name);
-            crow.gpus.push_back({g.name, g.vram_gib, g.power_enforced_w, pcie_text(g), h2d_of(hw, id)});
+            const std::string norm_id = basalt::program::normalize_bus_id(id);
+            int peak_sm = 0, peak_mem = 0;
+            for (const Result& r : results) {
+                for (const GpuClock& gc : r.gpu_clocks) {
+                    if (gc.bus == norm_id) {
+                        peak_sm = std::max(peak_sm, gc.sm_mhz);
+                        peak_mem = std::max(peak_mem, gc.mem_mhz);
+                    }
+                }
+            }
+            crow.gpus.push_back({g.name, g.vram_gib, g.power_enforced_w, pcie_text(g), h2d_of(hw, id), peak_sm, peak_mem});
             cards.emplace_back(id, g);
         }
         if (gpu_err.empty() && crow.gpus.empty()) gpu_err = "the engine did not report which GPUs it used";
@@ -250,6 +259,7 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
         char day[16] = {};
         std::strftime(day, sizeof day, "%Y-%m-%d", std::localtime(&now));
         crow.submitter = o.submitter;
+        crow.notes = o.notes;
         crow.date = day;
         crow.commit = BASALT_BENCH_GIT;
         crow.engine_version = BASALT_VERSION;
@@ -260,7 +270,7 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
             return 1;
         }
         crow.kv = info["kv"];
-        crow.ram_gib = (double) ram_b / (double) (1ull << 30) + shared_gib;
+        crow.ram_gib = host_ram_gib + carveout_total_gib;
         crow.cpu = hw.cpu;
         crow.ram_gbps = hw.ram_gbps;
         crow.os = basalt::platform::host_os_name();
@@ -334,6 +344,7 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
         j.key("cuda_toolkit"); j.str(BASALT_BENCH_CUDA);
         j.key("power_limit"); j.str(power);
         j.key("repetitions"); j.integer(o.reps);
+        if (do_perf && o.seed) { j.key("seed"); j.str(std::to_string(o.seed)); }
         j.key("driver"); j.str(nvml.driver());
         j.key("cuda_driver"); j.str(nvml.cuda_driver());
         j.key("gpus");
@@ -509,9 +520,9 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
         std::printf("\nCOMMUNITY ROW:\n%s\n", (added ? edit.row_text : community_row).c_str());
         std::fflush(stdout);
         if (added && edit.replaced) {
-            basalt::log::info("basalt-bench", "%s already held a run of this setup (submitter, model, quant, GPUs, CPU, RAM, system): it was overwritten",
+            basalt::log::info("basalt-bench", "%s already held a run of this setup (submitter, model, quant, GPUs, mode, shares, CPU, RAM, system): it was overwritten",
                               edit.path.c_str());
-            if (!edit.notes.empty())
+            if (!edit.notes.empty() && o.notes.empty())
                 basalt::log::info("basalt-bench", "its notes were kept: \"%s\". Check they still apply to this run", edit.notes.c_str());
             basalt::log::info("basalt-bench", "review the file, commit it and open a pull request (docs/community.md)");
         } else if (added) {

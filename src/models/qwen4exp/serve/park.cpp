@@ -11,7 +11,6 @@
 //
 // The shared server sends PARK and UNPARK only while no slot decodes, and refuses every other command in between
 // (program/serve/commands.cpp); it reaches the engine through the loaded model (ServedModel in serve.cpp).
-#include "basalt/core/device_memory.hpp"
 #include "basalt/core/expert_source.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/loader.hpp"
@@ -52,7 +51,7 @@ basalt::model::Result Engine::park_weights(bool down) {
         const uint64_t bytes = parkable_weight_bytes();
         if (bytes == 0) return {Status::NotImplemented, "PARK: this engine's expert cache cannot be released"};
         size_t free0 = 0, total = 0;
-        basalt::core::device_mem_info(&free0, &total);
+        basalt::core::gpu_mem_info(&free0, &total);
         const int64_t mapped = xcache.mapped_bytes();
         const int64_t slots = xcache.slots();
         // the residency the engine parks with: every slot's expert, read back from the file at UNPARK
@@ -77,7 +76,7 @@ basalt::model::Result Engine::park_weights(bool down) {
         parked_bytes = bytes;
         weights_parked = true;
         size_t free1 = 0;
-        basalt::core::device_mem_info(&free1, &total);
+        basalt::core::gpu_mem_info(&free1, &total);
         basalt::log::info("basalt serve", "PARK: %lld expert-cache slots (%.2f GiB) and the FP16 copies released in "
                           "%.0f ms, %.2f GiB of VRAM and %.2f GiB of RAM handed back; the experts stay in the model file",
                           (long long) slots, (double) mapped / 1073741824.0, since_ms(t0),

@@ -6,6 +6,10 @@
 #include <string>
 #include <vector>
 
+namespace basalt::core {
+class ExpertTier;
+}  // namespace basalt::core
+
 namespace basalt::prefill {
 class PeerShare;
 struct ShareRates;
@@ -15,6 +19,7 @@ namespace basalt::models::deepseek41 {
 
 class DsModel;
 class LayerOps;
+class StqPeerPrefill;
 
 /// NVFP4 experts carry their matrices' FP32 scales in a 16-byte tail {s_gate, s_up, s_down, 0}: expert q of a launch at
 /// blobs + q * stride + tail_off (device, 4-byte aligned), its rows [bounds[q], bounds[q + 1]) of the launch (device,
@@ -52,11 +57,14 @@ void swiglu_interleaved_clamped_f16(const float* gu, uint16_t* h, int64_t rows, 
 class PrefillFfn {
 public:
     virtual ~PrefillFfn() = default;
+    /// Start a bounded set of file reads while the layer computes attention.
+    virtual bool prime_files(int layer, int rows, std::string& err) = 0;
     /// Starts async D2H of router `ids` on a side stream right after the router kernel on `stream`, and primes the
     /// ahead-prefetch stream on layer 0 of a long chunk so `shared()` executes while `ids` transfers.
-    virtual void prepare_routed(int layer, int n_tokens, const int32_t* ids, void* stream) = 0;
+    virtual bool prepare_routed(int layer, int n_tokens, const int32_t* ids, void* stream, const float* x,
+                                std::string& err) = 0;
     /// out[t] = sum_k weights[t][k] * expert(ids[t][k])(x[t]) for T tokens (x, out: [T][n_embd] device; ids, weights:
-    /// [T][k] device). Each expert the chunk routes to is staged once, from the ops' expert tier when it has one.
+    /// [T][k] device). The router selects the experts. An early weight copy is usable only for its matching expert.
     virtual bool routed(int layer, int n_tokens, const float* x, const int32_t* ids, const float* weights, float* out,
                         void* stream, std::string& err) = 0;
     /// The layers with routed experts in the chunk about to start, 0.. in order: the tokens each one takes. With a layer
@@ -70,10 +78,20 @@ public:
         (void) share;
         (void) rates;
     }
+    /// Attaches an optional temporary split-mode StqPeerPrefill borrowing the idle partner GPU during --gpu-mode split
+    /// STQ/EXL3 prompts. Pass nullptr to detach; the helper must outlive any routed() calls while attached.
+    virtual void set_split_stq(StqPeerPrefill* peer, const prefill::ShareRates& rates) {
+        (void) peer;
+        (void) rates;
+    }
     /// out[t] = W x[t] for T tokens (x: [T][cols], out: [T][rows] device) through the MMQ tiles, a GEMM per sub-chunk
     /// instead of a matrix-vector product per 8 tokens. False, with nothing done, when MMQ does not cover W's format.
     virtual bool dense_rows(const void* w, int type, int rows, int cols, const float* x, int n_tokens, float* out,
                             void* stream) = 0;
+    /// Detaches from the current session's LayerOps, stopping prefetch and draining internal streams.
+    virtual void detach() = 0;
+    /// Rebinds to another session's LayerOps without reallocating GPU workspaces.
+    virtual bool rebind(LayerOps& ops, std::string& err) = 0;
 };
 
 /// FFN built over `ops`' expert tier (layer_ops.hpp). With gpu-mode split, `card` says which card's layers it runs: its
@@ -81,5 +99,10 @@ public:
 /// single card runs them.
 std::unique_ptr<PrefillFfn> make_prefill_ffn(const DsModel& model, LayerOps& ops, int max_tokens, std::string& err,
                                              int card = 0);
+
+/// Pre-calibrates per-format CPU prefill rates during model attach so the first eligible prompt request incurs zero
+/// calibration latency. No-op when adaptive CPU prefill is not eligible (peer/split/STQ/reproducible/single-worker/
+/// integrated GPU/insufficient RAM experts).
+void warm_cpu_prefill_rates(const DsModel& model, core::ExpertTier& tier, int device, int tier_lo, int run_layers);
 
 }  // namespace basalt::models::deepseek41

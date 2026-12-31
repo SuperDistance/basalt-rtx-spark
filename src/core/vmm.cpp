@@ -125,9 +125,20 @@ namespace {
 // memory.  The device aliases of a host VMM range are read by more than the card that made it: a layer split's later
 // stage with experts out of VRAM stages its PCIe groups out of the experts' RAM copy with a copy kernel on its own
 // card, and a card left out of the access list faults on that read (an illegal memory access that ends the engine).
-std::vector<CUmemAccessDesc> host_access(const CUmemLocation& host, int dev) {
+std::vector<CUmemAccessDesc> host_access(const CUmemLocation& host, int dev, bool all_devices,
+                                         const std::vector<int>* devices) {
     std::vector<CUmemAccessDesc> a = {{host, CU_MEM_ACCESS_FLAGS_PROT_READWRITE},
                                       {{CU_MEM_LOCATION_TYPE_DEVICE, dev}, CU_MEM_ACCESS_FLAGS_PROT_READWRITE}};
+    if (!all_devices) return a;
+    if (devices != nullptr) {
+        for (const int d : *devices)
+            if (d >= 0 && d != dev && host_mappable(d) &&
+                std::find_if(a.begin(), a.end(), [d](const CUmemAccessDesc& x) {
+                    return x.location.type == CU_MEM_LOCATION_TYPE_DEVICE && x.location.id == d;
+                }) == a.end())
+                a.push_back({{CU_MEM_LOCATION_TYPE_DEVICE, d}, CU_MEM_ACCESS_FLAGS_PROT_READWRITE});
+        return a;
+    }
     int count = 0;
     if (cudaGetDeviceCount(&count) != cudaSuccess) { (void) cudaGetLastError(); return a; }
     for (int d = 0; d < count; ++d)
@@ -137,7 +148,7 @@ std::vector<CUmemAccessDesc> host_access(const CUmemLocation& host, int dev) {
 }
 }  // namespace
 
-uint8_t* alloc_host(uint64_t bytes, uint64_t& mapped) {
+uint8_t* alloc_host(uint64_t bytes, uint64_t& mapped, bool all_devices, const std::vector<int>* devices, uint8_t* at) {
     mapped = 0;
     const Fns& v = fns();
     CUmemAllocationProp prop{};
@@ -146,14 +157,14 @@ uint8_t* alloc_host(uint64_t bytes, uint64_t& mapped) {
     const int dev = current_device();
     if (bytes > SIZE_MAX - (g - 1)) return nullptr;
     size_t n = (bytes + g - 1) / g * g;
-    CUdeviceptr p = 0;
+    auto p = reinterpret_cast<CUdeviceptr>(at);
     const auto refused = [&](const char* op, CUresult error, uint64_t off) {
         basalt::log::warn("basalt memory", "host VMM %s at %.2f of %.2f GiB on CUDA%d failed: %s (%d)",
                           op, off / 1073741824.0, n / 1073741824.0, dev, error_name(error), (int) error);
     };
-    CUresult error = v.reserve(&p, n, 0, 0, 0);
+    CUresult error = at != nullptr ? CUDA_SUCCESS : v.reserve(&p, n, 0, 0, 0);
     if (error != CUDA_SUCCESS) { refused("reserve", error, 0); return nullptr; }
-    std::vector<CUmemAccessDesc> access = host_access(prop.location, dev);
+    std::vector<CUmemAccessDesc> access = host_access(prop.location, dev, all_devices, devices);
     uint64_t off = 0;
     for (; off < n;) {
         const uint64_t piece = std::min<uint64_t>(kHostPieceBytes, n - off);
@@ -172,9 +183,9 @@ uint8_t* alloc_host(uint64_t bytes, uint64_t& mapped) {
             }
         }
         refused(op, error, off);
-        for (uint64_t at = 0; at < off; at += kHostPieceBytes)
-            v.unmap(p + at, std::min<uint64_t>(kHostPieceBytes, off - at));
-        v.address_free(p, n);
+        for (uint64_t done = 0; done < off; done += kHostPieceBytes)
+            v.unmap(p + done, std::min<uint64_t>(kHostPieceBytes, off - done));
+        if (at == nullptr) v.address_free(p, n);
         return nullptr;
     }
     mapped = n;
@@ -182,13 +193,13 @@ uint8_t* alloc_host(uint64_t bytes, uint64_t& mapped) {
     return reinterpret_cast<uint8_t*>(p);
 }
 
-void free_host(uint8_t* ptr, uint64_t mapped) {
+void free_host(uint8_t* ptr, uint64_t mapped, bool own_range) {
     if (!ptr) return;
     auto p = reinterpret_cast<CUdeviceptr>(ptr);
     for (uint64_t off = 0; off < mapped; off += kHostPieceBytes)
-        fns().unmap(p + off, std::min<uint64_t>(kHostPieceBytes, mapped - off));
-    fns().address_free(p, mapped);
-    g_host_mapped.fetch_sub(mapped, std::memory_order_relaxed);
+        if (fns().unmap(p + off, std::min<uint64_t>(kHostPieceBytes, mapped - off)) == CUDA_SUCCESS)
+            g_host_mapped.fetch_sub(std::min<uint64_t>(kHostPieceBytes, mapped - off), std::memory_order_relaxed);
+    if (own_range) fns().address_free(p, mapped);
 }
 
 // PARK of a RAM tier: the pieces' physical memory goes back to the OS (and its commit with it); the address range
@@ -209,40 +220,15 @@ bool unmap_host(uint8_t* ptr, uint64_t mapped) {
 }
 
 bool remap_host(uint8_t* ptr, uint64_t mapped) {
-    const Fns& v = fns();
-    CUmemAllocationProp prop{};
-    size_t g = 0;
-    if (!ptr || !mapped || !host_prop(prop, g)) return false;
-    const int dev = current_device();
-    auto p = reinterpret_cast<CUdeviceptr>(ptr);
-    const std::vector<CUmemAccessDesc> access = host_access(prop.location, dev);   // the cards alloc_host gave it to
-    uint64_t off = 0;
-    for (; off < mapped;) {
-        const uint64_t piece = std::min<uint64_t>(kHostPieceBytes, mapped - off);
-        CUmemGenericAllocationHandle h;
-        CUresult error = v.create(&h, piece, &prop, 0);
-        if (error == CUDA_SUCCESS) {
-            error = v.map(p + off, piece, 0, h, 0);
-            v.release(h);
-            if (error == CUDA_SUCCESS) {
-                if (v.set_access(p + off, piece, access.data(), access.size()) == CUDA_SUCCESS) { off += piece; continue; }
-                v.unmap(p + off, piece);
-            }
-        }
-        basalt::log::warn("basalt memory", "host VMM remap at %.2f of %.2f GiB failed (driver code %d)",
-                          off / 1073741824.0, mapped / 1073741824.0, (int) error);
-        for (uint64_t at = 0; at < off; at += kHostPieceBytes)
-            v.unmap(p + at, std::min<uint64_t>(kHostPieceBytes, off - at));
-        return false;
-    }
-    g_host_mapped.fetch_add(mapped, std::memory_order_relaxed);
-    return true;
+    if (!ptr || !mapped) return false;
+    uint64_t n = 0;
+    return alloc_host(mapped, n, false, nullptr, ptr) == ptr;
 }
 
-uint8_t* reserve(uint64_t bytes) {
+uint8_t* reserve(uint64_t bytes, uint64_t align) {
     const Fns& v = fns();
     CUdeviceptr va = 0;
-    if (!v.ok || v.reserve(&va, (size_t) bytes, 0, 0, 0) != CUDA_SUCCESS) return nullptr;
+    if (!v.ok || v.reserve(&va, (size_t) bytes, (size_t) align, 0, 0) != CUDA_SUCCESS) return nullptr;
     return reinterpret_cast<uint8_t*>(va);
 }
 
@@ -291,6 +277,40 @@ unsigned long long map(uint8_t* va, uint64_t bytes, bool* out_of_memory) {
     return (unsigned long long) h;
 }
 
+unsigned long long map_host(uint8_t* va, uint64_t bytes, bool* out_of_memory) {
+    if (out_of_memory) *out_of_memory = false;
+    const Fns& v = fns();
+    CUmemAllocationProp prop{};
+    size_t g = 0;
+    if (!v.ok || !host_prop(prop, g)) return 0;
+    const int dev = current_device();
+    const CUdeviceptr p = reinterpret_cast<CUdeviceptr>(va);
+    CUmemGenericAllocationHandle h = 0;
+    if (const CUresult r = v.create(&h, (size_t) bytes, &prop, 0); r != CUDA_SUCCESS) {
+        if (out_of_memory) *out_of_memory = r == CUDA_ERROR_OUT_OF_MEMORY;
+        basalt::log::warn("basalt memory", "host VMM cuMemCreate failed: %s (%d) for %llu B", error_name(r), (int) r,
+                          (unsigned long long) bytes);
+        return 0;
+    }
+    if (const CUresult r = v.map(p, (size_t) bytes, 0, h, 0); r != CUDA_SUCCESS) {
+        if (out_of_memory) *out_of_memory = r == CUDA_ERROR_OUT_OF_MEMORY;
+        basalt::log::warn("basalt memory", "host VMM cuMemMap failed: %s (%d) for %llu B", error_name(r), (int) r,
+                          (unsigned long long) bytes);
+        v.release(h);
+        return 0;
+    }
+    std::vector<CUmemAccessDesc> access = host_access(prop.location, dev, false, nullptr);
+    if (const CUresult r = v.set_access(p, (size_t) bytes, access.data(), access.size()); r != CUDA_SUCCESS) {
+        if (out_of_memory) *out_of_memory = r == CUDA_ERROR_OUT_OF_MEMORY;
+        basalt::log::warn("basalt memory", "host VMM cuMemSetAccess failed: %s (%d) for %llu B", error_name(r), (int) r,
+                          (unsigned long long) bytes);
+        v.unmap(p, (size_t) bytes);
+        v.release(h);
+        return 0;
+    }
+    return (unsigned long long) h;
+}
+
 bool unmap(uint8_t* va, uint64_t bytes, unsigned long long handle) {
     const Fns& v = fns();
     if (!v.ok || va == nullptr || bytes == 0 || handle == 0) return false;
@@ -319,17 +339,33 @@ unsigned long long create(uint64_t bytes, bool* out_of_memory) {
     return r == CUDA_SUCCESS ? (unsigned long long) h : 0;
 }
 
-bool map_handle(uint8_t* va, uint64_t bytes, unsigned long long handle) {
+bool map_only(uint8_t* va, uint64_t bytes, unsigned long long handle) {
     const Fns& v = fns();
-    if (!v.ok || handle == 0) return false;
-    const CUdeviceptr p = reinterpret_cast<CUdeviceptr>(va);
-    if (v.map(p, (size_t) bytes, 0, (CUmemGenericAllocationHandle) handle, 0) != CUDA_SUCCESS) return false;
+    if (!v.ok || va == nullptr || bytes == 0 || handle == 0) return false;
+    return v.map(reinterpret_cast<CUdeviceptr>(va), (size_t) bytes, 0, (CUmemGenericAllocationHandle) handle, 0) ==
+           CUDA_SUCCESS;
+}
+
+bool map_handle(uint8_t* va, uint64_t bytes, unsigned long long handle, bool read_only) {
+    if (!map_only(va, bytes, handle)) return false;
+    if (set_access(va, bytes, read_only)) return true;
+    (void) unmap_only(va, bytes);
+    return false;
+}
+
+bool set_access(uint8_t* va, uint64_t bytes, bool read_only, bool* out_of_memory) {
+    if (out_of_memory) *out_of_memory = false;
+    const Fns& v = fns();
+    if (!v.ok || va == nullptr || bytes == 0) return false;
     CUmemAccessDesc access{};
     access.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
     access.location.id = current_device();
-    access.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
-    if (v.set_access(p, (size_t) bytes, &access, 1) == CUDA_SUCCESS) return true;
-    v.unmap(p, (size_t) bytes);
+    access.flags = read_only ? CU_MEM_ACCESS_FLAGS_PROT_READ : CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+    const CUresult r = v.set_access(reinterpret_cast<CUdeviceptr>(va), (size_t) bytes, &access, 1);
+    if (r == CUDA_SUCCESS) return true;
+    if (out_of_memory) *out_of_memory = r == CUDA_ERROR_OUT_OF_MEMORY;
+    basalt::log::warn("basalt memory", "cuMemSetAccess failed: %s (%d) for %llu B", error_name(r), (int) r,
+                      (unsigned long long) bytes);
     return false;
 }
 

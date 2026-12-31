@@ -1,6 +1,5 @@
 #include "basalt/core/device_copy.hpp"
 #include "common.hpp"
-#include "basalt/core/device_memory.hpp"
 #include "expert_plan.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
@@ -46,8 +45,15 @@ struct SlotsArena {
 
 }  // namespace
 
-uint64_t Verifier::slots_arena_bytes(const ModelGeometry& g, int64_t k, int slots, int max_t) {
-    return slots > 0 ? SlotsArena(g, slots, plan_rows(g, k, max_t)).bytes : 0;
+uint64_t Verifier::slots_arena_bytes(const ModelGeometry& g, int64_t k, int slots, int max_t, bool fold) {
+    if (slots <= 0) return 0;
+    const int64_t rows = plan_rows(g, k, max_t);
+#ifdef BASALT_MTP_SLOT_CHECKS
+    const int fold_mode = fold ? 2 : 0;
+#else
+    const int fold_mode = fold ? 1 : 0;
+#endif
+    return SlotsArena(g, slots, rows).bytes + fold_bytes(g, slots, (int) rows, fold_mode);
 }
 
 bool Verifier::init_slots(const std::vector<SessionState*>& slots, std::string& err) {
@@ -168,59 +174,32 @@ bool Verifier::init_slots(const std::vector<SessionState*>& slots, std::string& 
             dev += S;
         }
     }
-    {   // the deferred GDN state commit's rows and tables
-        const uint64_t nG = (uint64_t) g_->n_gdn_layers(), MT = (uint64_t) max_t_;
-        const uint64_t C = (uint64_t) g_->ssm_conv_channels, HV = (uint64_t) g_->ssm_v_heads;
-        const uint64_t hb = (nG * MT * C * 4 + 255) & ~255ull, gb = (nG * MT * HV * 4 + 255) & ~255ull;
-        // the row copy only where a batch commit can defer (fused_commit_ok); elsewhere the copy's pointers name the
-        // window's own rows, which no table entry ever reads (nothing is owed)
-        const bool rows_copy = !batch_gdn_in_place(g_->n_embd);
-        const uint64_t rb = rows_copy ? hb + 2 * gb : 0;
-        void* p = nullptr;
-        if (cudaMalloc(&p, rb + 2 * 256 + MT * 12) != cudaSuccess ||
-            !mapped((size_t) MT * 4, (void**) &h_deferb_, (void**) &m_deferb_) ||
-            !mapped((size_t) MT * 8, (void**) &h_prevb_, (void**) &m_prevb_) ||
-            !mapped((size_t) std::max<uint64_t>(MT, slots.size()) * sizeof(basalt::kernels::SegRow), (void**) &h_flushb_, (void**) &m_flushb_) ||
-            !mapped((size_t) MT * 32 * 4, (void**) &h_dq_ids_, (void**) &m_dq_ids_) ||
-            !mapped((size_t) MT * 32 * 4, (void**) &h_dq_p_, (void**) &m_dq_p_)) {
-            err = "verify: the deferred commit buffers do not fit";
-            return false;
-        }
-        h_prev_ = rows_copy ? (float*) p : h_L_;
-        gate_prev_ = rows_copy ? (float*) ((uint8_t*) p + hb) : gate_L_;
-        beta_prev_ = rows_copy ? (float*) ((uint8_t*) p + hb + gb) : beta_L_;
-        prev_base_ = p;
-        deferb_ = (int32_t*) ((uint8_t*) p + rb);
-        prevb_ = (int32_t*) ((uint8_t*) p + rb + ((MT * 4 + 255) & ~255ull));
-        std::fill_n(h_deferb_, (size_t) MT, 0);
-        std::fill_n(h_prevb_, (size_t) MT * 2, 0);
-        owed_keep_.assign(slots.size(), 0);
-        owed_row0_.assign(slots.size(), 0);
-    }
     slots_ = slots;
     batch_dm_ = dm_ != nullptr;
     slot_sp_.assign(slots.size(), sampling_);   // greedy until set_slot_sampling
+    slot_ad_.assign(slots.size(), -1);
     basalt::log::info("basalt verify", "batch windows of up to %lld sequences (layers [%lld, %lld))%s", (long long) S,
                  (long long) lb_, (long long) le_, batch_stream_ ? ", the slots' K/V streamed from RAM" : "");
-    if (dm_ != nullptr && dm_->stage_src != nullptr && !dm_stage_direct())
-        basalt::log::info("basalt verify", "batch windows: a layer with %d+ CPU misses sends a share of them over PCIe to "
-                          "CUDA0", dm_->stage_min);
     return true;
 }
 
 bool Verifier::bind_session(SessionState* s, std::string& err, bool fresh) {
+    const OnDevice on_device(device_);
     if (s == nullptr || ss_ == nullptr) { err = "verify: bind_session without a session"; return false; }
     if (s == ss_) return true;
     if (!wait_commit(err)) return false;   // the last commit still works on the old session's state
     SoloGraphs cur;
     std::copy(std::begin(exec_), std::end(exec_), std::begin(cur.exec));
     std::copy(std::begin(exec_nr_), std::end(exec_nr_), std::begin(cur.exec_nr));
-    std::copy(std::begin(commit_exec_), std::end(commit_exec_), std::begin(cur.commit));
+    for (int f = 0; f < 2; ++f)
+        for (int k = 0; k < kCommitBuckets; ++k) cur.commit[f][k] = commit_exec_[f][k];
     std::copy(std::begin(stale_), std::end(stale_), std::begin(cur.stale));
     std::copy(std::begin(stale_nr_), std::end(stale_nr_), std::begin(cur.stale_nr));
-    std::copy(std::begin(stale_commit_), std::end(stale_commit_), std::begin(cur.stale_commit));
+    for (int f = 0; f < 2; ++f)
+        for (int k = 0; k < kCommitBuckets; ++k) cur.stale_commit[f][k] = stale_commit_[f][k];
+    for (int f = 0; f < 2; ++f) cur.in_place[f] = std::move(in_place_[f]);
     cur.bound = ++bind_tick_;
-    if (std::any_of(std::begin(cur.commit), std::end(cur.commit), [](cudaGraphExec_t e) { return e != nullptr; }) ||
+    if (std::any_of(std::begin(cur.commit), std::end(cur.commit), [](const auto& row) { return std::any_of(std::begin(row), std::end(row), [](cudaGraphExec_t e) { return e != nullptr; }); }) ||
         std::any_of(std::begin(cur.exec), std::end(cur.exec), [](cudaGraphExec_t e) { return e != nullptr; }) ||
         std::any_of(std::begin(cur.exec_nr), std::end(cur.exec_nr), [](cudaGraphExec_t e) { return e != nullptr; }))
         solo_sets_[ss_] = cur;   // (a session that captured nothing keeps no set)
@@ -229,46 +208,54 @@ bool Verifier::bind_session(SessionState* s, std::string& err, bool fresh) {
     auto it = solo_sets_.find(s);
     if (it == solo_sets_.end() && s != home_ss_ && !fresh)   // the least recently bound slot's set
         for (auto j = solo_sets_.begin(); j != solo_sets_.end(); ++j)
-            if (j->first != home_ss_ && (it == solo_sets_.end() || j->second.bound < it->second.bound)) it = j;
+            if (j->first != home_ss_ && (j->first->adapter >= 0) == (s->adapter >= 0) && (it == solo_sets_.end() || j->second.bound < it->second.bound)) it = j;
     if (it != solo_sets_.end()) {
         other = it->first != s;
         nx = it->second;
         solo_sets_.erase(it);
     }
+    for (int f = 0; f < 2; ++f) in_place_[f] = std::move(nx.in_place[f]);
     std::copy(std::begin(nx.exec), std::end(nx.exec), std::begin(exec_));
     std::copy(std::begin(nx.exec_nr), std::end(nx.exec_nr), std::begin(exec_nr_));
-    std::copy(std::begin(nx.commit), std::end(nx.commit), std::begin(commit_exec_));
-    for (int t = 0; t < 9; ++t) {
+    for (int f = 0; f < 2; ++f)
+        for (int k = 0; k < kCommitBuckets; ++k) commit_exec_[f][k] = nx.commit[f][k];
+    for (int t = 0; t < basalt::kernels::kVerifySegMaxT + 1; ++t) {
         stale_[t] = (other || nx.stale[t]) && exec_[t] != nullptr;
         stale_nr_[t] = (other || nx.stale_nr[t]) && exec_nr_[t] != nullptr;
     }
-    for (int f = 0; f < 2; ++f) stale_commit_[f] = (other || nx.stale_commit[f]) && commit_exec_[f] != nullptr;
+    for (int f = 0; f < 2; ++f)
+        for (int k = 0; k < kCommitBuckets; ++k)
+            stale_commit_[f][k] = (other || nx.stale_commit[f][k]) && commit_exec_[f][k] != nullptr;
     ss_ = s;
     return true;
 }
 
-int Verifier::solo_set_count() const {
-    int n = ss_ != home_ss_ && has_solo_set(ss_) ? 1 : 0;
-    for (const auto& kv : solo_sets_) n += kv.first != home_ss_;
+int Verifier::solo_set_count(const SessionState* like) const {
+    const auto counts = [&](const SessionState* s) { return s != home_ss_ && (like == nullptr || (s->adapter >= 0) == (like->adapter >= 0)); };
+    int n = counts(ss_) && has_solo_set(ss_) ? 1 : 0;
+    for (const auto& kv : solo_sets_) n += counts(kv.first);
     return n;
 }
 
 bool Verifier::warm_session(SessionState* s, std::string& err, bool fresh) {
+    const OnDevice on_device(device_);
     SessionState* home = ss_;
     if (!bind_session(s, err, fresh)) return false;
-    bool ok = refresh_ar(err) && capture_commit(err);
-    const int ts = solo_t_ > 0 ? std::min(solo_t_, solo_max_t()) : solo_max_t();
-    for (int T = 1; ok && T <= ts; ++T) ok = capture(T, err);
+    bool ok = refresh_ar(err) && capture_commit(solo_max_t(*s), err);   // every bucket up to the widest
+    for (int T = 1; ok && T <= solo_max_t(*s); ++T) ok = capture(T, err);
     std::string e2;
     if (!bind_session(home, e2) && ok) { err = e2; return false; }
     return ok;
 }
 
 bool Verifier::warm_graphs(std::string& err) {
-    if (!refresh_ar(err)) return false;
-    const int ts = solo_t_ > 0 ? std::min(solo_t_, solo_max_t()) : solo_max_t();
-    for (int T = 1; T <= ts; ++T)
-        if (!capture(T, err)) return false;
+    {
+        const OnDevice on_device(device_);
+        if (!refresh_ar(err)) return false;
+        for (int T = 1; T <= solo_max_t(); ++T)
+            if (!capture(T, err)) return false;
+    }
+    if (tp_peer_ != nullptr && !tp_peer_->warm_graphs(err)) return false;
     // the batch windows' graphs, one per row count, are captured by their first window (stage_batch), their room made
     // from the expert cache then, so a start holds none of them
     return true;

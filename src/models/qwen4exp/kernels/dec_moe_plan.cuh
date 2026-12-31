@@ -4,6 +4,7 @@
 // brings before it.
 #pragma once
 
+#include "basalt/kernels/doorbell.cuh"
 #include "basalt/models/qwen4exp/kernels/dec_moe.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
 
@@ -13,8 +14,8 @@ namespace basalt::kernels {
 namespace {
 
 constexpr int kDmThreads = 256;
-static_assert(kDmCap % 32 == 0 && kDmCap <= kDmThreads, "a block holds one thread per entry");
-static_assert(kVerifySegMaxT <= kDmMixMaxT, "a solo window (the mixer split's) fits the recurrence block's rows");
+static_assert(kVerifySegMaxT <= kRecBlockRows, "a solo window fits the recurrence block's rows");   // the recurrence kernel takes kRecBlockRows at a time
+static_assert(kDmMixMaxT <= kRecBlockRows, "the mixer split's shared rows fit the recurrence block's");
 static_assert(kVerifyDmMaxRows * 8 <= kDmCap, "a window of the tail's rows fits its entry tables (8 routed experts a row)");
 
 __device__ __forceinline__ unsigned long long dm_clock() {
@@ -155,51 +156,6 @@ __device__ __forceinline__ void dm_group_keys(const int32_t* s_key, int n, int t
     rank_out = rank;
 }
 
-// The staged share (a card without peers): of the layer's distinct CPU misses (an entry of kind -1 that is its expert's
-// first such entry), the last stage_k[m] in routing order whose blob has a host-RAM address go to kind 1 with every
-// entry of theirs (m: the layer's distinct CPU misses).  Every thread of the block calls it; q is kDmCap words of
-// block scratch.  The ring's kinds and the staged copy (dm_stage_kernel) make the same split from the same ids and
-// residency.
-__device__ void dm_stage_split(const DmRouteArgs& a, const int32_t* s_ids, int32_t* s_kind, int n, int tid, int32_t* q) {
-    if (a.stage_src == nullptr) return;
-    const bool in = tid < n;
-    const int32_t e = in ? s_ids[tid] : -1;
-    const bool miss = in && s_kind[tid] < 0 && e >= 0 && e < a.n_expert;
-    bool first = miss;
-    for (int j = 0; first && j < tid; ++j)
-        if (s_ids[j] == e && s_kind[j] < 0) first = false;
-    if (tid < kDmCap) q[tid] = first;
-    __syncthreads();
-    int m = 0;
-    for (int j = 0; j < n; ++j) m += q[j];
-    const int k = a.stage_k[m];
-    if (k <= 0) {
-        __syncthreads();
-        return;
-    }
-    bool el = first && a.stage_src[e] != 0ull;
-    for (int j = 0; el && j < n; ++j)   // a group holds one entry per token
-        if (j != tid && s_ids[j] == e && j / a.k == tid / a.k) el = false;
-    __syncthreads();
-    if (tid < kDmCap) q[tid] = el;
-    __syncthreads();
-    bool st = false;
-    if (el) {
-        int after = 0;
-        for (int j = tid + 1; j < n; ++j) after += q[j];
-        st = after < k;
-    }
-    __syncthreads();
-    if (tid < kDmCap) q[tid] = st;
-    __syncthreads();
-    bool staged = false;
-    for (int j = 0; miss && j < n; ++j)
-        if (q[j] && s_ids[j] == e) staged = true;
-    __syncthreads();
-    if (staged) s_kind[tid] = 1;
-    __syncthreads();
-}
-
 // The tier of expert e from CUDA0's and the peer's residency rows res0 / res1 (global or shared memory; res1 null: no
 // peer) and the further peers' rows: CUDA0, the peer, a further peer (3 + q) or the CPU pool (-1).
 __device__ __forceinline__ int dm_tier_rows(const DmRouteArgs& a, const int32_t* res0, const int32_t* res1, int32_t e) {
@@ -233,19 +189,22 @@ __device__ void dm_xring_headers(const DmRouteArgs& a, const int32_t* ids, const
 
 __device__ void dm_xring_doorbells(const DmRouteArgs& a, const int32_t* nx) {
     for (int q = 0; q < a.n_x; ++q)
-        *(volatile uint32_t*) a.xseq_m[q] = a.ring | (uint32_t) a.n_tok << 16 | (nx[q] > 0 ? 1u << 28 : 0u) |
-                                            (a.rows ? 1u << 29 : 0u);
+        doorbell_store_release(a.xseq_m[q], a.ring | (uint32_t) a.n_tok << 16 | (nx[q] > 0 ? 1u << 28 : 0u) |
+                                 (a.rows ? 1u << 29 : 0u) | (a.peer_f32 && nx[q] > 0 ? 1u << 27 : 0u));
 }
 
-// both tiers' words polled together, each one's landing time kept (S[2] the peer, S[4] the CPU pool, S[3] both)
+// both tiers' words polled together, each one's landing time kept (S[2] the peer, S[4] the CPU pool, S[3] both); only the
+// wait for the CPU pool has an end
 __device__ void dm_poll_tiers(const DmPlan* plan, const volatile uint32_t* peer_done, const volatile uint32_t* host_flag,
-                              uint32_t ring, unsigned long long* S) {
+                              uint32_t ring, unsigned long long* S, unsigned long long* abort) {
     bool pd = plan->counts[2] == 0, cd = plan->counts[3] == 0;
-    while (!pd || !cd) {
-        if (!pd && *peer_done >= ring) { pd = true; S[2] = dm_clock(); }
+    host_wait([&] {
+        if (!pd && doorbell_load_relaxed(const_cast<const uint32_t*>(peer_done)) >= ring) { pd = true; S[2] = dm_clock(); }
         if (!cd && *host_flag >= ring) { cd = true; S[4] = dm_clock(); }
-        if (!pd || !cd) __nanosleep(32);
-    }
+        return cd;
+    }, abort, 5u, 32u);
+    while (!pd && doorbell_load_relaxed(const_cast<const uint32_t*>(peer_done)) < ring) __nanosleep(32);
+    if (!pd) S[2] = dm_clock();
     __threadfence_system();
     S[3] = dm_clock();
 }

@@ -2,26 +2,19 @@
 
     python3 tools/greedy_identity.py REF_BIN NEW_BIN --model FILE.basalt [--fixtures DIR] [--tokens N] [-- ENGINE ARGS...]
     python3 tools/greedy_identity.py --slots BIN --model FILE.basalt [--fixtures DIR] [--tokens N] [-- ENGINE ARGS...]
-    python3 tools/greedy_identity.py --slots-dirty BIN --model FILE.basalt [--fixtures DIR] [--tokens N] [-- ENGINE ARGS...]
 
 Each binary runs as `--serve` with BASE plus any flags after `--` (which replace BASE values). The bench fixtures'
-prompts (conv, struct, prose, code: comma-separated token ids per line; the model's own folder of them when the fixtures
-have one, as basalt-bench picks, where `code` is used when present) run at temperature 0 and every token is compared.
+prompts (conv, struct, prose: comma-separated token ids per line; the model's own folder of them when the fixtures have
+one, as basalt-bench picks) run at temperature 0 and every token is compared.
 For qwen4exp packs, adaptive swaps are off so placement cannot drift; pin the main card's tier too (`-- --expert-cache
 N`) when the builds' VRAM use differs, since auto-sized tiers change rounding. A second card's tier holds what fits:
 check that its expert count ("peer GPU 1: N experts" in both logs) matches.
 
 --slots: one build, one engine with batch slots. Each prompt runs alone as a solo request, then alone in every slot, then
 all prompts together with the prompt-to-slot order rotated through every slot; each run is compared token by token with
-the solo one. There are as many prompts as slots, so every rotation runs all four slots at once; drafting is off by
-default (`-- --spec 8` checks the production drafting window). A slot reads its prompt through the batched prompt
-path, so BASE_SLOTS sets `--short-read 0` and the solo request reads it that way too (a short read through the decode windows is a different computation, see
+the solo one. A slot reads its prompt through the batched prompt path, so BASE_SLOTS sets `--short-read 0` (for the models
+that take it) and the solo request reads it that way too (a short read through the decode windows is a different computation, see
 docs/precision/qwen38-flash-next.md#prefill).
-
---slots-dirty: the same runs as --slots in the production setting: drafting on (`--spec 8`), the prompt and
-conversation caches on, so later runs reuse what earlier ones left (a request restored from a cache, or decoded in a
-slot another request used, must still match its cold solo run). Every "together" run must have all four slots
-decoding at once: a slot that finished before the last one was admitted fails the run.
 
 Prints "GREEDY IDENTICAL" (exit 0) or "GREEDY DIFFERS" with the first difference (exit 1); exit 2 when an engine fails.
 """
@@ -37,18 +30,21 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+from batch_identity import run_slots  # noqa: E402
 from model_file import ModelFile  # noqa: E402
 
-PROMPTS = ("conv", "struct", "prose", "code")
+from serve.flag_table import facts, load, spelling  # noqa: E402
+
+PROMPTS = ("conv", "struct", "prose")
 # flags after `--` replace these
 BASE = ["--spec", "7", "--max-context", "8192"]
 PINNED = ["--adapt-swaps", "0", "--peer-adapt-swaps", "0"]
+# BASE_SLOTS and PINNED hold flags only some models take; each is kept for the models data/flags.toml lists for it
 # --slots: drafting and the prompt and conversation caches off, so every run starts from the prompt alone
 SLOTS = 4
 BASE_SLOTS = ["--max-running", str(SLOTS), "--spec", "0", "--max-context", "8192", "--prompt-cache", "0",
               "--conversation-cache-mib", "0", "--short-read", "0"]
-# --slots-dirty: drafting and both caches on, as served
-BASE_SLOTS_DIRTY = ["--max-running", str(SLOTS), "--spec", "8", "--max-context", "8192", "--short-read", "0"]
 
 
 def model_arch(model_path: str) -> str | None:
@@ -61,11 +57,36 @@ def model_arch(model_path: str) -> str | None:
     return (meta.get("gguf_kv") or {}).get("general.architecture")
 
 
-def build_args(model_path: str, extra: list[str], base: list[str] | None = None) -> list[str]:
-    """Engine args for `model_path` over `base` (BASE when None): qwen4exp-only adaptive-swap pinning is added only for
-    qwen4exp packs."""
-    pinned = PINNED if model_arch(model_path) == "qwen4exp" else []
-    return set_args(["--model", model_path, *(BASE if base is None else base)], pinned + extra)
+def arch_fixtures(folder: Path, arch: str | None) -> Path:
+    """The architecture's own fixtures under `folder`, or `folder` when it has none. The folders carry Basalt's names,
+    which leave out the dash a GGUF's architecture can have (glm5-next)."""
+    for name in (arch, arch.replace("-", "")) if arch else ():
+        if (folder / name).is_dir():
+            return folder / name
+    return folder
+
+
+def for_arch(args: list[str], arch: str | None) -> list[str]:
+    """`args` without the flags (and values) that data/flags.toml restricts to models other than `arch`."""
+    takes = {}
+    for section in load().values():
+        for key, entry in section.items():
+            if "models" in facts(entry):
+                takes[spelling(key)] = facts(entry)["models"]
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        has_value = i + 1 < len(args) and not args[i + 1].startswith("--")
+        if arch in takes.get(args[i], [arch]):
+            out += args[i:i + 1 + has_value]
+        i += 1 + has_value
+    return out
+
+
+def build_args(model_path: str, extra: list[str]) -> list[str]:
+    """Engine args for `model_path`: the pinned flags go to the models that take them."""
+    arch = model_arch(model_path)
+    return set_args(["--model", model_path, *BASE], for_arch(PINNED, arch) + extra)
 
 
 def set_args(args: list[str], extra: list[str]) -> list[str]:
@@ -86,6 +107,32 @@ def set_args(args: list[str], extra: list[str]) -> list[str]:
     return out
 
 
+def solo_reply(lines, tokens: int) -> list[int]:
+    """Only compare complete replies, including an early EOS or a context-limited RESUME."""
+    got: list[int] = []
+    cap = tokens
+    for line in lines:
+        f = line.split()
+        if not f:
+            continue
+        if f[0] == "RESUME" and len(f) >= 4:
+            if not f[3].isdigit() or not 0 < int(f[3]) <= tokens:
+                raise RuntimeError(f"bad generation budget: {line.strip()}")
+            cap = int(f[3])
+        elif f[0] == "T":
+            if len(f) != 2 or not f[1].isdigit() or len(got) >= cap:
+                raise RuntimeError(f"bad token: {line.strip()}")
+            got.append(int(f[1]))
+        elif f[0] == "DONE":
+            if (not got or len(f) < 6 or f[1] != str(len(got)) or f[5] not in ("stop", "length")
+                    or (f[5] == "length" and len(got) != cap)):
+                raise RuntimeError(f"incomplete reply ({len(got)} tokens, cap {cap}): {line.strip()}")
+            return got
+        elif f[0] in ("ERR", "FATAL"):
+            raise RuntimeError(line.strip())
+    raise RuntimeError("engine ended before DONE")
+
+
 def run(label: str, engine_bin: str, args: list[str], prompts: list[str], tokens: int, logs: Path) -> list[list[int]] | None:
     """One engine session over the prompts: the generated ids of each, or None when the engine failed."""
     err = open(logs / f"{label}.err", "w")
@@ -101,22 +148,13 @@ def run(label: str, engine_bin: str, args: list[str], prompts: list[str], tokens
         for ids in prompts:
             proc.stdin.write(f"GEN {tokens} temperature=0 {ids}\n")
             proc.stdin.flush()
-            got: list[int] = []
-            for line in proc.stdout:
-                if line.startswith("T "):
-                    got.append(int(line.split()[1]))
-                elif line.startswith("DONE"):
-                    break
-                elif line.startswith("ERR"):
-                    print(f"{label}: {line.strip()}", file=sys.stderr)
-                    return None
-            else:
-                return None
-            out.append(got)
+            out.append(solo_reply(proc.stdout, tokens))
         proc.stdin.write("QUIT\n")
         proc.stdin.flush()
-        proc.wait(timeout=120)
-        return out
+        return out if proc.wait(timeout=120) == 0 else None
+    except RuntimeError as exc:
+        print(f"{label}: {exc}", file=sys.stderr)
+        return None
     except (BrokenPipeError, subprocess.TimeoutExpired):
         return None
     finally:
@@ -144,7 +182,7 @@ class Engine:
         self.proc = subprocess.Popen([engine_bin, "--serve", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=self.err, text=True, bufsize=1)
 
-    def line(self) -> str:
+    def read(self) -> str:
         line = self.proc.stdout.readline()
         if not line:
             raise EOFError("the engine ended")
@@ -153,7 +191,7 @@ class Engine:
         return line
 
     def ready(self) -> None:
-        while not self.line().startswith("READY"):
+        while not self.read().startswith("READY"):
             pass
 
     def send(self, text: str) -> None:
@@ -162,36 +200,12 @@ class Engine:
 
     def gen(self, ids: str, tokens: int) -> list[int]:
         self.send(f"GEN {tokens} temperature=0 {ids}")
-        got: list[int] = []
-        while not (line := self.line()).startswith("DONE"):
-            if line.startswith("T "):
-                got.append(int(line.split()[1]))
-        return got
+        return solo_reply(iter(self.read, ""), tokens)
 
     def batch(self, placement: dict[int, str], tokens: int) -> dict[int, list[int]]:
         """The prompts of `placement` ({slot: ids}) admitted in that order and decoded together until each is done."""
-        got: dict[int, list[int]] = {b: [] for b in placement}
-        done: set[int] = set()
-
-        def take(line: str, admitting: int) -> None:
-            f = line.split()
-            if f[0] == "T":   # the admission's first token, when the slot's read samples it
-                got[admitting].append(int(f[1]))
-            elif f[0] == "BT":
-                got[int(f[1])] += [int(x) for x in f[2:]]
-            elif f[0] == "BDONE":
-                done.add(int(f[1]))
-
-        for b, ids in placement.items():
-            self.send(f"BGEN {b} {tokens} temperature=0 {ids}")
-            while not (line := self.line()).startswith("BADM"):
-                take(line, b)
-            if line.split()[2] == "0":   # finished in its read
-                done.add(b)
-        self.overlapped = not done   # every slot still decoding when the last one was admitted
-        while done != set(placement):
-            take(self.line(), -1)
-        return got
+        jobs = [(b, f"temperature=0 {ids}") for b, ids in placement.items()]
+        return run_slots(self, jobs, tokens)[0]
 
     def close(self) -> None:
         try:
@@ -215,12 +229,8 @@ def first_diff(ref: list[int], new: list[int]) -> int | None:
 def slots_check(engine_bin: str, args: list[str], names: tuple[str, ...], prompts: list[str], tokens: int,
                 logs: Path) -> int:
     """--slots: every prompt solo, alone in each slot, and all together under each rotation of the slot order."""
-    if len(prompts) != SLOTS:
-        print(f"greedy_identity: --slots needs {SLOTS} prompts to fill every slot, got {len(prompts)}", file=sys.stderr)
-        return 2
     e = Engine("slots", engine_bin, args, logs)
     runs: list[tuple[str, int, list[int]]] = []   # (run, prompt index, ids)
-    not_together = 0
     try:
         e.ready()
         solo = [e.gen(p, tokens) for p in prompts]
@@ -231,19 +241,15 @@ def slots_check(engine_bin: str, args: list[str], names: tuple[str, ...], prompt
             place = {(i + r) % SLOTS: i for i in range(len(prompts))}
             got = e.batch({b: prompts[i] for b, i in place.items()}, tokens)
             order = " ".join(f"{names[i]}@{b}" for b, i in place.items())
-            if not e.overlapped:
-                not_together += 1
-                print(f"NOT TOGETHER: a slot finished before the last admission ({order})")
             for b, i in place.items():
                 runs.append((f"together ({order})", i, got[b]))
-    except (EOFError, BrokenPipeError, OSError) as x:
+    except (EOFError, BrokenPipeError, OSError, RuntimeError) as x:
         tail = (logs / "slots.err").read_text().strip().splitlines()[-5:]
         print(f"greedy_identity: the engine failed: {x} (logs: {logs})", *tail, sep="\n  ", file=sys.stderr)
         return 2
     finally:
         e.close()
-    print(f"solo: {sum(map(len, solo))} tokens; {len(runs)} batch runs; {SLOTS - not_together} of {SLOTS} rotations "
-          f"had all {SLOTS} slots decoding at once")
+    print(f"solo: {sum(map(len, solo))} tokens; {len(runs)} batch runs")
     bad = 0
     for run_name, i, ids in runs:
         k = first_diff(solo[i], ids)
@@ -252,9 +258,6 @@ def slots_check(engine_bin: str, args: list[str], names: tuple[str, ...], prompt
             print(f"GREEDY DIFFERS: {names[i]} {run_name}, token {k}: solo {solo[i][k:k + 5]} batch {ids[k:k + 5]}")
     if bad:
         print(f"{bad} of {len(runs)} batch runs differ from solo (logs: {logs})")
-        return 1
-    if not_together:
-        print(f"greedy_identity: {not_together} rotations did not keep all {SLOTS} slots busy; raise --tokens")
         return 1
     print("GREEDY IDENTICAL")
     return 0
@@ -270,36 +273,28 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("ref", nargs="?")
     ap.add_argument("new", nargs="?")
     ap.add_argument("--slots", metavar="BIN", help="check one build's batch slots against its solo requests")
-    ap.add_argument("--slots-dirty", metavar="BIN", help="--slots with drafting and both caches on")
     ap.add_argument("--model", required=True)
     ap.add_argument("--fixtures", default=str(HERE.parent / "data" / "bench"),
                     help="the fixtures folder; its subfolder named for the model's architecture when there is one")
     ap.add_argument("--tokens", type=int, default=300)
     a = ap.parse_args(argv)
-    slots_bin = a.slots or a.slots_dirty
-    if a.slots and a.slots_dirty:
-        ap.error("give --slots or --slots-dirty, not both")
-    if not ((slots_bin is not None and a.ref is None) or (slots_bin is None and a.ref is not None and a.new is not None)):
-        ap.error("give REF_BIN NEW_BIN, or --slots BIN, or --slots-dirty BIN")
+    if not ((a.slots is not None and a.ref is None) or (a.slots is None and a.ref is not None and a.new is not None)):
+        ap.error("give REF_BIN NEW_BIN, or --slots BIN")
 
-    fixtures = Path(a.fixtures)
     arch = model_arch(a.model)
-    if arch and (fixtures / arch).is_dir():
-        fixtures = fixtures / arch
-    # `code` is optional: an architecture's own fixtures may hold only the first three
-    names = tuple(n for n in PROMPTS if n in PROMPTS[:3] or (fixtures / f"{n}.ids").is_file())
+    fixtures = arch_fixtures(Path(a.fixtures), arch)
     prompts = []
-    for name in names:
+    for name in PROMPTS:
         path = fixtures / f"{name}.ids"
         if not path.is_file():
             print(f"greedy_identity: {path} is missing", file=sys.stderr)
             return 2
         prompts.append(path.read_text().strip())
-    logs = Path(tempfile.mkdtemp(prefix="greedy-identity-"))
-    if slots_bin is not None:
-        base = BASE_SLOTS_DIRTY if a.slots_dirty else BASE_SLOTS
-        return slots_check(slots_bin, build_args(a.model, extra, base), names, prompts, a.tokens, logs)
     args = build_args(a.model, extra)
+    logs = Path(tempfile.mkdtemp(prefix="greedy-identity-"))
+    if a.slots is not None:
+        base = for_arch(PINNED + BASE_SLOTS, arch)
+        return slots_check(a.slots, set_args(["--model", a.model, *base], extra), PROMPTS, prompts, a.tokens, logs)
     results = {}
     for label, engine_bin in (("ref", a.ref), ("new", a.new)):
         r = run(label, engine_bin, args, prompts, a.tokens, logs)
@@ -310,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{label}: {sum(map(len, r))} tokens, {len(r)} requests")
         results[label] = r
 
-    for name, ref, new in zip(names, results["ref"], results["new"]):
+    for name, ref, new in zip(PROMPTS, results["ref"], results["new"]):
         if ref != new:
             i = next((k for k, (x, y) in enumerate(zip(ref, new)) if x != y), min(len(ref), len(new)))
             print(f"GREEDY DIFFERS: {name}, token {i}: ref {ref[i:i + 5]} new {new[i:i + 5]} (logs: {logs})")

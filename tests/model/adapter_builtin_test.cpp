@@ -2,8 +2,10 @@
 // load error and shipped profiles, and the flags each model reports as lossy. Linking the models needs the CUDA runtime,
 // so this runs where that is installed; no GPU work. ctest passes the repo's data/profiles as the first argument.
 #include "basalt/core/expert_cache.hpp"
+#include "basalt/core/model_file.hpp"
 #include "basalt/core/shipped_profiles.hpp"
 #include "basalt/model/adapter.hpp"
+#include "basalt/model/shipped_profile.hpp"
 #include "basalt/model/flag_table.hpp"
 #include "basalt/model/flags.hpp"
 #include "basalt/model/kv_formats.hpp"
@@ -65,11 +67,16 @@ int main(int argc, char** argv) {
     expect("qwen35moe", true);
 #else
     expect("qwen35moe", false);
+    const std::string omitted = model::unavailable_architecture("qwen35moe");
+    check(omitted.find("deprecated") != std::string::npos && omitted.find("Qwen4-35B-A3B") != std::string::npos,
+          "the omitted deprecated model names its successor");
 #endif
 #ifdef BASALT_MODEL_HY4FLASH
     expect("hy4flash", true);
     // and under the architecture its test pack (made from the AngelSlim GGUF) carries
     check(model::find_adapter("hy_v4_flash") != nullptr, "hy4flash also answers to hy_v4_flash");
+    check(model::find_adapter("hy_v4_flash") != nullptr && std::string(model::find_adapter("hy_v4_flash")->arch()) == "hy4flash",
+          "found by hy_v4_flash, the adapter reports hy4flash (the flag table's key)");
     ++built;
 #else
     expect("hy4flash", false);
@@ -93,11 +100,79 @@ int main(int argc, char** argv) {
     expect("glm5next", true);
     // and under the architecture a pack converted from the release's GGUF keeps in its gguf_kv
     check(model::find_adapter("glm5-next") != nullptr, "glm5next also answers to glm5-next");
+    check(model::find_adapter("glm5-next") != nullptr && std::string(model::find_adapter("glm5-next")->arch()) == "glm5next",
+          "found by glm5-next, the adapter reports glm5next (the flag table's key)");
+    check(model::find_flag("--spec", model::find_adapter("glm5-next")->arch()) != nullptr,
+          "a glm5-next pack takes --spec (#2877)");
     ++built;
 #else
     expect("glm5next", false);
 #endif
+#ifdef BASALT_MODEL_MISTRAL5
+    expect("mistral5", true);
+#else
+    expect("mistral5", false);
+#endif
+#ifdef BASALT_MODEL_MUSEGLIMMER
+    expect("museglimmer", true);
+#else
+    expect("museglimmer", false);
+#endif
     check(model::adapter_names().size() == built, "registering twice keeps one adapter per name");
+    if (const model::ModelAdapter* hy4 = model::find_adapter("hy4flash")) {
+        check(hy4->shipped_profiles("hy4flash-42x512") == std::vector<std::string>{"hy4flash-42x512.prof"},
+              "hy4flash 42 x 512 ships its routing order");
+        check(hy4->shipped_profiles("hy41flash-42x512") == std::vector<std::string>{"hy41flash-42x512.prof"},
+              "hy41flash 42 x 512 ships its own routing order");
+        const auto parse_meta = [&](const std::string& text) {
+            core::Json j;
+            std::string perr;
+            check(core::parse_json(text.data(), text.size(), j, perr), "parse test pack metadata");
+            return j;
+        };
+        const core::Json hy4_meta = parse_meta(
+            R"({"gguf_kv":{"general.architecture":"hy4flash","hy_v4_flash.block_count":42,"hy_v4_flash.expert_count":512},"hf_config":{}})");
+        const core::Json hy4_other_rank = parse_meta(
+            R"({"gguf_kv":{"general.architecture":"hy4flash","hy_v4_flash.block_count":42,"hy_v4_flash.expert_count":512},"hf_config":{"dfly_logit_correction_rank":64}})");
+        const core::Json hy41_meta = parse_meta(
+            R"({"gguf_kv":{"general.architecture":"hy4flash","hy_v4_flash.block_count":42,"hy_v4_flash.expert_count":512},"hf_config":{"dfly_logit_correction_rank":128}})");
+        const core::Json hy41_other_shape = parse_meta(
+            R"({"gguf_kv":{"general.architecture":"hy4flash","hy_v4_flash.block_count":42,"hy_v4_flash.expert_count":256},"hf_config":{"dfly_logit_correction_rank":128}})");
+        check(model::resolve_profile_key(hy4_meta, *hy4) == "hy4flash-42x512",
+              "Hy4-flash metadata resolves to hy4flash-42x512");
+        check(model::resolve_profile_key(hy4_other_rank, *hy4) == "hy4flash-42x512",
+              "Hy4-flash with non-128 rank stays on hy4flash-42x512");
+        check(model::resolve_profile_key(hy41_meta, *hy4) == "hy41flash-42x512",
+              "Hy4.1-flash metadata resolves to hy41flash-42x512");
+        check(model::resolve_profile_key(hy41_other_shape, *hy4) == "hy4flash-42x256",
+              "non-42x512 geometry is not overridden to hy41flash-42x512");
+        if (argc >= 2) {
+            const std::string pdir = argv[1];
+            check(core::missing_shipped_profile(pdir, hy4->shipped_profiles("hy4flash-42x512")).empty(),
+                  "hy4flash: shipped profile is in data/profiles");
+            check(core::missing_shipped_profile(pdir, hy4->shipped_profiles("hy41flash-42x512")).empty(),
+                  "hy41flash: shipped profile is in data/profiles");
+            std::string prof, perr;
+            check(model::resolve_shipped_profile(hy4_meta, *hy4, pdir, prof, perr) &&
+                      prof == pdir + "/hy4flash-42x512.prof",
+                  "Hy4-flash auto-selects hy4flash-42x512.prof");
+            prof.clear();
+            perr.clear();
+            check(model::resolve_shipped_profile(hy41_meta, *hy4, pdir, prof, perr) &&
+                      prof == pdir + "/hy41flash-42x512.prof",
+                  "Hy4.1-flash auto-selects hy41flash-42x512.prof");
+            prof = "/custom/explicit.prof";
+            perr.clear();
+            check(model::resolve_shipped_profile(hy41_meta, *hy4, pdir, prof, perr) &&
+                      prof == "/custom/explicit.prof",
+                  "explicit --expert-profile is preserved for Hy4.1-flash");
+            prof.clear();
+            perr.clear();
+            check(!model::resolve_shipped_profile(hy41_meta, *hy4, pdir + "/nonexistent_dir", prof, perr) &&
+                      perr.find("hy41flash-42x512.prof") != std::string::npos,
+                  "missing Hy4.1-flash shipped profile reports hy41flash-42x512.prof");
+        }
+    }
     if (const model::ModelAdapter* ds = model::find_adapter("deepseek41")) {
         model::Started started;
         check(ds->start({}, started).status == model::Status::Error, "deepseek41 start without a path is an error");
@@ -190,6 +265,9 @@ int main(int argc, char** argv) {
     check(model::find_flag("--route-prior", "qwen35") == nullptr && model::find_flag("--route-prior", "hy4flash") != nullptr,
           "a dense model does not take the routing flags");
     if (const model::ModelAdapter* e = model::find_adapter("ernie55")) {
+        const program::GpuModes gm = e->gpu_modes();
+        check(gm.peer == 6 && gm.split == 2 && gm.tensor == 0,
+              "ernie55 peer takes the main card and five peers, split two cards");
         const auto tf = e->tool_form();
         check(tf.call_open == "<ernie:tool_call>\n" && tf.call_close == "\n</ernie:tool_call>" &&
                   tf.fn_open == "<invoke name=\"" && tf.fn_mid == "\">" && tf.fn_close == "</invoke>" &&
@@ -201,6 +279,11 @@ int main(int argc, char** argv) {
         check(rf.think_open == "<ernie:think>" && rf.think_close == "</ernie:think>" &&
                   rf.header.empty() && rf.answer_open.empty(),
               "ernie55 reply_form uses <ernie:think> / </ernie:think>");
+    }
+    if (const model::ModelAdapter* mt = model::find_adapter("mistral5")) {
+        const program::GpuModes gm = mt->gpu_modes();
+        check(gm.peer == 6 && gm.split == 0 && gm.tensor == 2,
+              "mistral5 peer takes the main card and five peers, tensor takes two cards, no split");
     }
     if (const model::ModelAdapter* k = model::find_adapter("inkling2")) {
         namespace gr = program::grammar;
@@ -231,11 +314,13 @@ int main(int argc, char** argv) {
         {"qwen35", {"fp16", "int8", "nvfp4", "k8v5"}, {"k8v5"}},
         {"qwen35moe", {"fp16", "int8", "nvfp4", "k8v5"}, {"k8v5"}},
         {"deepseek41", {"fp8", "fp16"}, {}},
-        {"hy4flash", {"fp16", "fp8", "f32"}, {}},
+        {"hy4flash", {"fp16", "fp8", "int8", "nvfp4", "f32"}, {"int8", "nvfp4"}},
         {"inkling2", {"fp16", "fp8", "int8", "nvfp4"}, {}},
         {"ernie55", {"fp8", "fp16"}, {}},
-        {"gemma4", {"fp16", "fp8"}, {}},
+        {"gemma4", {"fp16", "fp8", "nvfp4"}, {}},
         {"glm5next", {}, {}},
+        {"mistral5", {"fp8", "int8"}, {}},
+        {"museglimmer", {"fp16", "fp8", "int8", "nvfp4"}, {}},
     };
     const auto names_of = [](const model::KvFormats& f, bool experimental_only) {
         std::vector<std::string> out;
@@ -300,7 +385,7 @@ int main(int argc, char** argv) {
         const std::map<std::string, std::string> doc_arch = {
             {"Flash-Next", "qwen4exp"}, {"Qwen4-35B-A3B", "qwen4exp"}, {"DeepSeek", "deepseek41"}, {"Qwen3.8-27B", "qwen35"},
             {"Qwen3.6-35B-A3B", "qwen35moe"}, {"Hy4-flash", "hy4flash"}, {"Inkling 2 Mini", "inkling2"},
-            {"ERNIE-5.5-Flash", "ernie55"}, {"Gemma 4", "gemma4"}};
+            {"ERNIE-5.5-Flash", "ernie55"}, {"Gemma 4", "gemma4"}, {"Mistral 5 Nano", "mistral5"}, {"Muse Glimmer 1.5", "museglimmer"}};
         const auto trim = [](std::string t) {
             const size_t b = t.find_first_not_of(' '), e = t.find_last_not_of(' ');
             return b == std::string::npos ? std::string() : t.substr(b, e - b + 1);

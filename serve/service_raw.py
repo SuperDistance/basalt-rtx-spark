@@ -12,7 +12,7 @@ from typing import Iterator
 from serve.engine.errors import EngineDied, EngineError, EngineSilent, KvRoomRefused
 from serve.prompt import PromptText
 from serve.util.text import Detokenizer, StopMatcher, stop_strings
-from serve.service_core import (KEEPALIVE_S, KV_GROW_ERR, RATE_SAMPLES, done_line, pass_effective,
+from serve.service_core import (KEEPALIVE_S, KV_GROW_ERR, QUEUE_BEAT_S, RATE_SAMPLES, done_line, pass_effective,
                                 prompt_tokens_seen, request_timings)
 
 
@@ -20,12 +20,15 @@ class ServiceRaw:
     """Service's raw run: the request loop of /v1/completions and the KoboldAI routes."""
 
 
-    def run_raw(self, text, max_new, sampling, cancel, session=None, live=None) -> Iterator[tuple[str, object]]:
+    def run_raw(self, text, max_new, sampling, cancel, session=None, live=None,
+                pin_session=False, generated=None) -> Iterator[tuple[str, object]]:
         """The raw-completion path (/v1/completions, /api/v1/generate): `text` is the model's prompt as sent -
         no template, no thinking, no tool parsing; what the model writes is what the client gets.  Yields
         ("piece", str) per decoded piece, ("ping", None) as heartbeat, ("done", {...}) last (finish,
         completion_tokens, prompt_tokens, reused, timings).  `text` may be a PromptText (the engine tokenizes)
-        or a list of ids.  The server's sampling defaults fill the fields the request leaves out, as on the chat path."""
+        or a list of ids.  The server's sampling defaults fill the fields the request leaves out, as on the chat path.
+        `generated`, when a list, collects the reply's token ids (the stop token excluded) as they are generated -
+        the streaming session continues its context with them."""
         sampling = self.with_defaults(sampling)
         par = bool(getattr(self.engine, "batch", 0))
         st = {} if par else self.status
@@ -40,7 +43,8 @@ class ServiceRaw:
         counted_last = engine_last0
         path = getattr(self.request_ctx, "path", None) or "/v1/completions"
         arrived = getattr(self.request_ctx, "arrived", None) or time.time()
-        stamps, takes_stamps = {}, "stamps" in inspect.signature(self.engine.generate).parameters   # as in run()
+        params = inspect.signature(self.engine.generate).parameters
+        stamps, takes_stamps = {}, "stamps" in params
         kv_refused = None
         emb = getattr(self.embeddings, "path", None)
         with self.status_lock:
@@ -49,13 +53,48 @@ class ServiceRaw:
                 self.waiting[id(wait_key)] = {"api": "completions", "model": self.model,
                                               "prompt_tokens": len(ids), "started": time.time()}
         try:
-            # the VRAM resize queue, the control vector's setting (a stock and a steered request never mix), the FIFO
-            turn = contextlib.ExitStack()
-            if not (yield from self._wait_turn(cancel, wait_key, turn, sampling)):    # cancelled while queued
+            try:
+                open_gate = yield from self._vram_gate(cancel)
+            except BaseException:
+                with self.status_lock:
+                    self.status["queued"] -= 1
+                    self.waiting.pop(id(wait_key), None)
+                raise
+            if not open_gate:
+                with self.status_lock:
+                    self.status["queued"] -= 1
+                    self.waiting.pop(id(wait_key), None)
                 yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
                                "prompt_tokens": len(ids)}
                 return
+            turn = contextlib.ExitStack()
+            if not par:
+                got = False
+                try:
+                    while not got and not cancel.is_set():
+                        got = self.fifo.acquire(timeout=QUEUE_BEAT_S)
+                        if got:
+                            turn.callback(self.fifo.release)
+                        elif cancel.is_set():
+                            break
+                        else:
+                            yield "ping", None
+                except BaseException:
+                    with self.status_lock:
+                        self.status["queued"] -= 1
+                        self.waiting.pop(id(wait_key), None)
+                    raise
+                if not got or cancel.is_set():
+                    turn.close()                        # cancellation may win while the FIFO is acquired
+                    with self.status_lock:
+                        self.status["queued"] -= 1
+                        self.waiting.pop(id(wait_key), None)
+                    yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
+                                   "prompt_tokens": len(ids)}
+                    return
             with turn:
+                if hasattr(self.engine, "request_lines"):
+                    turn.enter_context(self.engine.request_lines())
                 try:
                     with self.status_lock:
                         self.status["queued"] -= 1
@@ -75,6 +114,8 @@ class ServiceRaw:
                     if not takes_stamps:
                         stamps["admitted"] = st["started"]
                     more = {"stamps": stamps} if takes_stamps else {}
+                    if pin_session and "pin_session" in params:
+                        more["pin_session"] = True
                     before = getattr(self.engine, "last", None)
                     if live is not None:
                         live.state = "prompt"
@@ -99,6 +140,7 @@ class ServiceRaw:
                                             and st.get("prompt_tokens") != ids.n:
                                         with self.status_lock:
                                             st.update(prompt_tokens=ids.n, max_tokens=ids.max_new or max_new)
+                                    self._note_read_reused(st)
                                     last_out = time.monotonic()
                                     yield "ping", None
                                     continue
@@ -146,11 +188,18 @@ class ServiceRaw:
                         finally:
                             try:
                                 gen.close()
+                            except EngineError as e:
+                                if finish != "disconnect" and not cancel.is_set():
+                                    finish = "error"
+                                    print(f"[server] error: engine reported {e}", flush=True)
+                                    raise
                             except EngineSilent as e:
                                 finish = "error"
                                 self._say_died(e)
                                 if not cancel.is_set():
                                     raise
+                        if generated is not None:
+                            generated.extend(seg)      # the reply's ids, stop excluded: a session continues with them
                         run_last = getattr(self.engine, "last", None)
                         _, _, hit_cap = pass_effective(
                             self.engine, pass_last0, cap, max_new, n, len(seg), drained=drained,
@@ -183,6 +232,8 @@ class ServiceRaw:
                     finish = "disconnect"
                     raise
                 finally:
+                    if live is not None:            # generation is over: answer now hears "finished" from here on
+                        live.state = "finished"
                     with self.status_lock:
                         if st.get("busy"):
                             last = dict(getattr(self.engine, "last", {}) or {}) \
