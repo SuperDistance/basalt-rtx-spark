@@ -12,6 +12,8 @@ This build runs Qwen3.8-Flash-Next and Qwen4-35B-A3B locally on the NVIDIA RTX S
 
 Each model can answer under two names from one loaded copy. Use `flash-next` or `qwen4-35b-a3b` for the base model. The second name, `flash-next-uncensored` or `qwen4-35b-a3b-uncensored`, selects a [named projection adapter](docs/configuration/adapters.md). Check the names at `http://127.0.0.1:8080/v1/models`.
 
+Extract each version into its own folder. Setup skips nested installs and leaves an earlier install alone if it cannot read its settings. If a scheduled task still points to the earlier folder after a move, setup keeps that folder. Update the task or launcher to use the new path before restarting.
+
 Basalt 0.12 reads the second name from a separate `base` and `adapter` entry. The upgrade tool converts both names written by earlier setup versions. It also renames `parallel` to `max-running` unless the section already sets `max-running`, in which case it keeps that value. When it changes the configuration, it saves the original as `basalt_config.json.previous`.
 
 The configurations enable four slots and INT8 KV; Flash-Next gets 262,144 tokens per slot and a speculative window of eight. [Client guide](docs/rtx-spark-setup.md#use-it-from-your-tools) · [Measured performance and GPU comparisons](https://github.com/SuperDistance/basalt-rtx-spark#results)

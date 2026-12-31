@@ -71,7 +71,8 @@ one you pick, checks its SHA-256, unpacks it beside the current folder and runs 
 hand works the same way through its `setup.cmd`, which finds the earlier install (beside the new folder, in
 Downloads, Desktop or Documents) and offers to move its packs, n-gram tables and settings in without copying them and
 then delete or keep the old folder, to share the packs through hard links and leave the old install working, or to
-leave it alone.
+leave it alone. Extract versions side by side. Setup skips nested installs. After a move, check any scheduled
+task or launcher that still points to the old folder. The packs may already have moved.
 
 ## Model names in Basalt 0.12
 

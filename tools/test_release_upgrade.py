@@ -169,3 +169,38 @@ def test_import_parallel_keeps_shared_defaults_and_explicit_overrides(here, tmp_
         {"model": "b.basalt", "max_running": 2},
         {"model": "c.basalt"},
     ]
+
+
+def test_nested_install_is_never_a_cleanup_candidate(here, tmp_path, monkeypatch):
+    old = install(tmp_path / "old")
+    monkeypatch.setattr(upgrade, "HERE", install(old / "new"))
+    assert upgrade.candidates([old]) == []
+
+
+def test_upgrade_dry_run_does_not_create_models(here, tmp_path, monkeypatch):
+    dest = here / "empty"
+    monkeypatch.setattr(upgrade, "MODELS", dest)
+    assert upgrade.main(["--dry-run", "--from", str(tmp_path / "missing")]) == 0
+    assert not dest.exists() and not upgrade.RECORD.exists()
+
+
+@pytest.mark.parametrize("contents", ["{", "[]", '{"models": [null]}', '{"models": [], "server": null}'])
+def test_bad_settings_leave_old_install_intact(here, tmp_path, monkeypatch, contents):
+    old = install(tmp_path / "old")
+    (old / "basalt_config.json").write_text(contents)
+    monkeypatch.setattr(upgrade, "servers_in", lambda path: [])
+    monkeypatch.setattr(upgrade, "tasks_in", lambda path: [])
+    monkeypatch.setattr(upgrade, "delete_install", lambda *args: pytest.fail("unsafe cleanup"))
+    assert upgrade.main(["--yes", "--from", str(old)]) == 0
+    assert (old / "basalt_config.json").read_text() == contents
+    assert (old / "models" / "a.basalt").is_file()
+
+
+def test_failed_repoint_keeps_the_task_target(here, tmp_path, monkeypatch):
+    old = install(tmp_path / "old")
+    monkeypatch.setattr(upgrade, "servers_in", lambda path: [])
+    monkeypatch.setattr(upgrade, "tasks_in", lambda path: [("old service", "")])
+    monkeypatch.setattr(upgrade, "repoint_task", lambda *args: False)
+    monkeypatch.setattr(upgrade, "delete_install", lambda *args: pytest.fail("unsafe cleanup"))
+    assert upgrade.main(["--yes", "--from", str(old)]) == 0
+    assert (old / "start.cmd").exists()
