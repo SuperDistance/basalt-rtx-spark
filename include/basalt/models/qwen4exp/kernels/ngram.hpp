@@ -27,6 +27,7 @@
 #include "basalt/models/qwen4exp/shape.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace basalt::core {
@@ -34,6 +35,8 @@ class LoadPlan;
 }
 
 namespace basalt::kernels {
+
+struct PleDev;
 
 // ---- geometry, every value confirmed against Flash-Next's artifact.  Another model's widths are its own: the table's row
 // width is n_embd / 16 (the table's ne0, PleTable::head_dim), the block's widths the active shape's (ple_n_embd).
@@ -268,13 +271,15 @@ public:
     /// The table as host memory a device gather can read: false in Direct mode, or for a format with no device decode.
     bool host_view(PleHostView& v) const;
 
-    /// A gather of `n_tokens` tokens' rows (16 each, token-major) into `out`, as gather_rows, served from another copy
-    /// of the table: `--ple-io vram` sets one (ple_dev_hold_in_vram) that decodes the rows on the GPU. Once set, every
-    /// gather of a mapped table goes through it and no row is read or prefetched from the mapped file.
-    using DeviceGather = bool (*)(const void* ctx, const uint32_t* rows, size_t n_tokens, float* out, std::string& err);
-    void set_device_gather(DeviceGather fn, const void* ctx);
-    /// Whether a device gather serves the rows (`--ple-io vram`).
-    bool device_held() const;
+    /// A table on the GPU owns its row storage and the streams for calls from the host. Closing the
+    /// table drops them all. A different table in the same process has its own view.
+    struct DeviceGather {
+        virtual ~DeviceGather() = default;
+        virtual const PleDev& view() const = 0;
+        virtual bool gather(const uint32_t* rows, size_t n_tokens, float* out, std::string& err) = 0;
+    };
+    void set_device_gather(std::unique_ptr<DeviceGather> gather);
+    const PleDev* device_copy() const;
 
 private:
     struct Impl;

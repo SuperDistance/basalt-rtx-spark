@@ -48,7 +48,7 @@ bool Verifier::refresh_ar(std::string& err) {
 void Verifier::pick_ple_dev() {
     if (ple_dev_tried_ || ss_ == nullptr || !ss_->ple.ready() || !ple_stage()) return;
     ple_dev_tried_ = true;
-    if (basalt::core::exp_flag("ple_dev", 0) == 0 && !basalt::kernels::ple_dev_in_vram()) return;
+    if (basalt::core::exp_flag("ple_dev", 0) == 0 && ss_->ple.table->device_copy() == nullptr) return;
     std::string why;
     ple_dev_ = basalt::kernels::ple_dev_get(*ss_->ple.table, ss_->ple.consts, why);
     if (ple_dev_ == nullptr) basalt::log::warn("basalt ple", "device gather off: %s", why.c_str());
