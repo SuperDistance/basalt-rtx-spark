@@ -77,8 +77,10 @@ Setup writes one model entry plus an optional named adapter. For instance,
 The engine loads one copy of the weights. See [adapters](configuration/adapters.md) for the format and
 the rules for retaining a conversation when the model name changes.
 
-The upgrade tool converts settings written by earlier Windows releases and saves the original file as
-`basalt_config.json.previous` when it changes those settings. Check hand-edited configurations with
+The upgrade tool converts earlier two-name configurations to named adapters. It carries the slot count
+from `parallel` to `max-running` in each model and in the shared `engine` settings. An explicit
+`max-running` in the same section takes precedence. If it changes the settings, it keeps a copy of the
+original file as `basalt_config.json.previous`. Check hand-edited configurations with
 `bin\basalt.exe config check basalt_config.json` before starting the server.
 
 ## Use it from your tools

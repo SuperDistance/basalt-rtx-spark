@@ -129,3 +129,43 @@ def test_import_previous_two_names_without_steering_the_base(here, tmp_path):
     assert migrated["server"] == cfg["server"]
     assert upgrade.split_adapters(migrated["models"]) == migrated["models"]
     assert json.loads(source.read_text()) == json.loads((here / "basalt_config.json.previous").read_text()) == cfg
+
+
+def test_import_parallel_preserves_slots_and_original_settings(here, tmp_path):
+    old = install(tmp_path / "old")
+    src, dst = old / "basalt_config.json", here / "basalt_config.json"
+    model = {"model": "models/a.basalt", "alias": "flash-next", "kv": "int8", "parallel": 4,
+             "max-context": 262144, "gpu": "0", "vision": "dynamic"}
+    config = {"version": 2, "models": [model], "engine": {"spec": 8}, "server": {"port": 8080}}
+    src.write_text(json.dumps(config))
+    original = src.read_bytes()
+    dst.write_text("release")
+    upgrade.bring_models(old, link=True, dry=False)
+    upgrade.carry_config(old, dry=True)
+    assert dst.read_text() == "release"
+    assert not (here / "basalt_config.json.previous").exists()
+    upgrade.carry_config(old, dry=False)
+    model["max-running"] = model.pop("parallel")
+    assert json.loads(dst.read_text()) == config
+    assert (here / "basalt_config.json.previous").read_bytes() == src.read_bytes() == original
+    assert (here / "basalt_config.json.release").read_text() == "release"
+
+
+def test_import_parallel_keeps_shared_defaults_and_explicit_overrides(here, tmp_path):
+    old = install(tmp_path / "old")
+    config = {"version": 2, "engine": {"--parallel": 3, "kv": "int8"}, "server": {"port": 8080},
+              "models": [{"model": "models/a.basalt", "alias": "work", "parallel": 1,
+                          "uncensored-alias": "custom", "control-vector": "v.gguf", "cvec-mode": "project"},
+                         {"model": "b.basalt", "parallel": 4, "max_running": 2},
+                         {"model": "c.basalt"}]}
+    (old / "basalt_config.json").write_text(json.dumps(config))
+    upgrade.bring_models(old, link=True, dry=False)
+    upgrade.carry_config(old, dry=False)
+    migrated = json.loads((here / "basalt_config.json").read_text())
+    assert migrated["engine"] == {"max-running": 3, "kv": "int8"}
+    assert migrated["models"] == [
+        {"model": "models/a.basalt", "alias": "work", "max-running": 1},
+        {"alias": "custom", "base": "work", "adapter": {"file": "v.gguf", "mode": "project"}},
+        {"model": "b.basalt", "max_running": 2},
+        {"model": "c.basalt"},
+    ]

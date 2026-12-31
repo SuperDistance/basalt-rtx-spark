@@ -193,6 +193,17 @@ def ask(prompt: str, default: bool, auto: bool) -> bool:
     return default if not got else got in ("y", "yes")
 
 
+def rename_parallel(settings: dict) -> None:
+    """Keep the old slot count unless the same section already sets max-running."""
+    # Match serve.config.config_name without requiring the server environment during upgrade.
+    names = {k: str(k).strip().lower().replace("_", "-").removeprefix("--") for k in settings}
+    for key, name in names.items():
+        if name == "parallel":
+            value = settings.pop(key)
+            if "max-running" not in names.values():
+                settings["max-running"] = value
+
+
 def split_adapters(models: list[dict]) -> list[dict]:
     """Turn the two names written by earlier setup releases into a base and its named adapter."""
     rows = []
@@ -222,7 +233,15 @@ def carry_config(old: Path, dry: bool) -> None:
     except ValueError:
         print("  Its basalt_config.json cannot be read; setup writes a new one.")
         return
-    cfg["models"] = split_adapters(cfg.get("models", []))
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("models"), list) or not all(
+            isinstance(model, dict) for model in cfg["models"]):
+        print("  Expected a models list in basalt_config.json. The old settings stay in place.")
+        return
+    if isinstance(cfg.get("engine"), dict):
+        rename_parallel(cfg["engine"])
+    for model in cfg["models"]:
+        rename_parallel(model)
+    cfg["models"] = split_adapters(cfg["models"])
     for e in cfg["models"]:
         if "model" not in e:
             continue

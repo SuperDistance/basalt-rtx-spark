@@ -136,8 +136,9 @@ Qwen Community License) and [alesha-pro's](https://huggingface.co/alesha-pro/Qwe
 Qwen4-35B-A3B (layers 1 to 39, Apache 2.0). Basalt 0.12 serves the second name through a
 [named adapter](docs/configuration/adapters.md). The base entry has no adapter. To serve only the plain name,
 remove the second entry with `base` and `adapter` from `models` in `basalt_config.json` or turn off the
-second name in setup. The upgrade tool converts both names written by earlier setup versions and keeps a
-copy of the original configuration as `basalt_config.json.previous` when it changes the settings.
+second name in setup. The upgrade tool converts both names and carries the old `parallel` slot count
+over as `max-running`. It saves a copy of the original configuration as `basalt_config.json.previous`
+when it changes the settings.
 
 ## Results
 
