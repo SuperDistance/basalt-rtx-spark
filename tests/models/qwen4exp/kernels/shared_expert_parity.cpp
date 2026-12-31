@@ -21,7 +21,6 @@
 #include "basalt/models/qwen4exp/kernels/native_moe.hpp"
 #include "basalt/models/qwen4exp/kernels/s_gemv.hpp"
 #include "basalt/models/qwen4exp/kernels/shared_expert.hpp"
-#include "basalt/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
 
