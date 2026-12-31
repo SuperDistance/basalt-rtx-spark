@@ -290,7 +290,7 @@ def main(argv=None):
             archs_out = None
         else:
             archs_out = old_archs | current_archs
-        baseline_path.write_text(format_table(merged, mode, archs_out), encoding="utf-8")
+        baseline_path.write_text(format_table(merged, mode, archs_out), encoding="utf-8", newline="\n")
         nonzero = sum(1 for v in merged.values() if v > 0)
         preserved = sum(1 for name in old if name not in current)
         print(f"{baseline_path}: {nonzero} kernel(s) with a nonzero stack frame "

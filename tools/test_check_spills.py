@@ -161,6 +161,18 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(self.collect(["kernel.obj"]), ["kernel.obj"])
 
 
+class UpdateFileTest(unittest.TestCase):
+    def test_update_writes_the_same_bytes_on_every_host(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "baseline.txt"
+            frames, archs = {"example": 24}, {"sm_121"}
+            with (mock.patch.object(cs, "find_cuobjdump", return_value="cuobjdump"),
+                  mock.patch.object(cs, "demangler", return_value=(None, "mangled")),
+                  mock.patch.object(cs, "collect", return_value=(frames, archs))):
+                self.assertEqual(cs.main(["check_spills.py", d, "--update", "--baseline", str(path)]), 0)
+            self.assertEqual(path.read_bytes(), cs.format_table(frames, "mangled", archs).encode("utf-8"))
+
+
 class FailClosedTest(unittest.TestCase):
     def test_no_objects_is_an_error(self):
         with tempfile.TemporaryDirectory() as d:
