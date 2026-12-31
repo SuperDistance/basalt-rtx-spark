@@ -103,7 +103,7 @@ guidance to pick the model and quant that fit your machine.
 
 ## Quick start
 
-You need an RTX Spark machine with 32 GB or more, a current NVIDIA driver, the ARM64 Visual C++ runtime, Python 3.12+,
+You need an RTX Spark machine with 32 GB or more, a current NVIDIA driver, the ARM64 Visual C++ runtime, Python 3.12 to 3.14,
 and free disk for the model: about 115 GB for Flash-Next, 48 GB for Qwen4-35B-A3B.
 
 1. Download the Windows Arm64 ZIP from [Releases](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest) and

@@ -6,7 +6,7 @@ The Windows release runs natively on Arm64 and targets the N1X integrated GPU at
 
 With a source checkout, serving Flash-Next on one RTX Spark N1X automatically configures four full-context slots, 262,144 tokens per slot and INT8 KV. A long cold prompt can join an active decode. Use `--max-running 1` for single-request serving or pass your own slot settings.
 
-**Windows Arm64 release.** With an up-to-date NVIDIA driver, the ARM64 Visual C++ runtime and Python 3.12 or later installed, download the Windows Arm64 ZIP and extract it. Run `setup.cmd` to create the Python environment; it reads the machine's memory and GPU share, recommends a model, quant and port from the table below, writes `basalt_config.json` and offers the download. Then run `start.cmd` to serve it, or `start.cmd --setup` to choose again. The ZIP includes the CUDA runtime libraries. [Latest release](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest)
+**Windows Arm64 release.** With an up-to-date NVIDIA driver, the ARM64 Visual C++ runtime and Python 3.12 to 3.14 installed, download the Windows Arm64 ZIP and extract it. Run `setup.cmd` to create the Python environment; it reads the machine's memory and GPU share, recommends a model, quant and port from the table below, writes `basalt_config.json` and offers the download. Then run `start.cmd` to serve it, or `start.cmd --setup` to choose again. The ZIP includes the CUDA runtime libraries. [Latest release](https://github.com/SuperDistance/basalt-rtx-spark/releases/latest)
 
 **From source.** You need the hardware and software in [Hardware](#hardware). Then, from a Developer PowerShell for
 Visual Studio:
@@ -108,7 +108,7 @@ the encoder; [running](running.md)). Set it to `"off"` to give that RAM back.
 | OS | Windows 11 on Arm64 (build 28000) | native Arm64 build and release |
 | Driver | NVIDIA 621.24 | |
 | Disk | ~120 GB free | the pack (88 GB) plus its n-gram table copy (29 GB) |
-| Build tools | Visual Studio 2026 (or Build Tools) with ARM64 C++, Python 3.12+ | CMake and Ninja come with Visual Studio |
+| Build tools | Visual Studio 2026 (or Build Tools) with ARM64 C++, Python 3.12 to 3.14 | CMake and Ninja come with Visual Studio |
 
 GPU clocks and power vary during sustained workloads. The [benchmark comparison](../README.md#results) gives the observed draw for each run. [GPU power measurements](n1x-gpu-power.md)
 
