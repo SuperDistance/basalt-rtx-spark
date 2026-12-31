@@ -73,9 +73,10 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
 
 bool Prefill::Run::execute() {
     count_expert_groups = core::exp_flag("n1x_prefill_group_stats") != 0;
+    integrated_gpu = core::current_device_integrated();
     // an integrated GPU reads the experts pinned in RAM where they lie instead of staging copies of them (the same
     // bytes through the same kernels; the N1X reads every prompt size faster this way)
-    direct_ram_experts = core::current_device_integrated() && owner.stage_lb_ == 0 && owner.next_ == nullptr &&
+    direct_ram_experts = integrated_gpu && owner.stage_lb_ == 0 && owner.next_ == nullptr &&
                          !m.ring_peer && !m.remote_res && !m.pp;
     // The direct successor's future lives on the Prefill object. Intermediate
     // stages therefore do not drain the complete remaining GPU chain here.

@@ -53,6 +53,7 @@ struct Prefill::Run {
     const PrefillStats stats0 = owner.stats_;   ///< the counters before this run, for its own totals
     bool count_expert_groups = false;
     std::array<uint64_t, 4> nonresident_expert_groups{};   ///< 1–7, 8–31, 32–63, 64+ rows in host-grouped layers
+    bool integrated_gpu = false;
     bool direct_ram_experts = false;
     int64_t direct_ram_groups = 0;
     const int64_t LB = owner.stage_lb_, LE = owner.stage_le_;
