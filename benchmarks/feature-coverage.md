@@ -30,6 +30,8 @@ This starts a fresh native server through the serving package's `ProcessEngine`.
 
 Run this alongside the three official BetterBench phases. Alternate baseline, candidate, candidate, baseline for comparisons and record power alongside each run. The process returns a failure if the long prompt reused tokens, if native overlap did not execute, or if an incumbent stopped making progress through the join. `launch.json`, `engine.log` and `result.json` retain the settings and evidence. Join TTFT is the time from submission to the first generated token at the native client.
 
+The cold join enables the 60-second flight recorder in both arms. The native client takes a trace before submitting the fourth prompt and another after its response. A window counts only if its entire native batch window falls within one of the new prefill chunks. The traces measure host scheduling. They do not measure simultaneous CUDA kernel execution.
+
 For the reverse arrival, start a fresh arm and pass `--scenario short-during-prefill` before the native options. Use a 4,096-token prefill chunk in both builds to make the boundary reproducible.
 
 ```powershell
