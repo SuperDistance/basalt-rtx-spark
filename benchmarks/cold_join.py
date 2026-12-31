@@ -114,10 +114,23 @@ def verified_schedule(result, scenario):
     return result["overlapped_windows"] > 0 and result["chunk_jobs"] > 0
 
 
+def yield_evidence(lines, tokens):
+    # Solo and slot admissions use different log messages. A checkpoint alone does not prove a yield.
+    yielded = re.search(rf"(?:the prompt|slot \d+'s) read gives way at (\d+) of {tokens} tokens", lines)
+    at = int(yielded[1]) if yielded else 0
+    return {
+        "yield_at": at,
+        "initial_read_cold": bool(0 < at < tokens and re.search(
+            rf"prompt {tokens} tokens = 0 reused \+ {at} of {tokens} read\b", lines)),
+        "resumed_from_yield": bool(0 < at < tokens and re.search(
+            rf"prompt {tokens} tokens = {at} reused \+ {tokens - at} read\b", lines)),
+    }
+
+
 def short_during_prefill(engine, short, long):
     cancel = threading.Event()
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        job = pool.submit(generate, engine, long, 32, cancel)
+        job = pool.submit(generate, engine, long, 16, cancel)
         try:
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline:
@@ -158,7 +171,9 @@ def main():
     short = list(map(int, (fixtures / "struct.ids").read_text().strip().split(",")))
     head, body, tail = [list(map(int, line.split(","))) for line in (fixtures / "prefill.ids").read_text().splitlines()]
     interrupt = args.scenario == "short-during-prefill"
-    long = head + body * (3 if interrupt else 1) + tail
+    # Cross even the wide grid's first boundary with a full tail. The kernel chunk can be
+    # smaller than the scheduling interval, so verify the interruption in the native log.
+    long = head + body * (5 if interrupt else 1) + tail
     args.out.mkdir(parents=True, exist_ok=False)
     if not interrupt:
         native += ["--trace-ring", "60", "--trace-dir", str(args.out.resolve())]
@@ -177,16 +192,10 @@ def main():
         engine.close()
     lines = log.read_text(encoding="utf-8", errors="replace")
     if interrupt:
-        yielded = re.search(rf"the prompt read gives way at (\d+) of {len(long)} tokens", lines)
-        at = int(yielded[1]) if yielded else 0
-        result["yield_at"] = at
-        result["initial_read_cold"] = bool(at and re.search(
-            rf"prompt {len(long)} tokens = 0 reused \+ {at} of {len(long)} read\b", lines))
-        result["resumed_from_yield"] = bool(at and re.search(
-            rf"prompt {len(long)} tokens = {at} reused \+ {len(long) - at} read\b", lines))
+        result.update(yield_evidence(lines, len(long)))
         result["passed"] = (result["initial_read_cold"] and result["resumed_from_yield"]
                             and result["short_finished_before_long_ttft"]
-                            and result["short_output_tokens"] == 16 and result["long_output_tokens"] == 32)
+                            and result["short_output_tokens"] == 16 and result["long_output_tokens"] == 16)
     else:
         result.update(native_activity(lines, result["prompt_tokens"]))
         result["scenario"] = args.scenario

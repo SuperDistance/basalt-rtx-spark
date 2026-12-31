@@ -38,10 +38,10 @@ python benchmarks/cold_join.py --engine $engine --model $model --out $armDir --s
 
 The cold join enables the 60-second flight recorder in both arms. The native client takes a trace before submitting the fourth prompt and another after its response. A window counts only if its entire native batch window falls within one of the new prefill chunks. The traces measure host scheduling. They do not measure simultaneous CUDA kernel execution.
 
-For the reverse arrival, start a fresh arm and pass `--scenario short-during-prefill` before the native options. Use a 4,096-token prefill chunk in both builds to make the boundary reproducible.
+For the reverse arrival, start a fresh arm and pass `--scenario short-during-prefill` before the native options. Use a 4,096-token prefill chunk in both builds. The long fixture crosses even the 65,536-token scheduling boundary with at least 16,384 tokens left. With a fully resident model and room for its own read buffers, the integrated GPU also offers earlier boundaries on a cold text prompt. The log must show the interrupted prefix and precisely that many tokens reused when the request resumes.
 
 ```powershell
 python benchmarks/cold_join.py --engine $engine --model $model --out $yieldDir --scenario short-during-prefill -- --expert-cache 24576 --resident-budget-gib 1 --prefill 4096
 ```
 
-The client waits for progress on a 49,966-token read, then submits a short request. It verifies that the short reply finishes before the long prompt's first token and that the engine resumes from the exact token position where it yielded.
+The client waits for progress on an 83,260-token read, then submits a 98-token prompt. Both requests must return all 16 requested tokens. The short reply must finish before the long prompt's first token. The client also verifies that the engine resumes from the exact token position where it yielded.

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.cold_join import native_activity, overlap, verified_schedule
+from benchmarks.cold_join import native_activity, overlap, verified_schedule, yield_evidence
 
 
 def trace(path: Path, *spans, dropped=0):
@@ -60,3 +60,14 @@ def test_interleaved_mtp_cannot_pass_as_concurrent_prefill(tmp_path):
     shared = dict(result, chunk_jobs=2, overlapped_windows=5, between_chunk_windows=0, drafts_offered=7)
     assert verified_schedule(shared, "cold-join")
     assert not verified_schedule(shared, "interleaved-join")
+
+
+@pytest.mark.parametrize("source", ["slot 2's", "the prompt"])
+def test_resume_needs_the_exact_interrupted_prefix(source):
+    first = f"{source} read gives way at 65536 of 83000 tokens\nprompt 83000 tokens = 0 reused + 65536 of 83000 read\n"
+    rest = "prompt 83000 tokens = 65536 reused + 17464 read in 1 ms"
+    assert yield_evidence(first + rest, 83000) == {
+        "yield_at": 65536, "initial_read_cold": True, "resumed_from_yield": True}
+    assert not yield_evidence(first + rest.replace("65536", "65535"), 83000)["resumed_from_yield"]
+    assert not yield_evidence(rest, 83000)["yield_at"]
+    assert not yield_evidence(first.replace("0 reused", "1 reused") + rest, 83000)["initial_read_cold"]
