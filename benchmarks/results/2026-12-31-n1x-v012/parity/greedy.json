@@ -1,0 +1,166 @@
+[
+  {
+    "test": "greedy",
+    "command": "tools/greedy_identity.py",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "flags": [
+      "--tokens",
+      "300",
+      "--",
+      "--kv",
+      "int8",
+      "--spec",
+      "8",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "output": [
+      "ref: 900 tokens, 3 requests",
+      "new: 900 tokens, 3 requests",
+      "GREEDY IDENTICAL"
+    ],
+    "reference_sha256": "fa16817a73612438a38b73f15d795d0e8e79e29891e88dab2d5bb7b4861f6534",
+    "reference_revision": "09a63c28966a905ba28752d74fd99a7ce970c961"
+  },
+  {
+    "test": "greedy",
+    "command": "tools/greedy_identity.py",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "flags": [
+      "--tokens",
+      "300",
+      "--",
+      "--kv",
+      "int8",
+      "--spec",
+      "8",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "output": [
+      "ref: 900 tokens, 3 requests",
+      "new: 900 tokens, 3 requests",
+      "GREEDY IDENTICAL"
+    ],
+    "reference_sha256": "fa16817a73612438a38b73f15d795d0e8e79e29891e88dab2d5bb7b4861f6534",
+    "reference_revision": "09a63c28966a905ba28752d74fd99a7ce970c961"
+  },
+  {
+    "test": "greedy",
+    "command": "tools/greedy_identity.py",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "flags": [
+      "--tokens",
+      "300",
+      "--",
+      "--kv",
+      "int8",
+      "--spec",
+      "8",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "output": [
+      "ref: 900 tokens, 3 requests",
+      "new: 900 tokens, 3 requests",
+      "GREEDY IDENTICAL"
+    ],
+    "reference_sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+    "reference_revision": "7af7c88095330118791f6f29c315702a83b25f56"
+  },
+  {
+    "test": "greedy",
+    "command": "tools/greedy_identity.py",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "flags": [
+      "--tokens",
+      "300",
+      "--",
+      "--kv",
+      "int8",
+      "--spec",
+      "8",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "vram"
+    ],
+    "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "output": [
+      "ref: 900 tokens, 3 requests",
+      "new: 900 tokens, 3 requests",
+      "GREEDY IDENTICAL"
+    ],
+    "reference_sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+    "reference_revision": "7af7c88095330118791f6f29c315702a83b25f56"
+  },
+  {
+    "test": "slots",
+    "command": "tools/greedy_identity.py",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "flags": [
+      "--tokens",
+      "128",
+      "--",
+      "--kv",
+      "int8",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "output": [
+      "solo: 384 tokens; 24 batch runs",
+      "GREEDY IDENTICAL"
+    ]
+  },
+  {
+    "test": "slots",
+    "command": "tools/greedy_identity.py",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "flags": [
+      "--tokens",
+      "128",
+      "--",
+      "--kv",
+      "int8",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "vram"
+    ],
+    "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "output": [
+      "solo: 384 tokens; 24 batch runs",
+      "GREEDY IDENTICAL"
+    ]
+  }
+]

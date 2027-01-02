@@ -19,6 +19,7 @@ import argparse
 import ctypes
 import datetime
 import json
+import math
 import os
 import re
 import socket
@@ -173,20 +174,20 @@ def gpu_summary(log: Path) -> dict:
         if len(f) < 6:
             continue
         try:
-            util = float(f[5])
-            if util < 50:
-                continue
-            power.append(float(f[2]))
-            clock.append(float(f[3]))
-            temp.append(float(f[4]))
-            states[f[1]] = states.get(f[1], 0) + 1
+            watts, mhz, degrees, util = map(float, f[2:6])
         except ValueError:
             continue
+        if not (50 <= util <= 100 and 0 < watts < math.inf and 0 < mhz < math.inf and math.isfinite(degrees)):
+            continue
+        power.append(watts)
+        clock.append(mhz)
+        temp.append(degrees)
+        states[f[1]] = states.get(f[1], 0) + 1
     if len(power) < 5:
         return {}
     power.sort()
     return {"samples": len(power), "power_median_w": statistics.median(power),
-            "power_p95_w": power[min(len(power) - 1, int(0.95 * len(power)))],
+            "power_p95_w": power[math.ceil(0.95 * len(power)) - 1],
             "sm_mhz_median": statistics.median(clock), "temp_max_c": max(temp),
             "pstates": ", ".join(f"{k} {v}" for k, v in sorted(states.items()))}
 
@@ -211,11 +212,10 @@ def facts() -> dict:
     }
 
 
-def notes_for(f: dict, power_label: int) -> str:
-    parts = [f["laptop"], f"GPU share {f['share_gb']} GB" if f["share_gb"] else "",
+def notes_for(f: dict, power_label: int, p95: float) -> str:
+    parts = [f"Busy GPU p95 {p95:.1f} W, setup label {power_label} W", f["laptop"], f"GPU share {f['share_gb']} GB" if f["share_gb"] else "",
              f"driver {f['driver']}" if f["driver"] else "", f"Windows build {f['build']}",
-             ", ".join(x for x in (f["power"], f["mode"]) if x),
-             f"power_w {power_label} = 95th pct GPU draw while busy"]
+             ", ".join(x for x in (f["power"], f["mode"]) if x)]
     text = clean("; ".join(p for p in parts if p))
     return text[:200].rstrip(" ;,")
 
@@ -256,11 +256,11 @@ def share(row: dict, f: dict, gpu: dict, open_page: bool) -> None:
     print(f"\n  prompt read  16K {row.get('prefill_16k_tps', 0):,.0f} tok/s   64K {row.get('prefill_64k_tps', 0):,.0f} tok/s")
     print(f"  decode       {row.get('decode_tps', 0):.1f} tok/s (chat {row.get('decode_conv_tps', 0):.1f}, "
           f"structured {row.get('decode_struct_tps', 0):.1f}, prose {row.get('decode_prose_tps', 0):.1f})")
-    copied = to_clipboard(text)
-    url, has_row = post_url(row, f, gpu)
     if not open_page:
         print(f"\nTo share it, open {NEW_POST}?category=benchmarks and paste the result under Result.")
         return
+    copied = to_clipboard(text)
+    url, has_row = post_url(row, f, gpu)
     print("\nOpening a new post in the Benchmarks discussion with the result filled in. Check it, then press")
     print("\"Start discussion\" (you need a GitHub account). A bot replies within a minute or two.")
     if not has_row:
@@ -298,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\nThe laptop is on battery: the GPU gets less power, so the numbers will be lower than plugged in.")
     label = int(settings.get("power_label_w", 0) or 0)
 
-    stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
     RESULTS.mkdir(exist_ok=True)
     out_dir = RESULTS / f"{stamp}-community"
     gpu_log = RESULTS / f"{stamp}.gpu.csv"
@@ -310,11 +310,15 @@ def main(argv: list[str] | None = None) -> int:
                                   stderr=subprocess.DEVNULL)
         try:
             started = time.time()
+            # The native preset requires a positive label before the first sample on an integrated GPU.
+            # Mark its intermediate row until we have the actual measurements for the discussion.
             code = subprocess.call([str(BENCH), "--community", "--model", str(pack), "--submitter", name,
-                                    "--power-label", str(label or 60), "--community-dir", str(out_dir)], cwd=str(HERE))
+                                    "--power-label", str(label or 60), "--community-dir", str(out_dir),
+                                    "--notes", "Intermediate row only. Power label pending bench.cmd telemetry."], cwd=str(HERE))
         finally:
-            logger.terminate()
             keep_awake(False)
+            logger.terminate()
+            logger.wait(timeout=10)
     rows = sorted(out_dir.glob("runs/*/*.json"))
     if code != 0 or not rows:
         print(f"\nThe benchmark did not write a row (exit code {code}); its messages above say why.")
@@ -322,14 +326,18 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     row = load(rows[-1])
     gpu = gpu_summary(gpu_log)
-    if not label:   # the first run on this laptop fixes the figure, so later runs of the same setup update one row
-        label = int(round(gpu.get("power_p95_w", 60) / 5.0) * 5) or 60
+    if not gpu:
+        print(f"\nFewer than five valid busy GPU samples in {gpu_log}. Check nvidia-smi and rerun bench.cmd.")
+        print("The native log is available locally. No community result was prepared.")
+        return 1
+    if not label:   # Keep one setup key across runs. Each result also records its own measured draw.
+        label = max(5, round(gpu["power_p95_w"] / 5.0) * 5)
         settings["power_label_w"] = label
         SETTINGS.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     for g in row.get("gpus", []):
         if isinstance(g, dict):
             g["power_w"] = label
-    row["notes"] = notes_for(f, label)
+    row["notes"] = notes_for(f, label, gpu["power_p95_w"])
     saved = RESULTS / f"{stamp}.json"
     saved.write_text(json.dumps({"row": row, "facts": f, "gpu": gpu, "minutes": round((time.time() - started) / 60, 1)},
                                 indent=2) + "\n", encoding="utf-8")

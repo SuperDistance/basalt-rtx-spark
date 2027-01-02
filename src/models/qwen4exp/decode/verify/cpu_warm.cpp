@@ -1,6 +1,5 @@
 #include "basalt/core/device_copy.hpp"
 #include "cpu_warm.hpp"
-#include "basalt/core/device_memory.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
 #include "basalt/models/qwen4exp/decode/native_head.hpp"
 #include "basalt/models/qwen4exp/decode/gdn_head_split.hpp"
@@ -16,6 +15,9 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#if defined(BASALT_ARCH_X86)
+#include <immintrin.h>
+#endif
 
 namespace basalt::core::verify_detail {
 

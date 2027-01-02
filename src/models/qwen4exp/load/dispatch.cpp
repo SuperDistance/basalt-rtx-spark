@@ -1,6 +1,5 @@
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "context.hpp"
-#include "basalt/core/device_memory.hpp"
 #include "basalt/program/expert_spill.hpp"
 
 namespace basalt::models::qwen4exp::generate {
@@ -27,7 +26,6 @@ int dispatch(Context& context) {
     auto& wt = *context.wt;
     auto& d_mrope = *context.d_mrope;
     auto& mrope_host = *context.mrope_host;
-    auto& cvec_summary = *context.cvec_summary;
     auto& ss = *context.ss;
     auto& main_stream = *context.main_stream;
     auto& main_cs = *context.main_cs;
@@ -35,6 +33,7 @@ int dispatch(Context& context) {
     auto& vis_enc = *context.vis_enc;
     auto& stages = *context.stages;
     auto& last_st = *context.last_st;
+    auto& tp = *context.tp;
     auto& stage_of = context.stage_of;
     auto& profile_all = *context.profile_all;
     auto& kv_floor = *context.kv_floor;
@@ -59,6 +58,10 @@ int dispatch(Context& context) {
     auto& xcache = *context.xcache;
     auto& peer = *context.peer;
     auto& xpeers = *context.xpeers;
+    if (!adapters_placed(context, err)) {
+        basalt::log::error("basalt generate", "%s", err.c_str());
+        return 1;
+    }
     auto& drive = *context.drive;
     auto& host_res = *context.host_res;
     auto& res_put = context.res_put;
@@ -84,8 +87,8 @@ int dispatch(Context& context) {
     // reads those from the SSD).  Called once the tiers are final.
     basalt::program::ExpertSpill tier_spill;   // the experts only the file holds, once the tiers are final
     auto report_expert_tiers = [&]() {
-        uint64_t b_vram = 0, b_peer = 0, b_ram = 0, b_top = 0, b_mapped = 0, b_file = 0;
-        int64_t n_file = 0;
+        uint64_t b_vram = 0, b_peer = 0, b_ram = 0, b_top = 0, b_file = 0;
+        int64_t n_file = 0, n_ram = 0;
         const bool ram_ok = srcp == &src && src.complement_ready();
         // the arena holds every expert in RAM (opening it fails when it cannot), so nothing it serves is file-backed
         const bool arena_ok = srcp == &arena_src && arena_src.mapped();
@@ -95,37 +98,34 @@ int dispatch(Context& context) {
                 const size_t i = (size_t) (l * g.n_expert + e);
                 bool on_gpu = (i < host_res.size() && host_res[i] >= 0);
                 for (const auto& st : stages) on_gpu = on_gpu || st->cache.slot_of(l, e) >= 0;
+                if (tp.active) on_gpu = on_gpu || tp.cache.slot_of(l, e) >= 0;
                 bool on_peer = peer.valid() && peer.has(l, e);
                 for (const auto& xpe : xpeers) on_peer = on_peer || (xpe->valid() && xpe->has(l, e));
                 if (on_gpu) b_vram += blob;
                 else if (on_peer) b_peer += blob;
-                else if (arena_ok) b_ram += blob;
-                else if (ram_ok && src.has_resident(l, e)) (src.resident_in_top_up(l, e) ? b_top : b_ram) += blob;
-                else if (srcp == &src && src.file_resident(l, e)) b_mapped += blob;
-                else {
+                else if (arena_ok || (ram_ok && src.has_resident(l, e))) {
+                    ++n_ram;
+                    (!arena_ok && src.resident_in_top_up(l, e) ? b_top : b_ram) += blob;
+                } else {
                     b_file += blob;
                     ++n_file;
                 }
             }
         }
         tier_spill = {n_file, g.n_layers * g.n_expert, b_file};
-        const uint64_t ram = b_ram + b_top + b_mapped;
-        const double total = (double) (b_vram + b_peer + ram + b_file);
+        const double total = (double) (b_vram + b_peer + b_ram + b_top + b_file);
         if (total <= 0.0) return;
-        if (o.serve && !multi_gpu && !peer.valid() && xpeers.empty() && basalt::core::device_memory_model().integrated)
-            std::printf("INFO uma_experts_gpu_bytes=%llu uma_experts_ram_bytes=%llu uma_experts_file_bytes=%llu\n",
-                        (unsigned long long) b_vram, (unsigned long long) ram, (unsigned long long) b_file);
-        basalt::core::draft_cum_cpu_mb() = (float) ((double) ram / (double) (g.n_layers * g.n_expert) / 1e6);
+        basalt::core::draft_cum_cpu_mb() = (float) ((double) (b_ram + b_top) / (double) (g.n_layers * g.n_expert) / 1e6);
         constexpr double kGiB = 1073741824.0;
         auto pct = [&](uint64_t b) { return 100.0 * (double) b / total; };
         // RAM is the loaded copy (the bytes the loader reports); the top-up added after the load is shown beside it
-        char top[48] = "", mapped[48] = "";
+        char top[48] = "";
         if (b_top > 0) std::snprintf(top, sizeof top, " + %.1f GiB topped up", (double) b_top / kGiB);
-        if (b_mapped > 0) std::snprintf(mapped, sizeof mapped, " + %.1f GiB mapped", (double) b_mapped / kGiB);
         basalt::log::info("basalt generate", "experts live in VRAM %.1f GiB (%.0f%%), peer GPU %.1f GiB (%.0f%%), RAM "
-                     "%.1f GiB%s%s (%.0f%%), file (SSD) %.1f GiB (%.0f%%); %.1f GiB in all",
+                             "%.1f GiB%s (%.0f%%), file (SSD) %.1f GiB (%.0f%%); %.1f GiB in all, experts: %lld of %lld in RAM",
                      (double) b_vram / kGiB, pct(b_vram), (double) b_peer / kGiB, pct(b_peer), (double) b_ram / kGiB, top,
-                     mapped, pct(ram), (double) b_file / kGiB, pct(b_file), total / kGiB);
+                     pct(b_ram + b_top), (double) b_file / kGiB, pct(b_file), total / kGiB,
+                     (long long) n_ram, (long long) (g.n_layers * g.n_expert));
         std::string levers = ", or a smaller quant";
         if (!o.resident_cpu_experts) levers += ", --resident-experts";
         if (o.peer_device < 1) levers += ", gpu 0,1 with gpu-mode peer";
@@ -148,6 +148,9 @@ int dispatch(Context& context) {
             };
             for (size_t c = 0; c < parts.size(); ++c) parts[c] = context.split->split_report(c);
             context.split->part = nullptr;   // (its captures end with this block)
+        } else if (o.gpus.mode == basalt::program::GpuMode::Tensor) {
+            parts[0] = "TP=2 rank 0, " + experts(xcache.slots(), xcache.gib());
+            if (parts.size() > 1) parts[1] = "TP=2 rank 1, " + experts(tp.cache.slots(), tp.cache.gib());
         } else {
             for (size_t c = 0; c < parts.size(); ++c) parts[c] = context.peers->peer_report(c);
         }
@@ -156,9 +159,9 @@ int dispatch(Context& context) {
     }
     if (!o.serve && !g.dense()) report_expert_tiers();
     if (o.serve) {
-        // read before the declaration below: inside its initializer `context` names the serve context itself
         const uint64_t window_arena_planned = context.window_arena_planned;
-        basalt::models::qwen4exp::serve::Context context{
+        const double peer_link_gbps = context.peers ? context.peers->link_gbps(1) : 0.0;
+        basalt::models::qwen4exp::serve::Context serving{
             .o = o,
             .ppl_base = ppl_base,
             .ppl_out = ppl_out,
@@ -171,6 +174,7 @@ int dispatch(Context& context) {
             .no_spec = no_spec,
             .err = err,
             .main_link_gbps = main_link_gbps,
+            .peer_link_gbps = peer_link_gbps,
             .g = g,
             .K = K,
             .profile = profile,
@@ -180,14 +184,15 @@ int dispatch(Context& context) {
             .wt = wt,
             .d_mrope = d_mrope,
             .mrope_host = mrope_host,
-            .cvec_summary = cvec_summary,
             .ss = ss,
             .main_stream = main_stream,
             .main_cs = main_cs,
             .ple_table = ple_table,
             .vis_enc = vis_enc,
+            .aux_vis_enc = context.aux_vis_enc,
             .stages = stages,
             .last_st = last_st,
+            .tp = tp,
             .stage_of = stage_of,
             .profile_all = profile_all,
             .kv_floor = kv_floor,
@@ -235,7 +240,7 @@ int dispatch(Context& context) {
             .tier_spill = tier_spill,
             .report_expert_tiers = report_expert_tiers,
         };
-        return basalt::models::qwen4exp::serve::run(context);
+        return basalt::models::qwen4exp::serve::run(serving);
     }
 
 

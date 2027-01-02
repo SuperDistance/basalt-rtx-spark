@@ -7,6 +7,7 @@
 
 #include "basalt/models/qwen4exp/kernels/ngram.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -22,7 +23,7 @@ struct PleDev {
     PleConsts consts{};
 };
 
-/// The table registered once per process (it lives as long as the process's table).  Null when the table is not in
+/// The table's device copy, or the host table registered once per process (it lives as long as the process's table).  Null when the table is not in
 /// host memory, its format has no device decode, or the registration fails - the host gather then stays.
 const PleDev* ple_dev_get(const PleTable& table, const PleConsts& consts, std::string& why);
 
@@ -30,14 +31,21 @@ const PleDev* ple_dev_get(const PleTable& table, const PleConsts& consts, std::s
 /// predecessors are prev2 (oldest first) followed by tokens[0 .. t).
 void ple_dev_gather(const PleDev& d, const int32_t* tokens, const int32_t* prev2, int T, float* out, void* stream);
 
+/// Persistent gather buffers beside the device copy, shared by the dry run and the allocator.
+inline constexpr std::size_t kPleSlotTokens = 1024;
+inline constexpr int kPleSlots = 10;
+inline constexpr uint64_t ple_dev_scratch_bytes(uint64_t width) {
+    return kPleSlots * kPleSlotTokens * (PLE_N_HEADS * sizeof(uint32_t) + width * sizeof(float));
+}
+inline constexpr bool ple_dev_fits(uint64_t free, uint64_t keep, uint64_t table, uint64_t scratch) {
+    return free >= keep && free - keep >= table && free - keep - table >= scratch;
+}
+
 /// `--ple-io vram`: copies the table (open in the mapped mode, not held in RAM) into device memory on the current card
 /// when at least `keep_free` bytes of the card stay free beside it, and hands the table a gather that decodes its rows
 /// there (PleTable::set_device_gather), so neither the window's rows nor a prompt's read a page of the file and the
 /// table takes no RAM. ple_dev_get then returns the device copy. False with `why` when the card has no room, the
 /// format has no device decode, or an allocation or copy fails; the table is left as it was.
 bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t keep_free, std::string& why);
-
-/// Whether ple_dev_hold_in_vram holds the table: the decode windows then gather on the device without `--exp ple_dev`.
-bool ple_dev_in_vram();
 
 }  // namespace basalt::kernels

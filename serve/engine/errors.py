@@ -30,8 +30,8 @@ class EngineDied(RuntimeError):
 
 
 class EngineStartError(EngineDied):
-    """The engine ended before READY; the message is its error lines, else its last log line. `shown`: the server
-    printed it."""
+    """The engine ended before READY. Report this start's errors, last log line or exit status, in that order.
+    `shown`: the server printed it."""
 
     def __init__(self, message: str, log: str | None = None):
         super().__init__(message)
@@ -83,6 +83,10 @@ class WakeBlocked(RuntimeError):
 
 class GpuBusy(RuntimeError):
     """The model is unloaded and free VRAM is below min_free_vram_mib, so the engine is not started."""
+
+
+class ServerPaused(RuntimeError):
+    """The server is paused (POST /pause), so this request is refused until POST /wake (a 503 with Retry-After)."""
 
 
 class QueueFull(RuntimeError):

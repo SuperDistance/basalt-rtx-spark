@@ -1,0 +1,108 @@
+[
+  {
+    "ref": "ref_qwen4_35b_assistant.safetensors",
+    "ref_sha256": "6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "source_hash": "b35f8de2d62c31306cc3d52ec4499a13b9bd9f10000d5826f7e18acde97f4e88",
+    "score_hash": "6edd1258867310da62e928c179e23fe51056c4fd1284d85c9212a25f89369d6e",
+    "smoke": false,
+    "flags": [
+      "--kv",
+      "int8",
+      "--spec",
+      "0",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "vram"
+    ],
+    "rows_sha256": "4c00fa41b0fcf1b617fcd115bdcf6fe762547a33e8c523747bfca286c538c721",
+    "gpu": {
+      "busy": 3526,
+      "all": 3580,
+      "p0_pct": 97.7,
+      "median_MHz": 2177.0,
+      "mean_W": 35.05,
+      "max_C": 78.01,
+      "peak_MiB": 35303
+    },
+    "arm": "A",
+    "engine_sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+    "revision": "7af7c88095330118791f6f29c315702a83b25f56",
+    "conversations": 417,
+    "collection": {
+      "top": "256",
+      "max-context": "36864",
+      "ppl-t": "16"
+    },
+    "scoring": {
+      "boot": 2000,
+      "source": "tools/quality_suite/score.py",
+      "paired": "A vs T",
+      "unit": "conversation"
+    },
+    "ac": {
+      "samples": 3583,
+      "on_ac": 3583,
+      "battery_start_pct": 91,
+      "battery_end_pct": 85,
+      "battery_low_pct": 84,
+      "battery_high_pct": 92
+    }
+  },
+  {
+    "ref": "ref_qwen4_35b_assistant.safetensors",
+    "ref_sha256": "6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "source_hash": "b35f8de2d62c31306cc3d52ec4499a13b9bd9f10000d5826f7e18acde97f4e88",
+    "score_hash": "6edd1258867310da62e928c179e23fe51056c4fd1284d85c9212a25f89369d6e",
+    "smoke": false,
+    "flags": [
+      "--kv",
+      "int8",
+      "--spec",
+      "0",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "vram"
+    ],
+    "rows_sha256": "2bac4f600dd68910826009a3f4dd04493e5e9ecf4f8ac3a1a8067a4700cadba4",
+    "gpu": {
+      "busy": 3299,
+      "all": 3346,
+      "p0_pct": 100.0,
+      "median_MHz": 2190.0,
+      "mean_W": 43.48,
+      "max_C": 79.92,
+      "peak_MiB": 34770
+    },
+    "arm": "T",
+    "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "conversations": 417,
+    "collection": {
+      "top": "256",
+      "max-context": "36864",
+      "ppl-t": "16"
+    },
+    "scoring": {
+      "boot": 2000,
+      "source": "tools/quality_suite/score.py",
+      "paired": "A vs T",
+      "unit": "conversation"
+    },
+    "ac": {
+      "samples": 3348,
+      "on_ac": 3348,
+      "battery_start_pct": 97,
+      "battery_end_pct": 74,
+      "battery_low_pct": 74,
+      "battery_high_pct": 97
+    }
+  }
+]

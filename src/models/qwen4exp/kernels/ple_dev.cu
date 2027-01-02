@@ -1,17 +1,24 @@
 // src/models/qwen4exp/kernels/ple_dev.cu - see include/basalt/models/qwen4exp/kernels/ple_dev.hpp.
 #include "basalt/models/qwen4exp/kernels/ple_dev.hpp"
+#include "basalt/core/gpu_mem_info.hpp"
+#include "basalt/core/on_device.hpp"
 #include "basalt/kernels/f16_bits.hpp"
 #include "basalt/log.hpp"
 #include "basalt/platform/memory.hpp"
+#include "basalt/platform/clock.hpp"
+#include "basalt/throw.hpp"
 
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <memory>
 #include <mutex>
+#include <utility>
 #include <stdexcept>
 #include <vector>
+#include <string>
 
 namespace basalt::kernels {
 namespace {
@@ -113,9 +120,6 @@ std::mutex g_mu;
 PleDev g_dev;
 const uint8_t* g_base = nullptr;
 bool g_failed = false;
-bool g_vram = false;   // g_dev.rows is the table's copy in device memory (--ple-io vram)
-int g_vram_card = 0;
-
 // the view's rows fit the device decode
 bool view_fits(const PleHostView& v, std::string& why) {
     if (v.hd > PLE_HEAD_DIM || v.row_bytes > (uint32_t) PLE_ROW_BYTES_MAX || (v.row_bytes & 1) != 0 ||
@@ -126,8 +130,8 @@ bool view_fits(const PleHostView& v, std::string& why) {
     return true;
 }
 
-// g_dev from the view and the device's copy (or view) of the rows: an EXL3 table's codebook and biases go to the device
-cudaError_t set_dev(const PleHostView& v, const PleConsts& consts, const uint8_t* rows) {
+// A device view from the view and the device's copy (or view) of the rows: an EXL3 table's codebook and biases go to the device
+cudaError_t set_dev(PleDev& d, const PleHostView& v, const PleConsts& consts, const uint8_t* rows) {
     float *bias = nullptr, *mul1 = nullptr;
     cudaError_t e = cudaSuccess;
     if (v.fmt == 1) {
@@ -141,48 +145,64 @@ cudaError_t set_dev(const PleHostView& v, const PleConsts& consts, const uint8_t
             return e;
         }
     }
-    g_dev.rows = rows;
-    g_dev.n_rows = v.n_rows;
-    g_dev.row_bytes = v.row_bytes;
-    g_dev.hd = v.hd;
-    g_dev.fmt = v.fmt;
-    g_dev.exl3_k = v.exl3_k;
-    g_dev.bias = bias;
-    g_dev.mul1 = mul1;
-    g_dev.consts = consts;
-    g_base = v.data;
+    d.rows = rows;
+    d.n_rows = v.n_rows;
+    d.row_bytes = v.row_bytes;
+    d.hd = v.hd;
+    d.fmt = v.fmt;
+    d.exl3_k = v.exl3_k;
+    d.bias = bias;
+    d.mul1 = mul1;
+    d.consts = consts;
     return cudaSuccess;
 }
 
 // --ple-io vram's host gathers: a few streams with device buffers, made with the copy so that a gather never allocates
 // once the expert cache has taken the card's free memory.  A prompt read gathers on up to 8 threads at once; a caller
-// past the slots waits for one.  Each slot takes kSlotTokens tokens a pass.
-constexpr size_t kSlotTokens = 1024;
-constexpr int kSlots = 10;
+// past the slots waits for one.  Each slot takes kPleSlotTokens tokens a pass.
 struct VramSlot {
     cudaStream_t stream = nullptr;
-    uint32_t* ids = nullptr;   // kSlotTokens x 16
-    float* out = nullptr;      // kSlotTokens x 16 x hd
+    uint32_t* ids = nullptr;   // kPleSlotTokens x 16
+    float* out = nullptr;      // kPleSlotTokens x 16 x hd
 };
-std::mutex g_slot_mu;
-std::condition_variable g_slot_cv;
-std::vector<VramSlot*> g_free_slots;
+struct VramTable final : PleTable::DeviceGather {
+    int card = -1;
+    PleDev d;
+    uint8_t* storage = nullptr;
+    VramSlot slots[kPleSlots];
+    std::mutex mu;
+    std::condition_variable cv;
+    std::vector<VramSlot*> available;
 
-bool vram_gather(const void* ctx, const uint32_t* rows, size_t n_tokens, float* out, std::string& err) {
-    const PleDev& d = *static_cast<const PleDev*>(ctx);
+    ~VramTable() override {
+        const basalt::core::OnDevice cur(card);
+        for (auto& s : slots) {
+            if (s.stream != nullptr) cudaStreamDestroy(s.stream);
+            if (s.ids != nullptr) cudaFree(s.ids);
+            if (s.out != nullptr) cudaFree(s.out);
+        }
+        if (storage != nullptr) cudaFree(storage);
+        if (d.bias != nullptr) cudaFree(const_cast<float*>(d.bias));
+        if (d.mul1 != nullptr) cudaFree(const_cast<float*>(d.mul1));
+    }
+    const PleDev& view() const override { return d; }
+    bool gather(const uint32_t* rows, size_t n_tokens, float* out, std::string& err) override;
+};
+
+bool VramTable::gather(const uint32_t* rows, size_t n_tokens, float* out, std::string& err) {
     if (n_tokens == 0) return true;
+    const basalt::core::OnDevice cur(card);
+    if (!cur.ok()) { err = "the n-gram table's GPU could not be selected"; return false; }
     VramSlot* s = nullptr;
     {
-        std::unique_lock<std::mutex> lk(g_slot_mu);
-        g_slot_cv.wait(lk, [] { return !g_free_slots.empty(); });
-        s = g_free_slots.back();
-        g_free_slots.pop_back();
+        std::unique_lock<std::mutex> lk(mu);
+        cv.wait(lk, [this] { return !available.empty(); });
+        s = available.back();
+        available.pop_back();
     }
-    int card = -1;
-    cudaGetDevice(&card);
-    cudaError_t e = card == g_vram_card ? cudaSuccess : cudaSetDevice(g_vram_card);
-    for (size_t t0 = 0; e == cudaSuccess && t0 < n_tokens; t0 += kSlotTokens) {
-        const size_t n = std::min(kSlotTokens, n_tokens - t0) * PLE_N_HEADS;
+    cudaError_t e = cudaSuccess;
+    for (size_t t0 = 0; e == cudaSuccess && t0 < n_tokens; t0 += kPleSlotTokens) {
+        const size_t n = std::min(kPleSlotTokens, n_tokens - t0) * PLE_N_HEADS;
         e = cudaMemcpyAsync(s->ids, rows + t0 * PLE_N_HEADS, n * sizeof(uint32_t), cudaMemcpyHostToDevice, s->stream);
         if (e != cudaSuccess) break;
         ple_dev_rows_kernel<<<(unsigned) n, PLE_HEAD_DIM, 0, s->stream>>>(d, s->ids, s->out);
@@ -192,12 +212,12 @@ bool vram_gather(const void* ctx, const uint32_t* rows, size_t n_tokens, float* 
                                 cudaMemcpyDeviceToHost, s->stream);
         if (e == cudaSuccess) e = cudaStreamSynchronize(s->stream);
     }
-    if (card >= 0 && card != g_vram_card) (void) cudaSetDevice(card);
+    if (e != cudaSuccess) (void) cudaStreamSynchronize(s->stream);
     {
-        std::lock_guard<std::mutex> lk(g_slot_mu);
-        g_free_slots.push_back(s);
+        std::lock_guard<std::mutex> lk(mu);
+        available.push_back(s);
     }
-    g_slot_cv.notify_one();
+    cv.notify_one();
     if (e != cudaSuccess) {
         err = std::string("the n-gram rows' gather on the GPU failed: ") + cudaGetErrorString(e);
         return false;
@@ -208,8 +228,8 @@ bool vram_gather(const void* ctx, const uint32_t* rows, size_t n_tokens, float* 
 }  // namespace
 
 const PleDev* ple_dev_get(const PleTable& table, const PleConsts& consts, std::string& why) {
+    if (const auto* copy = table.device_copy()) return copy;
     std::lock_guard<std::mutex> lk(g_mu);
-    if (g_vram) return &g_dev;   // the table's copy on the card
     PleHostView v;
     if (!table.host_view(v)) {
         why = std::string("the table (") + table.format() + (table.mode() == PleIo::Mmap ? ", in memory" : ", read from the SSD") +
@@ -228,7 +248,8 @@ const PleDev* ple_dev_get(const PleTable& table, const PleConsts& consts, std::s
     void* dp = (void*) v.device;
     cudaError_t e = held ? cudaSuccess : cudaHostRegister((void*) b0, b1 - b0, cudaHostRegisterMapped | cudaHostRegisterPortable);
     if (e == cudaSuccess && !held) e = cudaHostGetDevicePointer(&dp, (void*) b0, 0);
-    if (e == cudaSuccess) e = set_dev(v, consts, (const uint8_t*) dp + ((uintptr_t) v.data - b0));
+    if (e == cudaSuccess) e = set_dev(g_dev, v, consts, (const uint8_t*) dp + ((uintptr_t) v.data - b0));
+    if (e == cudaSuccess) g_base = v.data;
     if (e != cudaSuccess) {
         cudaGetLastError();
         g_failed = true;
@@ -246,8 +267,7 @@ const PleDev* ple_dev_get(const PleTable& table, const PleConsts& consts, std::s
 }
 
 bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t keep_free, std::string& why) {
-    std::lock_guard<std::mutex> lk(g_mu);
-    if (g_vram) return true;
+    if (table.device_copy()) return true;
     PleHostView v;
     if (!table.host_view(v)) {
         why = std::string("the table (") + table.format() + ") has no GPU decode";
@@ -256,14 +276,14 @@ bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t kee
     if (!view_fits(v, why)) return false;
     const auto t0 = std::chrono::steady_clock::now();
     const uint64_t bytes = v.n_rows * (uint64_t) v.row_bytes;
-    const uint64_t slot_bytes = (uint64_t) kSlots * kSlotTokens * PLE_N_HEADS * (sizeof(uint32_t) + (uint64_t) v.hd * sizeof(float));
+    const uint64_t slot_bytes = ple_dev_scratch_bytes((uint64_t) v.hd * PLE_N_HEADS);
     size_t free_b = 0, total_b = 0;
-    if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) {
+    if (basalt::core::gpu_mem_info(&free_b, &total_b) != cudaSuccess) {
         cudaGetLastError();
         why = "the card's free memory could not be read";
         return false;
     }
-    if ((uint64_t) free_b < bytes + slot_bytes + keep_free) {
+    if (!ple_dev_fits(free_b, keep_free, bytes, slot_bytes)) {
         char buf[256];
         std::snprintf(buf, sizeof buf, "the card has %.1f GiB free; the %.1f GiB table needs %.1f GiB beside it for the "
                       "experts, the KV and the reserve", (double) free_b / (1ull << 30), (double) bytes / (1ull << 30),
@@ -271,64 +291,46 @@ bool ple_dev_hold_in_vram(PleTable& table, const PleConsts& consts, uint64_t kee
         why = buf;
         return false;
     }
-    uint8_t* dev = nullptr;
-    std::vector<VramSlot*> slots;
-    auto undo = [&](cudaError_t e, const char* what) {
+    auto hold = std::make_unique<VramTable>();
+    auto fail = [&](cudaError_t e, const char* what) {
         cudaGetLastError();
-        for (VramSlot* s : slots) {
-            if (s->stream != nullptr) cudaStreamDestroy(s->stream);
-            if (s->ids != nullptr) cudaFree(s->ids);
-            if (s->out != nullptr) cudaFree(s->out);
-            delete s;
-        }
-        if (dev != nullptr) cudaFree(dev);
         why = std::string(what) + ": " + cudaGetErrorString(e);
         return false;
     };
-    cudaError_t e = cudaMalloc((void**) &dev, bytes);
-    if (e != cudaSuccess) { dev = nullptr; return undo(e, "the table's device memory"); }
+    cudaError_t e = cudaGetDevice(&hold->card);
+    if (e != cudaSuccess) return fail(e, "the table's device");
+    e = cudaMalloc((void**) &hold->storage, bytes);
+    if (e != cudaSuccess) return fail(e, "the table's device memory");
     // the copy reads the mapped file once, in pieces; each piece's pages then leave this process's working set, so
     // they are file cache the system can take back rather than RAM the table holds
     constexpr uint64_t kPiece = 256ull << 20;
     for (uint64_t at = 0; at < bytes && e == cudaSuccess; at += kPiece) {
         const uint64_t n = std::min(kPiece, bytes - at);
-        e = cudaMemcpy(dev + at, v.data + at, (size_t) n, cudaMemcpyHostToDevice);
+        e = cudaMemcpy(hold->storage + at, v.data + at, (size_t) n, cudaMemcpyHostToDevice);
         if (e == cudaSuccess) (void) basalt::platform::drop_mapped_view(v.data, bytes, at, n);
     }
-    if (e != cudaSuccess) return undo(e, "the table's copy to the card");
-    for (int i = 0; i < kSlots && e == cudaSuccess; ++i) {
-        VramSlot* s = new VramSlot;
-        slots.push_back(s);
-        e = cudaStreamCreateWithFlags(&s->stream, cudaStreamNonBlocking);
-        if (e == cudaSuccess) e = cudaMalloc((void**) &s->ids, kSlotTokens * PLE_N_HEADS * sizeof(uint32_t));
-        if (e == cudaSuccess) e = cudaMalloc((void**) &s->out, kSlotTokens * PLE_N_HEADS * (size_t) v.hd * sizeof(float));
+    if (e != cudaSuccess) return fail(e, "the table's copy to the card");
+    for (auto& s : hold->slots) {
+        e = cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking);
+        if (e == cudaSuccess) e = cudaMalloc((void**) &s.ids, kPleSlotTokens * PLE_N_HEADS * sizeof(uint32_t));
+        if (e == cudaSuccess) e = cudaMalloc((void**) &s.out, kPleSlotTokens * PLE_N_HEADS * (size_t) v.hd * sizeof(float));
+        if (e != cudaSuccess) return fail(e, "the gather's buffers");
+        hold->available.push_back(&s);
     }
-    if (e != cudaSuccess) return undo(e, "the gather's buffers");
-    e = set_dev(v, consts, dev);
-    if (e != cudaSuccess) return undo(e, "the table's decode constants");
-    cudaGetDevice(&g_vram_card);
-    {
-        std::lock_guard<std::mutex> sl(g_slot_mu);
-        g_free_slots = slots;
-    }
-    g_vram = true;
-    table.set_device_gather(&vram_gather, &g_dev);
+    e = set_dev(hold->d, v, consts, hold->storage);
+    if (e != cudaSuccess) return fail(e, "the table's decode constants");
+    table.set_device_gather(std::move(hold));
     basalt::log::info("basalt ple", "the %.1f GiB n-gram table is held in VRAM (copied in %.1f s): its rows are decoded on "
                       "the GPU and it takes no RAM", (double) bytes / (1ull << 30),
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     return true;
 }
 
-bool ple_dev_in_vram() {
-    std::lock_guard<std::mutex> lk(g_mu);
-    return g_vram;
-}
-
 void ple_dev_gather(const PleDev& d, const int32_t* tokens, const int32_t* prev2, int T, float* out, void* stream) {
-    if (T < 1 || d.rows == nullptr) throw std::invalid_argument("ple_dev_gather: no table or no tokens");
+    if (T < 1 || d.rows == nullptr) basalt::throw_invalid("ple_dev_gather: no table or no tokens");
     ple_dev_gather_kernel<<<dim3(PLE_N_HEADS, (unsigned) T), PLE_HEAD_DIM, 0, (cudaStream_t) stream>>>(d, tokens, prev2, out);
     const cudaError_t e = cudaGetLastError();
-    if (e != cudaSuccess) throw std::runtime_error(std::string("ple_dev_gather: ") + cudaGetErrorString(e));
+    if (e != cudaSuccess) basalt::throw_runtime("ple_dev_gather: %s", cudaGetErrorString(e));
 }
 
 }  // namespace basalt::kernels

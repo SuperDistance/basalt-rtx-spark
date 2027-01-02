@@ -1,0 +1,714 @@
+[
+  {
+    "arm": "01-U1",
+    "revision": "09a63c28966a905ba28752d74fd99a7ce970c961",
+    "engine": {
+      "version": "v0.12.0",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "fa16817a73612438a38b73f15d795d0e8e79e29891e88dab2d5bb7b4861f6534",
+      "bench_sha256": "195a622a6f5565248eea1920ee1bd8e8b8e393f7d2e34d75183d67d4fafd93c8"
+    },
+    "mode": "bench",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "command": [
+      "<engine>\\bin\\basalt-bench.exe",
+      "--model",
+      "<models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--gpu",
+      "0",
+      "--fixtures",
+      "<repo>\\data\\bench",
+      "--logs",
+      "<arm>\\logs",
+      "-o",
+      "json",
+      "-t",
+      "conv,struct,prose",
+      "-p",
+      "8192,16384,65536",
+      "--seed",
+      "1",
+      "--spec",
+      "8",
+      "--",
+      "--kv",
+      "int8",
+      "--max-context",
+      "67584",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct",
+      "--adapt-swaps",
+      "0"
+    ],
+    "started": "2027-01-01T13:45:51.586-08:00",
+    "finished": "2027-01-01T13:46:54.132-08:00",
+    "wall_s": 62.546,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 13:45:51.556",
+      "P8",
+      "520",
+      "0.99",
+      "[N/A]",
+      "40.24",
+      "3",
+      "0x0000000000000400",
+      "763"
+    ],
+    "ac": {
+      "samples": 63,
+      "on_ac": 63,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 98,
+      "battery_high_pct": 99
+    },
+    "busy": {
+      "busy_n": 51,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 38.37,
+        "mean": 50.187,
+        "median": 48.97,
+        "high": 66.14
+      },
+      "clock_MHz": {
+        "low": 2015.0,
+        "mean": 2310.647,
+        "median": 2346.0,
+        "high": 2450.0
+      },
+      "temp_C": {
+        "low": 58.36,
+        "mean": 72.092,
+        "median": 74.51,
+        "high": 77.39
+      },
+      "gpu_peak_MiB": 24270.0,
+      "sensor_counts": {
+        "power_W": 51,
+        "clock_MHz": 51,
+        "temp_C": 51
+      },
+      "rails_n": 49,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.892,
+          "mean": 5.38,
+          "median": 3.365,
+          "high": 55.33
+        },
+        "gpu_w": {
+          "low": 44.887,
+          "mean": 50.98,
+          "median": 48.958,
+          "high": 68.981
+        },
+        "npu_w": {
+          "low": 0.529,
+          "mean": 0.858,
+          "median": 0.882,
+          "high": 1.147
+        }
+      },
+      "component_counts": {
+        "cpu_w": 49,
+        "gpu_w": 49,
+        "npu_w": 49
+      },
+      "combined_n": 49,
+      "combined_W": {
+        "low": 48.567,
+        "mean": 57.218,
+        "median": 54.122,
+        "high": 124.932
+      }
+    },
+    "log_lines": [
+      "basalt: gpu 0 is integrated: cudaMemGetInfo 112101 MiB free of 112301 MiB; host RAM 32857 MiB available of 47547 MiB; --vram-reserve-mib unset (the model's default)",
+      "basalt generate: the SSD is kept awake while rows are read: one page of the table after 40 ms without a read, until 60 s after the last request ",
+      "basalt generate: PLE on, table 160003584 rows of <models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "basalt generate: 1 slots: 0.06 GiB of KV cache and state per slot (67584 tokens), 0.06 GiB in all; the slots beyond the solo one take 0.00 GiB of VRAM on CUDA0 that the expert cache would otherwise hold",
+      "basalt dflash2: selector rows of 40282 listed tokens on the device, the whole codebooks in 242.5 MiB of pinned host memory",
+      "basalt dflash2: lane 0: 8 tap rows (8 scratch, device taps), 2.0 MiB on the device",
+      "basalt dflash2: lane 1: 2048 tap rows (256 scratch, mapped host taps), 15.5 MiB on the device",
+      "basalt generate: elastic KV: 4096 cells backed per session, the other 0.72 GiB of KV are the expert cache's last 435 slots until a request needs them",
+      "basalt generate: expert cache 10240 slots, 16.88 GiB of VRAM; policy is PROFILE, ranked by routing frequency, no eviction.",
+      "basalt generate: token graph hit path: 10240 resident experts, decided on the device",
+      "basalt verify: window up to 8 tokens, 114.6 MiB of device buffers (100% VRAM resident: zero-doorbell graph)",
+      "basalt dflash2: draft head over 40282 listed tokens and 1024 context rows (2-bit screen)",
+      "basalt batch: a read keeps its buffers in 0.31 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 16588 cells backed (+146 MiB), the expert cache 10240 -> 10240 slots, in 20.4 ms",
+      "basalt batch: a read keeps its buffers in 2.71 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 16588 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 16.2 ms",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 7.5 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 8600 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 5.0 ms",
+      "basalt serve: elastic KV: about 67584 cells fit in the 1 session (67584 at full context) before the expert cache reaches its 314-slot floor",
+      "basalt dflash2: captured session 0's draft graph (81 nodes, 78 PDL)",
+      "basalt serve: prompt 38 tokens = 0 reused + 38 read in 85 ms (444.5 tok/s), net read in 85 ms (445.5 tok/s), 1041 generated in 7000 ms (148.7 tok/s), drafts accepted 650 of 1096, 1 checkpoints",
+      "basalt batch: a read keeps its buffers in 0.31 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 8184 cells backed (+46 MiB), the expert cache 10240 -> 10240 slots, in 8.2 ms",
+      "basalt serve: prompt 98 tokens = 0 reused + 98 read in 138 ms (709.5 tok/s), net read in 130 ms (755.0 tok/s), 7230 generated in 22359 ms (323.4 tok/s), drafts accepted 6250 of 6747, 1 checkpoints",
+      "basalt serve: elastic KV: 8184 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 5.9 ms",
+      "basalt serve: prompt 19 tokens = 0 reused + 19 read in 66 ms (290.0 tok/s), net read in 42 ms (449.0 tok/s), 875 generated in 7510 ms (116.5 tok/s), drafts accepted 419 of 853, 1 checkpoints",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 7.9 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt serve: prompt 8353 tokens = 0 reused + 8353 read in 1464 ms (5707.6 tok/s), net read in 1452 ms (5751.7 tok/s), 1 generated in 32 ms (31.1 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "basalt serve: elastic KV: 17200 cells backed (+100 MiB), the expert cache 10240 -> 10240 slots, in 11.8 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt serve: prompt 16676 tokens = 0 reused + 16676 read in 2147 ms (7768.4 tok/s), net read in 2133 ms (7819.0 tok/s), 32 generated in 256 ms (124.9 tok/s), drafts accepted 19 of 30, 1 checkpoints",
+      "basalt serve: elastic KV: 66764 cells backed (+572 MiB), the expert cache 10240 -> 10240 slots, in 84.3 ms",
+      "basalt batch: a read keeps its buffers in 2.17 GiB of memory of its own and lends no cache slot",
+      "basalt serve: prompt 66617 tokens = 0 reused + 66617 read in 8756 ms (7607.7 tok/s), net read in 8725 ms (7635.6 tok/s), 1 generated in 31 ms (31.9 tok/s), drafts accepted 0 of 0, 1 checkpoints"
+    ],
+    "result_file": "01-U1.json"
+  },
+  {
+    "arm": "02-T1",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "engine": {
+      "version": "v0.12.0 (ef50968b33)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "bench_sha256": "14319dcedb1b14d4d835411a6c3bf3460710ba7b484a3cf86292732113e3c4b7"
+    },
+    "mode": "bench",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "command": [
+      "<engine>\\bin\\basalt-bench.exe",
+      "--model",
+      "<models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--gpu",
+      "0",
+      "--fixtures",
+      "<repo>\\data\\bench",
+      "--logs",
+      "<arm>\\logs",
+      "-o",
+      "json",
+      "-t",
+      "conv,struct,prose",
+      "-p",
+      "8192,16384,65536",
+      "--seed",
+      "1",
+      "--spec",
+      "8",
+      "--",
+      "--kv",
+      "int8",
+      "--max-context",
+      "67584",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct",
+      "--adapt-swaps",
+      "0"
+    ],
+    "started": "2027-01-01T13:48:55.891-08:00",
+    "finished": "2027-01-01T13:49:58.411-08:00",
+    "wall_s": 62.521,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 13:48:55.847",
+      "P8",
+      "578",
+      "1.09",
+      "[N/A]",
+      "44.74",
+      "2",
+      "0x0000000000000400",
+      "763"
+    ],
+    "ac": {
+      "samples": 63,
+      "on_ac": 63,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 99
+    },
+    "busy": {
+      "busy_n": 47,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 43.04,
+        "mean": 52.188,
+        "median": 50.97,
+        "high": 67.51
+      },
+      "clock_MHz": {
+        "low": 2060.0,
+        "mean": 2281.298,
+        "median": 2262.0,
+        "high": 2431.0
+      },
+      "temp_C": {
+        "low": 64.45,
+        "mean": 78.05,
+        "median": 80.75,
+        "high": 85.75
+      },
+      "gpu_peak_MiB": 24258.0,
+      "sensor_counts": {
+        "power_W": 47,
+        "clock_MHz": 47,
+        "temp_C": 47
+      },
+      "rails_n": 52,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.667,
+          "mean": 5.179,
+          "median": 4.272,
+          "high": 34.846
+        },
+        "gpu_w": {
+          "low": 5.522,
+          "mean": 52.414,
+          "median": 51.4015,
+          "high": 75.371
+        },
+        "npu_w": {
+          "low": 0.617,
+          "mean": 0.923,
+          "median": 0.97,
+          "high": 1.147
+        }
+      },
+      "component_counts": {
+        "cpu_w": 52,
+        "gpu_w": 52,
+        "npu_w": 52
+      },
+      "combined_n": 52,
+      "combined_W": {
+        "low": 16.947,
+        "mean": 58.516,
+        "median": 57.2795,
+        "high": 108.88799999999999
+      }
+    },
+    "log_lines": [
+      "basalt: gpu 0 is integrated: cudaMemGetInfo 112101 MiB free of 112301 MiB; host RAM 32787 MiB available of 47547 MiB; --vram-reserve-mib unset (the model's default)",
+      "basalt ple: table read from its own copy <models>\\Qwen4-35B-A3B-NVFP4.basalt.ple",
+      "basalt generate: the SSD is kept awake while rows are read: one page of the table after 40 ms without a read, until 60 s after the last request ",
+      "basalt generate: PLE on, table 160003584 rows of <models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "basalt generate: 1 slots: 0.06 GiB of KV cache and state per slot (67584 tokens), 0.06 GiB in all; the slots beyond the solo one take 0.00 GiB of VRAM on CUDA0 that the expert cache would otherwise hold",
+      "basalt dflash2: selector rows of 40282 listed tokens on the device, the whole codebooks in 242.5 MiB of pinned host memory",
+      "basalt dflash2: lane 0: 8 tap rows (8 scratch, device taps), 2.0 MiB on the device",
+      "basalt dflash2: lane 1: 2048 tap rows (256 scratch, mapped host taps), 15.5 MiB on the device",
+      "basalt generate: elastic KV: 4096 cells backed per session, the other 0.72 GiB of KV are the expert cache's last 435 slots until a request needs them",
+      "basalt generate: expert cache 10240 slots, 16.88 GiB of VRAM; policy is PROFILE, ranked by routing frequency, no eviction.",
+      "basalt generate: token graph hit path: 10240 resident experts, decided on the device",
+      "basalt verify: window up to 8 tokens, 114.6 MiB of device buffers (100% VRAM resident: zero-doorbell graph)",
+      "basalt dflash2: draft head over 40282 listed tokens and 1024 context rows (2-bit screen)",
+      "basalt batch: a read keeps its buffers in 0.33 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 65 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 3367 resident groups, 0 CPU experts, 1 chunks in 226 ms",
+      "basalt serve: elastic KV: 16588 cells backed (+146 MiB), the expert cache 10240 -> 10240 slots, in 21.1 ms",
+      "basalt batch: a read keeps its buffers in 2.71 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 10240 resident groups, 0 CPU experts, 1 chunks in 2725 ms",
+      "basalt serve: elastic KV: 16588 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 15.0 ms",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 7.5 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 10240 resident groups, 0 CPU experts, 1 chunks in 1057 ms",
+      "basalt serve: elastic KV: 8600 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 4.0 ms",
+      "basalt serve: elastic KV: about 67584 cells fit in the 1 session (67584 at full context) before the expert cache reaches its 522-slot floor",
+      "basalt dflash2: captured session 0's draft graph (81 nodes, 78 PDL)",
+      "basalt serve: prompt 38 tokens = 0 reused + 38 read in 85 ms (447.6 tok/s), net read in 85 ms (449.4 tok/s), 1041 generated in 6977 ms (149.2 tok/s), drafts accepted 650 of 1096, 1 checkpoints",
+      "basalt batch: a read keeps its buffers in 0.33 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 4902 resident groups, 0 CPU experts, 1 chunks in 100 ms",
+      "basalt serve: elastic KV: 8184 cells backed (+46 MiB), the expert cache 10240 -> 10240 slots, in 8.5 ms",
+      "basalt serve: prompt 98 tokens = 0 reused + 98 read in 109 ms (900.7 tok/s), net read in 102 ms (956.1 tok/s), 7230 generated in 22673 ms (318.9 tok/s), drafts accepted 6250 of 6731, 1 checkpoints",
+      "basalt serve: elastic KV: 8184 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 5.9 ms",
+      "basalt serve: prompt 19 tokens = 0 reused + 19 read in 65 ms (293.8 tok/s), net read in 42 ms (457.6 tok/s), 875 generated in 7491 ms (116.8 tok/s), drafts accepted 419 of 855, 1 checkpoints",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 10.7 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 8346 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 10240 resident groups, 0 CPU experts, 1 chunks in 1259 ms",
+      "basalt serve: prompt 8353 tokens = 0 reused + 8353 read in 1294 ms (6455.2 tok/s), net read in 1283 ms (6508.7 tok/s), 1 generated in 36 ms (27.7 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "basalt serve: elastic KV: 17200 cells backed (+100 MiB), the expert cache 10240 -> 10240 slots, in 33.8 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 16669 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 20480 resident groups, 0 CPU experts, 2 chunks in 2120 ms",
+      "basalt serve: prompt 16676 tokens = 0 reused + 16676 read in 2164 ms (7707.2 tok/s), net read in 2145 ms (7774.4 tok/s), 32 generated in 261 ms (122.8 tok/s), drafts accepted 19 of 30, 1 checkpoints",
+      "basalt serve: elastic KV: 66764 cells backed (+572 MiB), the expert cache 10240 -> 10240 slots, in 102.0 ms",
+      "basalt batch: a read keeps its buffers in 2.17 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 66610 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 51200 resident groups, 0 CPU experts, 5 chunks in 8791 ms",
+      "basalt serve: prompt 66617 tokens = 0 reused + 66617 read in 8871 ms (7509.7 tok/s), net read in 8824 ms (7549.9 tok/s), 1 generated in 34 ms (29.7 tok/s), drafts accepted 0 of 0, 1 checkpoints"
+    ],
+    "result_file": "02-T1.json"
+  },
+  {
+    "arm": "03-T2",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "engine": {
+      "version": "v0.12.0 (ef50968b33)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "bench_sha256": "14319dcedb1b14d4d835411a6c3bf3460710ba7b484a3cf86292732113e3c4b7"
+    },
+    "mode": "bench",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "command": [
+      "<engine>\\bin\\basalt-bench.exe",
+      "--model",
+      "<models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--gpu",
+      "0",
+      "--fixtures",
+      "<repo>\\data\\bench",
+      "--logs",
+      "<arm>\\logs",
+      "-o",
+      "json",
+      "-t",
+      "conv,struct,prose",
+      "-p",
+      "8192,16384,65536",
+      "--seed",
+      "1",
+      "--spec",
+      "8",
+      "--",
+      "--kv",
+      "int8",
+      "--max-context",
+      "67584",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct",
+      "--adapt-swaps",
+      "0"
+    ],
+    "started": "2027-01-01T13:52:00.209-08:00",
+    "finished": "2027-01-01T13:53:02.694-08:00",
+    "wall_s": 62.485,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 13:52:00.154",
+      "P8",
+      "546",
+      "1.00",
+      "[N/A]",
+      "41.50",
+      "3",
+      "0x0000000000000400",
+      "763"
+    ],
+    "ac": {
+      "samples": 63,
+      "on_ac": 63,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 100
+    },
+    "busy": {
+      "busy_n": 50,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 43.58,
+        "mean": 52.693,
+        "median": 50.709999999999994,
+        "high": 71.57
+      },
+      "clock_MHz": {
+        "low": 1332.0,
+        "mean": 2266.64,
+        "median": 2275.0,
+        "high": 2424.0
+      },
+      "temp_C": {
+        "low": 59.59,
+        "mean": 73.164,
+        "median": 75.055,
+        "high": 79.19
+      },
+      "gpu_peak_MiB": 24251.0,
+      "sensor_counts": {
+        "power_W": 50,
+        "clock_MHz": 50,
+        "temp_C": 50
+      },
+      "rails_n": 53,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.946,
+          "mean": 5.578,
+          "median": 3.815,
+          "high": 41.943
+        },
+        "gpu_w": {
+          "low": 12.32,
+          "mean": 53.003,
+          "median": 50.554,
+          "high": 74.527
+        },
+        "npu_w": {
+          "low": 0.617,
+          "mean": 0.865,
+          "median": 0.882,
+          "high": 1.058
+        }
+      },
+      "component_counts": {
+        "cpu_w": 53,
+        "gpu_w": 53,
+        "npu_w": 53
+      },
+      "combined_n": 53,
+      "combined_W": {
+        "low": 28.014,
+        "mean": 59.446,
+        "median": 57.134,
+        "high": 110.11099999999999
+      }
+    },
+    "log_lines": [
+      "basalt: gpu 0 is integrated: cudaMemGetInfo 112101 MiB free of 112301 MiB; host RAM 32948 MiB available of 47547 MiB; --vram-reserve-mib unset (the model's default)",
+      "basalt ple: table read from its own copy <models>\\Qwen4-35B-A3B-NVFP4.basalt.ple",
+      "basalt generate: the SSD is kept awake while rows are read: one page of the table after 40 ms without a read, until 60 s after the last request ",
+      "basalt generate: PLE on, table 160003584 rows of <models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "basalt generate: 1 slots: 0.06 GiB of KV cache and state per slot (67584 tokens), 0.06 GiB in all; the slots beyond the solo one take 0.00 GiB of VRAM on CUDA0 that the expert cache would otherwise hold",
+      "basalt dflash2: selector rows of 40282 listed tokens on the device, the whole codebooks in 242.5 MiB of pinned host memory",
+      "basalt dflash2: lane 0: 8 tap rows (8 scratch, device taps), 2.0 MiB on the device",
+      "basalt dflash2: lane 1: 2048 tap rows (256 scratch, mapped host taps), 15.5 MiB on the device",
+      "basalt generate: elastic KV: 4096 cells backed per session, the other 0.72 GiB of KV are the expert cache's last 435 slots until a request needs them",
+      "basalt generate: expert cache 10240 slots, 16.88 GiB of VRAM; policy is PROFILE, ranked by routing frequency, no eviction.",
+      "basalt generate: token graph hit path: 10240 resident experts, decided on the device",
+      "basalt verify: window up to 8 tokens, 114.6 MiB of device buffers (100% VRAM resident: zero-doorbell graph)",
+      "basalt dflash2: draft head over 40282 listed tokens and 1024 context rows (2-bit screen)",
+      "basalt batch: a read keeps its buffers in 0.33 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 65 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 3367 resident groups, 0 CPU experts, 1 chunks in 126 ms",
+      "basalt serve: elastic KV: 16588 cells backed (+146 MiB), the expert cache 10240 -> 10240 slots, in 13.9 ms",
+      "basalt batch: a read keeps its buffers in 2.71 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 10240 resident groups, 0 CPU experts, 1 chunks in 2631 ms",
+      "basalt serve: elastic KV: 16588 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 13.0 ms",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 8.0 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 10240 resident groups, 0 CPU experts, 1 chunks in 1081 ms",
+      "basalt serve: elastic KV: 8600 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 5.9 ms",
+      "basalt serve: elastic KV: about 67584 cells fit in the 1 session (67584 at full context) before the expert cache reaches its 522-slot floor",
+      "basalt dflash2: captured session 0's draft graph (81 nodes, 78 PDL)",
+      "basalt serve: prompt 38 tokens = 0 reused + 38 read in 89 ms (424.9 tok/s), net read in 89 ms (425.8 tok/s), 1041 generated in 7034 ms (148.0 tok/s), drafts accepted 650 of 1096, 1 checkpoints",
+      "basalt batch: a read keeps its buffers in 0.33 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 4902 resident groups, 0 CPU experts, 1 chunks in 108 ms",
+      "basalt serve: elastic KV: 8184 cells backed (+46 MiB), the expert cache 10240 -> 10240 slots, in 6.8 ms",
+      "basalt serve: prompt 98 tokens = 0 reused + 98 read in 119 ms (824.4 tok/s), net read in 111 ms (881.2 tok/s), 7230 generated in 22762 ms (317.6 tok/s), drafts accepted 6250 of 6731, 1 checkpoints",
+      "basalt serve: elastic KV: 8184 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 6.3 ms",
+      "basalt serve: prompt 19 tokens = 0 reused + 19 read in 74 ms (257.8 tok/s), net read in 45 ms (418.1 tok/s), 875 generated in 7654 ms (114.3 tok/s), drafts accepted 419 of 855, 1 checkpoints",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 9.6 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 8346 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 10240 resident groups, 0 CPU experts, 1 chunks in 1333 ms",
+      "basalt serve: prompt 8353 tokens = 0 reused + 8353 read in 1365 ms (6118.7 tok/s), net read in 1352 ms (6176.8 tok/s), 1 generated in 32 ms (30.8 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "basalt serve: elastic KV: 17200 cells backed (+100 MiB), the expert cache 10240 -> 10240 slots, in 11.1 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 16669 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 20480 resident groups, 0 CPU experts, 2 chunks in 2021 ms",
+      "basalt serve: prompt 16676 tokens = 0 reused + 16676 read in 2058 ms (8104.8 tok/s), net read in 2042 ms (8166.8 tok/s), 32 generated in 260 ms (123.3 tok/s), drafts accepted 19 of 30, 1 checkpoints",
+      "basalt serve: elastic KV: 66764 cells backed (+572 MiB), the expert cache 10240 -> 10240 slots, in 82.6 ms",
+      "basalt batch: a read keeps its buffers in 2.17 GiB of memory of its own and lends no cache slot",
+      "basalt prefill: direct RAM expert groups for 66610 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 51200 resident groups, 0 CPU experts, 5 chunks in 8656 ms",
+      "basalt serve: prompt 66617 tokens = 0 reused + 66617 read in 8725 ms (7635.5 tok/s), net read in 8688 ms (7667.3 tok/s), 1 generated in 33 ms (30.3 tok/s), drafts accepted 0 of 0, 1 checkpoints"
+    ],
+    "result_file": "03-T2.json"
+  },
+  {
+    "arm": "04-U2",
+    "revision": "09a63c28966a905ba28752d74fd99a7ce970c961",
+    "engine": {
+      "version": "v0.12.0",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "fa16817a73612438a38b73f15d795d0e8e79e29891e88dab2d5bb7b4861f6534",
+      "bench_sha256": "195a622a6f5565248eea1920ee1bd8e8b8e393f7d2e34d75183d67d4fafd93c8"
+    },
+    "mode": "bench",
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "command": [
+      "<engine>\\bin\\basalt-bench.exe",
+      "--model",
+      "<models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--gpu",
+      "0",
+      "--fixtures",
+      "<repo>\\data\\bench",
+      "--logs",
+      "<arm>\\logs",
+      "-o",
+      "json",
+      "-t",
+      "conv,struct,prose",
+      "-p",
+      "8192,16384,65536",
+      "--seed",
+      "1",
+      "--spec",
+      "8",
+      "--",
+      "--kv",
+      "int8",
+      "--max-context",
+      "67584",
+      "--expert-cache",
+      "10240",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct",
+      "--adapt-swaps",
+      "0"
+    ],
+    "started": "2027-01-01T13:55:04.404-08:00",
+    "finished": "2027-01-01T13:56:07.833-08:00",
+    "wall_s": 63.428,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 13:55:04.360",
+      "P8",
+      "513",
+      "1.00",
+      "[N/A]",
+      "43.59",
+      "4",
+      "0x0000000000000400",
+      "763"
+    ],
+    "ac": {
+      "samples": 63,
+      "on_ac": 63,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 99
+    },
+    "busy": {
+      "busy_n": 52,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 26.75,
+        "mean": 52.603,
+        "median": 52.015,
+        "high": 73.57
+      },
+      "clock_MHz": {
+        "low": 1709.0,
+        "mean": 2276.75,
+        "median": 2281.0,
+        "high": 2424.0
+      },
+      "temp_C": {
+        "low": 61.59,
+        "mean": 76.394,
+        "median": 79.585,
+        "high": 83.69
+      },
+      "gpu_peak_MiB": 24264.0,
+      "sensor_counts": {
+        "power_W": 52,
+        "clock_MHz": 52,
+        "temp_C": 52
+      },
+      "rails_n": 53,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.624,
+          "mean": 5.598,
+          "median": 3.704,
+          "high": 56.008
+        },
+        "gpu_w": {
+          "low": 8.307,
+          "mean": 53.786,
+          "median": 52.027,
+          "high": 74.681
+        },
+        "npu_w": {
+          "low": 0.529,
+          "mean": 0.897,
+          "median": 0.882,
+          "high": 1.323
+        }
+      },
+      "component_counts": {
+        "cpu_w": 53,
+        "gpu_w": 53,
+        "npu_w": 53
+      },
+      "combined_n": 53,
+      "combined_W": {
+        "low": 19.637,
+        "mean": 60.281,
+        "median": 57.648,
+        "high": 131.218
+      }
+    },
+    "log_lines": [
+      "basalt: gpu 0 is integrated: cudaMemGetInfo 112101 MiB free of 112301 MiB; host RAM 32936 MiB available of 47547 MiB; --vram-reserve-mib unset (the model's default)",
+      "basalt generate: the SSD is kept awake while rows are read: one page of the table after 40 ms without a read, until 60 s after the last request ",
+      "basalt generate: PLE on, table 160003584 rows of <models>\\Qwen4-35B-A3B-NVFP4.basalt",
+      "basalt generate: 1 slots: 0.06 GiB of KV cache and state per slot (67584 tokens), 0.06 GiB in all; the slots beyond the solo one take 0.00 GiB of VRAM on CUDA0 that the expert cache would otherwise hold",
+      "basalt dflash2: selector rows of 40282 listed tokens on the device, the whole codebooks in 242.5 MiB of pinned host memory",
+      "basalt dflash2: lane 0: 8 tap rows (8 scratch, device taps), 2.0 MiB on the device",
+      "basalt dflash2: lane 1: 2048 tap rows (256 scratch, mapped host taps), 15.5 MiB on the device",
+      "basalt generate: elastic KV: 4096 cells backed per session, the other 0.72 GiB of KV are the expert cache's last 435 slots until a request needs them",
+      "basalt generate: expert cache 10240 slots, 16.88 GiB of VRAM; policy is PROFILE, ranked by routing frequency, no eviction.",
+      "basalt generate: token graph hit path: 10240 resident experts, decided on the device",
+      "basalt verify: window up to 8 tokens, 114.6 MiB of device buffers (100% VRAM resident: zero-doorbell graph)",
+      "basalt dflash2: draft head over 40282 listed tokens and 1024 context rows (2-bit screen)",
+      "basalt batch: a read keeps its buffers in 0.31 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 16588 cells backed (+146 MiB), the expert cache 10240 -> 10240 slots, in 17.6 ms",
+      "basalt batch: a read keeps its buffers in 2.71 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 16588 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 16.9 ms",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 7.4 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 8600 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 4.6 ms",
+      "basalt serve: elastic KV: about 67584 cells fit in the 1 session (67584 at full context) before the expert cache reaches its 314-slot floor",
+      "basalt dflash2: captured session 0's draft graph (81 nodes, 78 PDL)",
+      "basalt serve: prompt 38 tokens = 0 reused + 38 read in 89 ms (427.3 tok/s), net read in 89 ms (428.1 tok/s), 1041 generated in 7016 ms (148.4 tok/s), drafts accepted 650 of 1096, 1 checkpoints",
+      "basalt batch: a read keeps its buffers in 0.31 GiB of memory of its own and lends no cache slot",
+      "basalt serve: elastic KV: 8184 cells backed (+46 MiB), the expert cache 10240 -> 10240 slots, in 7.7 ms",
+      "basalt serve: prompt 98 tokens = 0 reused + 98 read in 129 ms (759.7 tok/s), net read in 123 ms (797.0 tok/s), 7230 generated in 22605 ms (319.8 tok/s), drafts accepted 6250 of 6747, 1 checkpoints",
+      "basalt serve: elastic KV: 8184 -> 4096 cells backed, the expert cache 10240 -> 10240 slots, in 5.9 ms",
+      "basalt serve: prompt 19 tokens = 0 reused + 19 read in 74 ms (255.1 tok/s), net read in 42 ms (448.6 tok/s), 875 generated in 7710 ms (113.5 tok/s), drafts accepted 419 of 853, 1 checkpoints",
+      "basalt serve: elastic KV: 8600 cells backed (+52 MiB), the expert cache 10240 -> 10240 slots, in 9.8 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt serve: prompt 8353 tokens = 0 reused + 8353 read in 1584 ms (5272.7 tok/s), net read in 1569 ms (5322.8 tok/s), 1 generated in 33 ms (30.1 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "basalt serve: elastic KV: 17200 cells backed (+100 MiB), the expert cache 10240 -> 10240 slots, in 17.4 ms",
+      "basalt batch: a read keeps its buffers in 1.60 GiB of memory of its own and lends no cache slot",
+      "basalt serve: prompt 16676 tokens = 0 reused + 16676 read in 2099 ms (7943.2 tok/s), net read in 2077 ms (8029.7 tok/s), 32 generated in 260 ms (123.2 tok/s), drafts accepted 19 of 30, 1 checkpoints",
+      "basalt serve: elastic KV: 66764 cells backed (+572 MiB), the expert cache 10240 -> 10240 slots, in 99.0 ms",
+      "basalt batch: a read keeps its buffers in 2.17 GiB of memory of its own and lends no cache slot",
+      "basalt serve: prompt 66617 tokens = 0 reused + 66617 read in 8854 ms (7523.8 tok/s), net read in 8809 ms (7562.6 tok/s), 1 generated in 34 ms (29.7 tok/s), drafts accepted 0 of 0, 1 checkpoints"
+    ],
+    "result_file": "04-U2.json"
+  }
+]

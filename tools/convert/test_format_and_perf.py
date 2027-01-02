@@ -147,6 +147,79 @@ def _ref_q6_k(x: np.ndarray) -> bytes:
     return out.tobytes()
 
 
+def _ref_q5_k(x: np.ndarray) -> bytes:
+    """ggml's quantize_row_q5_K_ref, one value at a time in float32 (codes 0 where the stored scale is 0)."""
+    f, out = np.float32, bytearray()
+
+    def code(v):
+        return min(31, max(0, int(np.rint(v))))
+
+    def fit(g):
+        """(scale, -min) of one 32-value group."""
+        sq = f(0)
+        for v in g:
+            sq += v * v
+        w = [np.sqrt(sq / f(32)) + abs(v) for v in g]
+        low, high = min(f(0), g.min()), g.max()
+        if high == low:
+            return f(0), -low
+        sum_w = sum_x = f(0)
+        for wi, v in zip(w, g):
+            sum_w += wi
+            sum_x += wi * v
+
+        def error(codes, scale, m):
+            e = f(0)
+            for c, wi, v in zip(codes, w, g):
+                diff = scale * f(c) + m - v
+                e += wi * (diff * diff)
+            return e
+
+        inv = f(31) / (high - low)
+        scale = f(1) / inv
+        best = error([code(inv * (v - low)) for v in g], scale, low)
+        for step in range(16):
+            inv = (f(-0.5) + f(0.1) * f(step) + f(31)) / (high - low)
+            codes = [code(inv * (v - low)) for v in g]
+            sl = sl2 = sxl = f(0)
+            for c, wi, v in zip(codes, w, g):
+                sl += wi * f(c)
+                sl2 += wi * f(c) * f(c)
+                sxl += wi * f(c) * v
+            det = sum_w * sl2 - sl * sl
+            if det > 0:
+                s, m = (sum_w * sxl - sum_x * sl) / det, (sl2 * sum_x - sl * sxl) / det
+                if m > 0:
+                    s, m = sxl / sl2, f(0)
+                e = error(codes, s, m)
+                if e < best:
+                    best, scale, low = e, s, m
+        return scale, -low
+
+    for b in np.asarray(x, np.float32).reshape(-1, 256):
+        stored = []
+        for vals in zip(*(fit(g) for g in b.reshape(8, 32))):
+            top = max(f(0), *vals)
+            inv = f(63) / top if top > 0 else f(0)
+            stored.append((np.float16(top / f(63)), [min(63, int(np.rint(inv * v))) for v in vals]))
+        (d, ls), (dm, lm) = stored
+        scales, qh, ql = bytearray(12), bytearray(32), bytearray(128)
+        for j in range(8):
+            if j < 4:
+                scales[j], scales[j + 4] = ls[j], lm[j]
+            else:
+                scales[j + 4] = (ls[j] & 15) | ((lm[j] & 15) << 4)
+                scales[j - 4] |= (ls[j] >> 4) << 6
+                scales[j] |= (lm[j] >> 4) << 6
+            scale, m = f(d) * f(ls[j]), f(dm) * f(lm[j])
+            for i, v in enumerate(b[32 * j:32 * j + 32]):
+                q = code((v + m) / scale) if scale else 0
+                ql[32 * (j // 2) + i] |= (q & 15) << (4 * (j % 2))
+                qh[i] |= (q >> 4) << j
+        out += d.tobytes() + dm.tobytes() + scales + qh + ql
+    return bytes(out)
+
+
 def _ref_nvfp4_rows(codes: np.ndarray, scales: np.ndarray) -> np.ndarray:
     rows, cols = codes.shape[0], codes.shape[1] * 2
     v = np.empty((rows, cols), np.uint8)
@@ -323,6 +396,81 @@ class BitExactPerfParityTest(unittest.TestCase):
         self.assertEqual(S.q8_0(x), _ref_q8_0(x))
         self.assertEqual(S.q8_0(np.empty(0, dtype=np.float32)), b"")
 
+        # Chunk boundaries, tails, all-zero, mixed-zero, non-contiguous, read-only, and non-f32 inputs
+        for nb in (0, 1, 17, 1023, 1024, 1025, 2049):
+            sub = x[:nb]
+            self.assertEqual(S.q8_0(sub), _ref_q8_0(sub))
+        self.assertEqual(S.q8_0(np.zeros((1025, 32), dtype=np.float32)),
+                         _ref_q8_0(np.zeros((1025, 32), dtype=np.float32)))
+        self.assertEqual(S.q8_0(np.full((1025, 32), np.float32(-0.0), dtype=np.float32)),
+                         _ref_q8_0(np.full((1025, 32), np.float32(-0.0), dtype=np.float32)))
+        self.assertEqual(S.q8_0(x[::3]), _ref_q8_0(x[::3]))
+        self.assertEqual(S.q8_0(x[::-1, ::-1]), _ref_q8_0(x[::-1, ::-1]))
+        strided_cols = rng.standard_normal((120, 64)).astype(np.float32)[:, ::2]
+        self.assertEqual(S.q8_0(strided_cols), _ref_q8_0(strided_cols))
+        self.assertEqual(S.q8_0(np.asfortranarray(x[:1025])), _ref_q8_0(np.asfortranarray(x[:1025])))
+        ro = x[:1025].copy()
+        ro.flags.writeable = False
+        self.assertEqual(S.q8_0(ro), _ref_q8_0(ro))
+        self.assertEqual(S.q8_0(x[:64].astype(np.float64)), _ref_q8_0(x[:64].astype(np.float64)))
+        self.assertEqual(S.q8_0(x[:64].astype(">f4")), _ref_q8_0(x[:64].astype(">f4")))
+
+        # Every half-integer +/-0.5..+/-126.5 and +/-1 ULP neighbors (with unit scale d = 127 / 127 = 1.0)
+        half_blocks = []
+        for k in range(127):
+            h = np.float32(k + 0.5)
+            for sgn in (np.float32(1.0), np.float32(-1.0)):
+                v = sgn * h
+                blk = np.zeros(32, dtype=np.float32)
+                blk[0] = np.float32(127.0)
+                blk[1] = np.nextafter(v, np.float32(0.0))
+                blk[2] = v
+                blk[3] = np.nextafter(v, sgn * np.float32(128.0))
+                blk[4] = np.float32(-127.0)
+                blk[5] = np.float32(-0.0)
+                half_blocks.append(blk)
+        halves = np.stack(half_blocks)
+        self.assertEqual(S.q8_0(halves), _ref_q8_0(halves))
+
+        # Subnormals, near-max magnitudes, infinities, and NaN bit patterns
+        extremes = np.stack([
+            np.array([np.uint32(1).view(np.float32)] + [0.0] * 31, dtype=np.float32),
+            np.array([1e-40, -1e-40, 0.0, -0.0] * 8, dtype=np.float32),
+            np.array([np.finfo(np.float32).tiny, -np.finfo(np.float32).tiny, 0.0, -0.0] * 8, dtype=np.float32),
+            np.array([3.4e38, -3.4e38, 1e38, 0.0] * 8, dtype=np.float32),
+            np.array([np.finfo(np.float32).max, -np.finfo(np.float32).max, 0.0, 1e38] * 8, dtype=np.float32),
+            np.array([np.inf, 1.0, -1.0, 0.0] * 8, dtype=np.float32),
+            np.array([-np.inf, 1.0, -1.0, 0.0] * 8, dtype=np.float32),
+            np.array([np.nan, 1.0, -1.0, 0.0] * 8, dtype=np.float32),
+            np.array([np.uint32(0xFFC00000).view(np.float32), 1.0, -1.0, 0.0] * 8, dtype=np.float32),
+        ])
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            self.assertEqual(S.q8_0(extremes), _ref_q8_0(extremes))
+
+    def test_bf16_to_f32_bit_exact_all_patterns(self):
+        all16 = np.arange(65536, dtype=np.uint16)
+        tiled = np.tile(all16, 4)
+        cases = [
+            all16,
+            tiled,
+            tiled.reshape(256, 1024),
+            tiled.reshape(262144, 1),
+            tiled.reshape(8, 64, 512),
+            tiled.reshape(256, 1024).T,
+            np.tile(all16, 8).reshape(512, 1024)[::2, ::2],
+            tiled.astype(">u2"),
+            np.empty(0, dtype=np.uint16),
+            np.empty((4, 0), dtype=np.uint16),
+            np.array(0x3F80, dtype=np.uint16),
+            np.uint16(0xBF80),
+        ]
+        for arr in cases:
+            want = (arr.astype(np.uint32) << np.uint32(16)).view(np.float32)
+            got = S._bf16_to_f32(arr)
+            self.assertEqual(got.shape, want.shape)
+            self.assertEqual(got.dtype, np.float32)
+            np.testing.assert_array_equal(got.view(np.uint32), want.view(np.uint32))
+
     def test_fp8_rows_to_q8_0_bit_exact_and_refuses_non_finite(self):
         finite = np.array([c for c in range(256) if (c & 0x7F) != 0x7F], dtype=np.uint8)
         # Repeat to multiple of 32 and PLE_DIM
@@ -483,6 +631,21 @@ class BitExactPerfParityTest(unittest.TestCase):
         # Non-contiguous view
         self.assertEqual(S.q6_k(x[::3]), _ref_q6_k(x[::3]))
         self.assertEqual(S.q6_k(np.empty(0, dtype=np.float32)), b"")
+
+    def test_q5_k_matches_ggml_reference(self):
+        rng = np.random.default_rng(13)
+        x = (rng.standard_normal((9, 256)) * 0.02).astype(np.float32)
+        x[1], x[2], x[3] = 0, 1, -1
+        x[4], x[5] = np.abs(x[4]), -np.abs(x[5])
+        x[6, 32:64] *= np.float32(1e-4)        # a group whose stored scale is 0
+        x[7] = 0
+        x[7, 100] = -3
+        got = S.q5_k(x)
+        self.assertEqual(len(got), 9 * S.Q5K_BYTES)
+        self.assertEqual(got, _ref_q5_k(x))
+        self.assertEqual(S.q5_k(x, chunk=2), got)
+        self.assertEqual(S.q5_k(x[::2]), _ref_q5_k(x[::2]))
+        self.assertEqual(S.q5_k(np.empty(0, dtype=np.float32)), b"")
 
 
 if __name__ == "__main__":

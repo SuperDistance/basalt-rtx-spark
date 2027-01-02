@@ -20,6 +20,7 @@
 // and the gate/up product follows the A4 reference.  Then a microbench line (--no-bench skips it).  Exit 77 without a
 // CUDA device.
 #include "prefill_fp4_support.hpp"
+#include "basalt/kernels/bf16_bits.hpp"
 
 namespace {
 
@@ -240,6 +241,38 @@ int parity(cudaStream_t s) {
     std::printf("  fused SwiGLU H == plain gate/up product + mmq::swiglu (bitwise, %lld x %d): %s\n", (long long) rows, FF,
                 fused_same ? "yes" : "NO");
 
+    // The flat batch stores SwiGLU in BF16 before it re-quantizes the hidden rows.
+    // Compare every hidden element with the grouped result rounded at that boundary.
+    // Insert an empty expert between the two hot experts without changing the reference rows.
+    constexpr int batch_n = E + 1;
+    static_assert(batch_n <= fp4::kMaxBatch);
+    std::array<int32_t, batch_n + 1> bounds{};
+    bounds[1] = L.off[1];
+    std::copy(L.off.begin() + 1, L.off.end(), bounds.begin() + 2);
+    Dev bx(fp4::token_bytes(T, N)), gx(T * 4), bh((size_t) rows * FF * 2);
+    Dev ah(fp4::a4_bytes(rows, FF, batch_n)), gh(fp4::scale_count(rows, batch_n) * 4), bd((size_t) rows * N * 4);
+    Dev off((batch_n + 1) * 4), tile((batch_n + 1) * 4), block((batch_n + 1) * 4);
+    ck(cudaMemcpy(off.p, bounds.data(), off.bytes, cudaMemcpyHostToDevice), "batch bounds");
+    fp4::Batch batch{};
+    batch.n_embd = N; batch.ff = FF; batch.n = batch_n;
+    batch.blob[0] = blob[0];
+    for (int i = 1; i < batch_n; ++i) batch.blob[i] = blob[(size_t) i - 1];
+    batch.bounds = off.as<int32_t>(); batch.ids = src_dev.as<int32_t>();
+    batch.tile_off = tile.as<int32_t>(); batch.blk_off = block.as<int32_t>();
+    batch.tokens = T; batch.total_rows = rows; batch.down_off = DOWN_OFF; batch.tail_off = TAIL_OFF;
+    batch.a4x = bx.p; batch.gsx = gx.as<float>(); batch.h_bf16 = bh.as<uint16_t>();
+    batch.a4h = ah.p; batch.gsh = gh.as<float>(); batch.dm = bd.as<float>();
+    fp4::quantize_tokens(x_dev.as<float>(), T, N, N, bx.p, gx.as<float>(), s);
+    fp4::plan_blocks(off.as<int32_t>(), batch_n, tile.as<int32_t>(), block.as<int32_t>(), s);
+    fp4::run_batch(batch, s);
+    ck(cudaStreamSynchronize(s), "flat batch");
+    std::vector<uint16_t> hidden(hf.size());
+    ck(cudaMemcpy(hidden.data(), bh.p, bh.bytes, cudaMemcpyDeviceToHost), "batch hidden");
+    bool hidden_ok = true;
+    for (size_t i = 0; i < hf.size(); ++i) hidden_ok &= hidden[i] == basalt::kernels::bf16_from_f32(hf[i]);
+    const auto batch_down = download(bd, (size_t) rows * N);
+    std::vector<float> batch_ref(batch_down.size());
+
     // the references, an expert at a time on all cores
     std::vector<float> r_same((size_t) rows * N), r_dbl((size_t) rows * N), r_f16((size_t) rows * N),
                        r_gu((size_t) rows * 1280), r_gu4((size_t) rows * 1280), r_dn4((size_t) rows * N),
@@ -295,6 +328,14 @@ int parity(cudaStream_t s) {
                 double a = 0;
                 for (int k = 0; k < FF; ++k) a += (double) w[k] * h4r[(size_t) k];
                 r_dn4[(size_t) p * N + o] = (float) a;
+            }
+            for (int k = 0; k < FF; ++k) h4[(size_t) k] = basalt::kernels::f32_from_bf16(hidden[(size_t) p * FF + k]);
+            a4_round(h4.data(), h4r.data(), FF);
+            for (int o = 0; o < N; ++o) {
+                const float* w = wd.data() + (size_t) o * FF;
+                double a = 0;
+                for (int k = 0; k < FF; ++k) a += (double) w[k] * h4r[(size_t) k];
+                batch_ref[(size_t) p * N + o] = (float) a;
             }
             float* ys = r_same.data() + (size_t) p * N;
             float* yd = r_dbl.data() + (size_t) p * N;
@@ -480,7 +521,11 @@ int parity(cudaStream_t s) {
     bool split_ok = split_equivalence("routing A (2 hot experts)", L, x_dev.as<float>(), blob, s);
     split_ok &= split_equivalence("routing B (5 hot experts)", Lb, x_dev.as<float>(), blob, s);
     const bool edge_ok = edge_activations(host, blob, s);
-    const bool ok = split_ok && edge_ok && w16_ok && fe.rms <= 0.2 && fm.rms <= 0.2 && grms <= 1e-5 && gworst <= 1e-4 && es.rms <= 2e-4 && es.worst <= 1e-2 && ed.rms <= 2.5e-2 &&
+    const Err batch_err = compare(batch_down, batch_ref, (size_t) rows);
+    std::printf("  flat batch H vs rounded group: %s, down vs double rms %.3e worst row %.3e, hash %016llx\n",
+                hidden_ok ? "bitwise" : "FAIL", batch_err.rms, batch_err.worst, (unsigned long long) fnv(batch_down));
+    const bool ok = hidden_ok && batch_err.rms <= 1e-4 &&
+                    split_ok && edge_ok && w16_ok && fe.rms <= 0.2 && fm.rms <= 0.2 && grms <= 1e-5 && gworst <= 1e-4 && es.rms <= 2e-4 && es.worst <= 1e-2 && ed.rms <= 2.5e-2 &&
                     ef.rms <= 2e-2 && same_gather && zero_ok &&
                     f4gu <= 1e-5 && f4dn.rms <= 1e-4 && indep && planes_ok && fused_same && hrms <= 1e-5;
     std::printf("parity: %s\n", ok ? "PASS" : "FAIL");

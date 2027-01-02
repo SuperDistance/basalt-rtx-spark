@@ -3,8 +3,9 @@
 Where Flash-Next rounds and what each rounding costs. Guide: [Flash-Next](../models/qwen38-flash-next.md).
 Method: the [quality suite](quality-suite.md) (preferred). The KLD, PPL and top-1 figures on this page were measured with [wikitext KLD](quality.md#wikitext-kld).
 
-Test setup: RTX 5090 at 400 W with an RTX 5060 Ti at 180 W as the peer expert tier, 128 GB of system RAM. Each number names its
-build. Geometry: 2560 hidden, 4 hyper-connection streams, 48 layers (36 GDN, 12 QSA), 512 experts, top-10.
+Unless specified otherwise, the tests used an RTX 5090 at 400 W with an RTX 5060 Ti at 180 W for peer experts
+and 128 GB of system RAM. The model has hidden width 2,560, four hyper-connection streams, 48 layers
+(36 GDN, 12 QSA) and 512 experts with 10 selected per token.
 
 ## Summary
 
@@ -60,8 +61,8 @@ themselves have the same bits solo and batched ([greedy identity](quality.md#gre
 | Dense projections | fp16 weights and activations, cuBLAS, fp32 accumulate | fp16 activations |
 | Routed experts, MMQ | q8_1 activations, int8 mma | int8 activation rounding (every MMQ format) |
 | Routed experts, FP4 tensor cores (NVFP4, chunks of 1,024 or more) | E2M1 activations with a UE4M3 scale per 16 values and one fp32 scale per token; `mma kind::mxf4nvf4` | W4A4; numerics change against MMQ |
-| Routed experts, fused int8 (native packs, chunks of 6,144 or more): IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS or IQ3_S gate/up with one format for gate and up, Q2_0 or IQ4_NL down | weights decoded to their exact int8 values in the mma fragments, int8 activations, int32 dot products, fp32 scales and sums | the same int8 activation rounding as MMQ, summed in another order (rel RMS 3e-5 to 6e-5 against the earlier fused kernels) |
-| Routed experts, CPU pool (chunks under 6,144 tokens) | ggml dot products, the same as decode's RAM tier | the CPU rounding above |
+| Routed experts, fused int8 (native packs, chunks of 2,048 or more): IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q4_K or Q8_0 gate/up (uniform, plus IQ2_S+IQ2_XXS on v1), Q2_0, IQ4_NL or Q8_0 down (plus Q4_K down where 256 divides expert width) | weights decoded to their exact int8 values in the mma fragments, int8 activations, int32 dot products, fp32 scales and sums | the same int8 activation rounding as MMQ, summed in another order (rel RMS 3e-5 to 6e-5 against the earlier fused kernels) |
+| Routed experts, CPU pool (chunks under 2,048 tokens) | ggml dot products, the same as decode's RAM tier | the CPU rounding above |
 | Attention | int8 and fp16 KV: q and p in fp16, one fp16 mma, fp32 accumulate | output within 1.5e-3 of an FP64 reference |
 | GDN | chunked delta rule, 16 tokens per chunk; state and gates fp32; BF16 and TF32 tensor cores | output depends on where the 16-token grid falls (about 1e-3 relative) |
 
@@ -69,6 +70,14 @@ Rounding moves with the chunking: the K/V rounding follows the chunk boundaries,
 placement (16,384 tokens on one card that holds every expert in VRAM, up to 65,536 when experts stream from RAM;
 [guide](../models/qwen38-flash-next.md#long-prompts)). Prompts above the cap read in the fewest equal chunks under it. The CPU computes a fixed 0.6 of streamed prompt experts.
 Split reads across cards match a main-card read: KLD mean 0.0008 (65,535 tokens) and 0.0005 (122,879), top-1 64 of 64 in both.
+
+The dense selector checks smaller row counts against a 512-row product. The test changes the selected algorithm for the
+640 × 2,560 shared expert projection. On the NVFP4-DQ6_K pack, the 100-chunk Flash-Next BF16 gate scored 25,500
+positions with INT8 KV, T = 3 and frozen expert tiers. Against the original selector, mean KLD moved from 0.061902
+to 0.062077, top-1 agreement from 91.8157% to 91.6980%, and the perplexity ratio to BF16 from 1.009952 to 1.010540.
+The paired differences were +0.000175 ± 0.000558, −0.1176 ± 0.1192 percentage points and +0.000588 ± 0.001295
+respectively (one standard error, jackknifing over chunks). The point estimates are slightly worse. This gate
+does not resolve a quality difference and does not establish bitwise identity.
 
 Measured prefill numbers (NVIDIA-checkpoint NVFP4 pack, 400 W + 180 W, T 3, int8 KV, 100-chunk gate unless noted):
 
@@ -79,6 +88,7 @@ Measured prefill numbers (NVIDIA-checkpoint NVFP4 pack, 400 W + 180 W, T 3, int8
 | FP4 vs MMQ speed, 400 W + 180 W, cold | MMQ 17 to 19% slower: 16K 6,456 against 7,807 tok/s; 64K 8,201 against 10,126 tok/s |
 | CPU share 0 (all GPU) against 1 (all CPU), NVFP4 DQ6_K, 20 chunks | PPL 2.3046 / 2.3068, KLD 0.07337 / 0.07085, top-1 93.04% / 93.12%; paired +0.0025 [-0.0005, +0.0055] |
 | Fused int8 kernels for every format of a native pack, against the earlier kernels (GSQ-RCO IQ3_XXS, RTX 5080, 360 W; wikitext-2 KLD against llama.cpp on the same GGUF, 4 chunks of 16,384, 8,192 prefilled, paired) | KLD +0.00003 [-0.00032, +0.00035]; top-1 -0.09 points [-0.27, +0.12]; within noise |
+| Streamed walk from 2,048-token chunks instead of 6,144 (same setup, 12 chunks of 4,096, 2,048 prefilled, paired) | KLD -0.00023 [-0.00069, +0.00018]; top-1 -0.02 points [-0.24, +0.18]; within noise |
 | K-quant MMQ against the FP16 path | rel RMS 1.08e-2 against 5e-4 (MMQ carries int8 activation rounding); 100-chunk gate within run noise |
 
 ## QAD checkpoint
@@ -97,77 +107,25 @@ QAD against NVFP4, paired: dKLD +0.0205 [+0.0175, +0.0236], dNLL -0.048 [-0.055,
 +0.0039 [+0.0025, +0.0053] of that KLD; the rest is the checkpoint, which the distillation made sharper on wikitext and
 further from the BF16 model. On one RTX 5090 decode is the same (355 against 357 tok/s).
 
+## Candidate expert quantization
+
+The [expert quantization experiments](qwen38-flash-next/pack-experiments.md#candidate-expert-quantization)
+compare candidate expert sections with the rest of the pack fixed.
+
 ## Measured costs
 
-Gate: 100 chunks, 400 W + 180 W, tiers pinned. Paired against the default (Q6_K dense, int8 KV),
-the mean over chunks with a 95% interval. **Lossless** means the interval contains 0 or the output is bitwise equal. **Measurable**
-means it excludes 0.
+### RTX Spark
 
-| Switch | Paired dKLD [95% CI] | Top-1 points | Verdict |
-|---|---|---|---|
-| Q6_K dense projections, against BF16 dense | -0.0072 [-0.0086, -0.0058] | +0.82 | measurable |
-| Q6_K dense, against Q8_0 dense | -0.0059 [-0.0074, -0.0043] | +0.55 | measurable |
-| Q8_0 dense, against BF16 dense | -0.0014 [-0.0025, -0.0003] | +0.27 | measurable |
-| int8 hc copy (`hc8`) in decode | -0.0002 [-0.0014, +0.0011] | +0.02 | lossless |
-| int8 activations into GDN and QSA projections | -0.0004 [-0.0014, +0.0006] | -0.04 | lossless |
-| int8 activations into the shared expert | +0.0005 [-0.0004, +0.0014] | -0.02 | lossless |
-| int8 activations into the head | -0.00009 [-0.00012, -0.00005] | 0.00 | measurable, 0.1% of KLD |
-| int8 activations into routed experts (W4A8) | +0.0002 [-0.0008, +0.0012] | -0.15 | lossless |
-| fast math and approximate intrinsics | -0.0003 [-0.0012, +0.0006] | +0.11 | lossless |
-| int8 KV against fp16 KV | +0.0000 [-0.0010, +0.0010] | +0.15 | lossless |
-| fp16 KV prompt attention, one fp16 mma against hi + lo parts | -0.0003 [-0.0012, +0.0006] | -0.09 | lossless |
-| k8v4 KV | +0.0056 [+0.0038, +0.0073] | -0.20 | measurable |
-| CPU tier against GPU tiers (98.8% of rows on the CPU) | -0.0005 [-0.0015, +0.0005] | +0.28 | lossless |
-| prompt path against decode | -0.0000 [-0.0010, +0.0009] | +0.13 | lossless |
-| verify window width, T 1 against T 3 | 0 | 0 | lossless, 5,100 of 5,100 rows bitwise equal |
-| fp16 against fp32 indexer keys (below 2,048 tokens) | 0 | 0 | no effect, 25,500 of 25,500 rows equal |
-| Q5_0 down layers on MMQ prefill and the device-planned decode tail, against the dequant GEMM and the host-planned tail: UD-Q3_K_XL (20 such layers) | -0.0005 [-0.0014, +0.0005] | +0.17 | lossless |
-| the same on UD-Q2_K_XL (one such layer) | +0.0004 [-0.0006, +0.0013] | -0.03 | lossless |
+I compared the 0.12 port and 0.8.0-rtx-spark.2 on 100 WikiText-2 chunks (25,500 positions).
+The two releases produced identical scoring files.
+Both used `UD-IQ3_XXS` with INT8 KV on the 80 GiB GPU split. For the 0.12 port against BF16, mean KLD was
+0.1182526 ± 0.0040899, top-1 agreement was 88.6352941 ± 0.3567597% and the PPL ratio was 0.9906084 ± 0.0039939.
+The uncertainties are standard errors. [Reference files, commands and paired results](../../benchmarks/results/2026-12-31-n1x-v012/quality.md)
 
-All roundings off at once (BF16 dense, fp32 activations everywhere, fp16 KV, exact math): PPL 3.2866 against 3.2975 default,
-KLD 0.05308 against 0.06213, top-1 92.55% against 91.59%. Removing every rounding lowers KLD by about 0.009 (15%). The Q8_0-dense
-pack alone gives -0.0059 of that. The Q8_0-dense pack is about 7% slower on prose and 3% on struct than the default.
+### Other configurations
 
-### K8V5 experiment (single RTX 5090, 475 W)
-
-`--kv k8v5` is rotated Q8_0 K plus rotated Q5_1 V (928 bytes per cell). Measured on `Qwen3.8-FN-NVFP4.v2`, 100 wikitext
-chunks of 512 tokens, T 3 verify windows, `--spec 5`, adaptation off, and `--expert-cache 9000` pinned: without a fixed slot
-count the automatic tier sizes itself from free VRAM, placement moves between processes, and rows stop being comparable.
-
-| Format | KLD mean | KLD p99.9 | Top-1 | PPL | KV pool |
-|---|---:|---:|---:|---:|---:|
-| fp16 | 0.06231 | 1.888 | 91.74% | 3.3008 | 2,048 B/cell |
-| int8 | 0.06198 | 1.767 | 91.76% | 3.3050 | 1,056 B/cell |
-| k8v5 | 0.06267 | 1.955 | 91.64% | 3.3068 | 928 B/cell |
-| k8v4 | 0.06775 | 1.813 | 91.33% | 3.3173 | 816 B/cell |
-
-Paired over the 100 chunks, 95% chunk-bootstrap interval:
-
-- k8v5 against int8: dKLD +0.0007 [-0.0009, +0.0021], top-1 -0.12 [-0.37, +0.15] points: lossless.
-- k8v5 against fp16: dKLD +0.0004 [-0.0011, +0.0017], top-1 -0.09 [-0.34, +0.17] points: lossless.
-- k8v5 against k8v4: dKLD -0.0051 [-0.0068, -0.0035], top-1 +0.31 [+0.04, +0.60] points: k8v5 is better.
-
-The allocation deltas match the format exactly: at 4,096 cells the QSA layers take 5,505,024 B more than k8v4's pools and
-6,291,456 B less than int8's, i.e. 112 B and 128 B a cell over 12 layers and 4,096 cells. The p99.9 is 10.7% above int8's
-while the mean is indistinguishable, and the maximum is below int8's (19.86 against 20.06). Verify-window width does not
-change the output: T 1 and T 5 against T 3 are 5,100 of 5,100 rows bitwise equal, and two runs of one format with the
-tiers pinned are row-for-row identical.
-
-Throughput at the same settings (16K prefill, then the decode fixtures): prefill 7,202 tok/s against k8v4's 7,181 and int8's
-7,837; struct decode 457 tok/s against 444 and 484. The 5.6% gap to int8 on struct is the fused verify-window kernel
-(`qsa_dec_attn`, used for int8; k8v5 uses the batched decode reader like k8v4); the bytes
-moved are 12% below int8's.
-
-UD-IQ1_S, converted as shipped (layer 18: IQ2_S gate, IQ2_XXS up; each half on its own format's kernels, the same bits as
-a uniform layer's rows): PPL 3.4049, KLD 0.2676, top-1 82.76% (100 chunks, T 3, int8 KV, resident experts).
-
-The Q5_0 rows: KLD 0.0943 against 0.0948 on UD-Q3_K_XL, 0.1520 against 0.1517 on UD-Q2_K_XL, tiers auto-sized. The
-device-planned tail runs only when every layer's expert formats are in it, so on these packs the decode rounding moves as well as
-the prompt's.
-
-IQ2_S, IQ3_XXS and IQ3_S gate/up with Q5_1 down can use the device-planned tail. On the mixed IQ3_S-Q4 pack, enabling
-these pairs changes the decode path. With tiers pinned, the BF16 gate (100 chunks, T 3, INT8 KV) measured PPL 3.23857 to
-3.24341, mean KLD 0.0954673 to 0.0954654, and top-1 agreement 89.8314% to 89.8471%.
+The [paired measurements](qwen38-flash-next/pack-experiments.md#measured-costs) cover dense rounding, KV formats and
+expert kernels. They include the K8V5 experiment and name the hardware used for each comparison.
 
 ## 6-bit dense projections
 
@@ -183,12 +141,13 @@ Speed, 400 W + 180 W, ABBA, 6 fresh processes per arm:
 | structured | 420.4 | 463.5 | +10.2% |
 | prefill 8K and 32K | 3,806 and 7,791 | 3,845 and 7,856 | +1% |
 
-Quality: the Q6_K against Q8_0 dense row of [measured costs](#measured-costs).
+See the Q6_K against Q8_0 dense row of [measured costs](qwen38-flash-next/pack-experiments.md#measured-costs).
 
 ## Drafting does not change output
 
 The drafter proposes; verify decides. A window runs T rows (default 8) through the same kernels. Each row's logits equal plain decode's
-at any width, and a rejected row leaves no trace.
+at any width, and a rejected row leaves no trace. Solo windows of 17 to 32 rows use `rec_tree32_kernel` for the recurrence.
+The wide cases in `dec_gdn_parity` check bitwise agreement across window widths from 1 to 32.
 
 - **Exactness:** 275 prompts, 256 greedy tokens, `--spec 0` against `--spec 7`, tiers pinned. IQ3_XXS: 275 identical, 62,271 of 62,271
   logit rows bit-identical, 69.9% of drafts accepted, 183.9 to 319.8 tok/s. IQ3_S: 275 identical, 60,878 of 60,878 rows, 70.1% accepted,
@@ -247,7 +206,10 @@ Greedy output with the tiers pinned matches the exact head token for token.
 ## Several cards
 
 `gpu-mode peer` on two cards against one card (BF16 KLD through the decode path, 100 chunks, `--kv int8`, window 3): 0.06174 against
-0.06221 (paired difference -0.0005 [-0.0013, +0.0004]), top-1 91.84% against 91.80%. A peer's prompt stages run each card's own
+0.06221 (paired difference -0.0005 [-0.0013, +0.0004]), top-1 91.84% against 91.80%. On routed-only prompt chunks under `6,144`
+tokens, the peer prompt share may accumulate its weighted expert outputs in FP32 (`PeerShare::Reduce`) at the fixed raw-return
+expert split when that strictly lowers modeled layer time; that changes FP32 summation order only and is measured on the full
+quality suite in [Qwen4-35B-A3B peer-side prompt reduction](qwen4-35b-a3b-peer-reduce.md). A peer's prompt stages run each card's own
 cuBLAS algorithms; `--diag-main-card-bits` gives them the main card's and the stages are then bitwise
 ([diagnostics](../configuration/diagnostics.md)). `gpu-mode split` against `--diag-gpu-same` is bitwise under the same flag, tokens and logits.
 

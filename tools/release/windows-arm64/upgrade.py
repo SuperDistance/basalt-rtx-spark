@@ -55,7 +55,11 @@ def candidates(extra: list[Path]) -> list[Path]:
     seen: list[Path] = []
 
     def add(d: Path) -> None:
-        if d.is_dir() and is_install(d) and not same(d, HERE) and not any(same(d, s) for s in seen):
+        if not d.is_dir() or not is_install(d) or same(d, HERE) or any(same(d, s) for s in seen):
+            return
+        # Moving models or deleting the old tree is unsafe when either install contains the other.
+        here, old = HERE.resolve(), d.resolve()
+        if not here.is_relative_to(old) and not old.is_relative_to(here):
             seen.append(d)
 
     for d in extra:
@@ -193,26 +197,88 @@ def ask(prompt: str, default: bool, auto: bool) -> bool:
     return default if not got else got in ("y", "yes")
 
 
-def carry_config(old: Path, dry: bool) -> None:
-    """The old settings become this folder's: model paths that pointed into its models\\ now point into ours."""
+def rename_parallel(settings: dict) -> None:
+    """Keep the old slot count unless the same section already sets max-running."""
+    # Match serve.config.config_name without requiring the server environment during upgrade.
+    names = {k: str(k).strip().lower().replace("_", "-").removeprefix("--") for k in settings}
+    for key, name in names.items():
+        if name == "parallel":
+            value = settings.pop(key)
+            if "max-running" not in names.values():
+                settings["max-running"] = value
+
+
+def split_adapters(models: list[dict]) -> list[dict]:
+    """Turn the two names written by earlier setup releases into a base and its named adapter."""
+    rows = []
+    for entry in models:
+        name, base = entry.get("uncensored-alias"), entry.get("alias")
+        path = entry.get("control-vector")
+        if not (name and base and isinstance(path, str) and path and entry.get("cvec-mode") == "project"
+                and "adapter" not in entry):
+            rows.append(entry)
+            continue
+        row = dict(entry)
+        adapter = {"file": row.pop("control-vector"), "mode": row.pop("cvec-mode")}
+        if "control-vector-layer-range" in row:
+            adapter["layers"] = row.pop("control-vector-layer-range")
+        row.pop("uncensored-alias")
+        rows.extend([row, {"alias": name, "base": base, "adapter": adapter}])
+    return rows
+
+
+def read_settings(src: Path) -> dict:
+    """Check the structure the importer needs before moving any pack."""
+    cfg = json.loads(src.read_text(encoding="utf-8-sig"))
+    if (not isinstance(cfg, dict) or not isinstance(cfg.get("models"), list)
+            or not all(isinstance(m, dict) and isinstance(m.get("model", ""), str) for m in cfg["models"])
+            or not all(isinstance(cfg.get(key, {}), dict) for key in ("engine", "server"))):
+        raise ValueError("expected a list of model settings and optional engine and server objects")
+    return cfg
+
+
+def carry_config(old: Path, dry: bool) -> Path | None:
+    """Import the settings and return a file outside models that still needs the old folder, if any."""
     src = old / "basalt_config.json"
     if not src.is_file():
-        return
-    try:
-        cfg = json.loads(src.read_text(encoding="utf-8"))
-    except ValueError:
-        print("  Its basalt_config.json cannot be read; setup writes a new one.")
-        return
-    for e in cfg.get("models", []):
-        p = Path(e.get("model", ""))
-        if not p.is_absolute() and not (HERE / p).is_file() and (old / p).is_file():
-            e["model"] = str((old / p).resolve())   # left behind (another drive): the config names it where it is
+        return None
+    cfg = read_settings(src)
+    if isinstance(cfg.get("engine"), dict):
+        rename_parallel(cfg["engine"])
+    for model in cfg["models"]:
+        rename_parallel(model)
+    cfg["models"] = split_adapters(cfg["models"])
+    old = old.resolve()
+    packs_dir = (old / "models").resolve()
+    needed = None
+    for entry in cfg["models"]:
+        for row, key in ((entry, "model"), (entry, "control-vector"), (entry.get("adapter"), "file")):
+            if not isinstance(row, dict) or not isinstance(row.get(key), str) or not row[key]:
+                continue
+            p = Path(row[key])
+            source = (old / p).resolve()
+            if source.is_relative_to(packs_dir):
+                target = MODELS / source.relative_to(packs_dir)
+                # A rename removes the source. A shared pack has two names for the same file.
+                if target.is_file() and (not source.exists() or same(source, target)):
+                    if p.is_absolute() or not same(HERE / p, target):
+                        row[key] = str(target)
+                    continue
+            elif key != "model" and not p.is_absolute() and p.is_relative_to("data/control-vectors") and (HERE / p).is_file():
+                continue  # a vector supplied with the release
+            if source.is_file():
+                if not p.is_absolute():
+                    row[key] = str(source)
+                if source.is_relative_to(old) and not source.is_relative_to(packs_dir):
+                    needed = source
     if dry:
         print("  would carry basalt_config.json over")
-        return
+        return needed
     dst = HERE / "basalt_config.json"
     if dst.is_file():
         shutil.copyfile(dst, HERE / "basalt_config.json.release")
+    if cfg != read_settings(src):
+        shutil.copyfile(src, HERE / "basalt_config.json.previous")
     dst.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     first = (cfg.get("models") or [{}])[0]
     (HERE / "setup.json").write_text(json.dumps({"model": first.get("model", ""),
@@ -222,6 +288,7 @@ def carry_config(old: Path, dry: bool) -> None:
         if (old / name).is_file() and not (HERE / name).is_file():
             shutil.copyfile(old / name, HERE / name)
     print("  Carried basalt_config.json over: setup offers the same model and port, with this version's settings.")
+    return needed
 
 
 def same_drive(a: Path, b: Path) -> bool:
@@ -238,8 +305,7 @@ def bring_models(old: Path, link: bool, dry: bool) -> list[Path]:
         rel = f.relative_to(old / "models")
         dst = MODELS / rel
         if dst.exists():
-            same = dst.stat().st_size == f.stat().st_size
-            print(f"  {rel} is already here" if same else
+            print(f"  {rel} is already here" if same(f, dst) else
                   f"  {rel}: a different file of that name is already here; the old one stays")
             left.append(f)
             continue
@@ -257,7 +323,7 @@ def bring_models(old: Path, link: bool, dry: bool) -> list[Path]:
             print(f"  could not {verb} {rel}: {e}")
             left.append(f)
             continue
-        print(f"  {verb}ed {rel} ({dst.stat().st_size / GIB:.1f} GiB)" if not link else f"  linked {rel}")
+        print(f"  moved {rel} ({dst.stat().st_size / GIB:.1f} GiB)" if not link else f"  linked {rel}")
     return left
 
 
@@ -329,27 +395,40 @@ def upgrade(old: Path, a: argparse.Namespace) -> None:
     if how in ("", "l"):
         print("  Left as it is.")
         return
+    src = old / "basalt_config.json"
+    if src.is_file():
+        try:
+            read_settings(src)
+        except (OSError, ValueError) as e:
+            print(f"  Cannot import {src}: {e}. The earlier install stays as it is.")
+            return
     if how == "m" and not stop_server(old, a):
         return
     left = bring_models(old, how == "s", a.dry_run)
-    carry_config(old, a.dry_run)
+    needed = carry_config(old, a.dry_run)
     if how == "s":
         print("  The earlier install keeps working as before. Run one server at a time: both use the GPU's memory.")
         return
-    launched = False
+    still_in_use = False
     for name, via in tasks_in(old):
         if via:
-            launched = True
+            still_in_use = True
             print(f"  Scheduled task \"{name}\" starts the earlier install through {via}: change the folder there "
                   f"to {HERE}.")
             continue
         print(f"  Scheduled task \"{name}\" starts the earlier install.")
         if a.dry_run:
             print("  would point it at this folder")
-        elif ask("  Point it at this folder? [Y/n] ", True, a.yes):
-            print("  done" if repoint_task(name, old, HERE) else "  could not change it: edit it in Task Scheduler")
-    if launched:   # the task would fail at its next start: delete only once its launcher points here
-        print("  The earlier install stays until that launcher points here; run setup.cmd again to clean it up then.")
+        elif ask("  Point it at this folder? [Y/n] ", True, a.yes) and repoint_task(name, old, HERE):
+            print("  done")
+        else:
+            print("  The task still points to the earlier folder. Update it in Task Scheduler.")
+            still_in_use = True
+    if needed:
+        print(f"  Keeping the earlier folder. The imported settings still refer to {needed}.")
+        return
+    if still_in_use:
+        print("  Keeping the earlier folder. Point its tasks and launchers at the new folder before restarting.")
         return
     keep = " (its models\\ folder stays: a pack there is still in use)" if left else ""
     if a.dry_run:
@@ -368,7 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="print what it would do; change nothing")
     ap.add_argument("--from", dest="src", type=Path, action="append", default=[], help="only the install in DIR")
     a = ap.parse_args(argv)
-    MODELS.mkdir(exist_ok=True)
+    if not a.dry_run:
+        MODELS.mkdir(exist_ok=True)
     olds = candidates([p.resolve() for p in a.src])
     for old in olds:
         upgrade(old, a)

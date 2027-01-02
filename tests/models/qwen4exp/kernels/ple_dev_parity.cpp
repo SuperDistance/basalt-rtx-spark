@@ -5,18 +5,20 @@
 #include "basalt/models/qwen4exp/kernels/ple_dev.hpp"
 #include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/core/model_file.hpp"
+#include "basalt/platform/clock.hpp"
 
 #include <cuda_runtime.h>
 #include <cstdio>
 #include <cstring>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace basalt::kernels;
 
 int main(int argc, char** argv) {
-    if (argc < 2) { std::fprintf(stderr, "usage: ple_dev_parity PACK [N]\n"); return 2; }
+    if (argc < 2) { std::fprintf(stderr, "usage: ple_dev_parity PACK [N] [--vram]\n"); return 2; }
     const int n_win = argc > 2 ? std::atoi(argv[2]) : 2000;
     const bool vram = argc > 3 && std::strcmp(argv[3], "--vram") == 0;
     basalt::core::ModelFile mf;   // a pack registers its tensors and metadata as the GGUF view the loaders read
@@ -38,7 +40,11 @@ int main(int argc, char** argv) {
         PleIoOptions hio = io;
         hio.lock = false;
         if (!held.open(argv[1], err, hio)) { std::fprintf(stderr, "open: %s\n", err.c_str()); return 1; }
-        if (!ple_dev_hold_in_vram(held, consts, 0, why) || !held.device_held()) {
+        if (ple_dev_hold_in_vram(held, consts, UINT64_MAX, why) || held.device_copy()) {
+            std::fprintf(stderr, "the table took the reserve\n");
+            return 1;
+        }
+        if (!ple_dev_hold_in_vram(held, consts, 0, why) || !held.device_copy()) {
             std::fprintf(stderr, "no VRAM copy: %s\n", why.c_str());
             return 1;
         }
@@ -87,7 +93,11 @@ int main(int argc, char** argv) {
     if (vram) {   // a prompt chunk's gather: several passes of the gather's buffers
         const size_t LT = 2500;
         std::vector<uint32_t> lrows(LT * PLE_N_HEADS);
-        for (uint32_t& r : lrows) r = (uint32_t) (rng() % (table.rows() + 64));   // a few past the end: zeros
+        for (uint32_t& r : lrows) r = (uint32_t) (rng() % table.rows());
+        lrows[0] = 0;
+        lrows[1] = (uint32_t) (table.rows() - 1);
+        lrows[2] = (uint32_t) table.rows();   // out of bounds reads zero
+        lrows[3] = UINT32_MAX;
         std::vector<float> lw(LT * (size_t) W), lg(LT * (size_t) W);
         if (!table.gather_rows(lrows.data(), LT, lw.data(), err) || !held.gather_rows(lrows.data(), LT, lg.data(), err)) {
             std::fprintf(stderr, "%s\n", err.c_str());
@@ -96,6 +106,38 @@ int main(int argc, char** argv) {
         const bool same = std::memcmp(lw.data(), lg.data(), lw.size() * 4) == 0;
         std::printf("ple_dev_parity --vram: %zu-token gather %s\n", LT, same ? "identical" : "DIFFERS");
         if (!same) ++bad;
+        // Reuse a row at other offsets and widths, including gather calls competing for the same streams.
+        constexpr int kCalls = 12;
+        std::vector<std::thread> workers;
+        int failed[kCalls] = {};
+        for (int i = 0; i < kCalls; ++i) {
+            workers.emplace_back([&, i] {
+                const size_t len = i == 0 ? 1 : (size_t) (1020 + i), off = (size_t) (i * 31);
+                std::vector<float> buf(len * W);
+                std::string error;
+                failed[i] = !held.gather_rows(lrows.data() + off * PLE_N_HEADS, len, buf.data(), error) ||
+                            std::memcmp(lw.data() + off * W, buf.data(), buf.size() * sizeof(float)) != 0;
+            });
+        }
+        for (auto& w : workers) w.join();
+        for (int fail : failed) bad += fail;
+        // End-to-end gather cost, including transfers of the indices and decoded rows.
+        for (auto* src : {&held, &table}) {
+            constexpr int reps = 20;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < reps; ++i)
+                if (!src->gather_rows(lrows.data(), LT, lg.data(), err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+            const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / reps;
+            const double bytes = LT * PLE_N_HEADS * (d->row_bytes + hd * sizeof(float));
+            std::printf("ple_dev_parity %s: %zu tokens, %.1f us, %.2f GB/s of table rows and output\n",
+                        src == &held ? "device" : "mapped", LT, us, bytes / (us * 1e3));
+        }
+        if (table.device_copy() || held.device_copy() != d) ++bad;
+        held.close();
+        if (held.device_copy() || !held.open(argv[1], err, io) || held.device_copy() ||
+            !held.gather_rows(lrows.data(), LT, lg.data(), err) ||
+            std::memcmp(lw.data(), lg.data(), lw.size() * sizeof(float)) != 0) ++bad;
+        std::printf("ple_dev_parity: %d concurrent calls and close/reopen, %ld differences so far\n", kCalls, bad);
     }
     std::printf("ple_dev_parity %s: %d windows, %ld differ\n", table.format(), n_win, bad);
     return bad == 0 ? 0 : 1;

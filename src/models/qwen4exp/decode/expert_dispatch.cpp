@@ -3,10 +3,13 @@
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/models/qwen4exp/decode/expert_dispatch.hpp"
 #include "basalt/core/load_progress.hpp"
+#include "basalt/adapter/bank.hpp"
 #include "basalt/core/peer_experts.hpp"
+#include "basalt/models/qwen4exp/adapters.hpp"
 #include "basalt/kernels/cpu/expert_layout.hpp"
 #include "basalt/models/qwen4exp/geometry.hpp"
 #include "basalt/core/pinned.hpp"
+#include "basalt/platform/clock.hpp"
 #include "basalt/platform/file.hpp"
 #include "basalt/platform/direct_file.hpp"
 #include "basalt/platform/memory.hpp"
@@ -18,7 +21,6 @@
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -39,22 +41,11 @@ namespace basalt::core {
 
 // ================================ THE ADAPTER ================================
 
-namespace {
-// the verify window's per-entry tables in `expert_pool_dispatch_multi` (`kind`, `distinct`, `first_of`)
-// are fixed arrays of this many entries: every row of the widest window the verifier holds (kVerifyMaxT) with the model's
-// 10 routed experts must fit, since a window planned for the zero-doorbell graph runs on this dispatch whenever an
-// expert leaves VRAM before it runs.  A larger k is refused at run time rather than written past them.
-constexpr int64_t kMaxWindowRows = basalt::kernels::kVerifyMaxT;
-constexpr int64_t kMaxWindowEntries = kMaxWindowRows * 10;
-// entries of one group the grouped GPU kernels take (s2_expert_grouped.cu's GMAX)
-constexpr int kGroupMaxEntries = 8;
-}  // namespace
-
 // Read-ahead for what the CPU tier may read from the file: every routed id that no GPU holds.
 static void advise_routed(ExpertDispatch& d, const int32_t* ids, int64_t n) {
-    int32_t want[kMaxWindowEntries];
+    int32_t want[128];
     int64_t m = 0;
-    for (int64_t i = 0; i < n && m < kMaxWindowEntries; ++i) {
+    for (int64_t i = 0; i < n && m < 128; ++i) {
         const int32_t e = ids[i];
         if (e < 0 || e >= d.n_expert) continue;
         if (d.host_res != nullptr && d.host_res[(size_t) d.layers * (size_t) d.n_expert + (size_t) e] >= 0) continue;
@@ -86,6 +77,17 @@ void expert_pool_dispatch(void* user, const float*, const int32_t*, const float*
     d.fail_layer = d.layers;
 }
 
+namespace {
+// the verify window's per-entry tables in `expert_pool_dispatch_multi` (`kind`, `distinct`, `first_of`)
+// are fixed arrays of this many entries: every row of the widest window the verifier holds (kVerifyMaxT) with the model's
+// 10 routed experts must fit, since a window planned for the zero-doorbell graph runs on this dispatch whenever an
+// expert leaves VRAM before it runs.  A larger k is refused at run time rather than written past them.
+constexpr int64_t kMaxWindowRows = basalt::kernels::kVerifyMaxT;
+constexpr int64_t kMaxWindowEntries = kMaxWindowRows * 10;
+// entries of one group the grouped GPU kernels take (s2_expert_grouped.cu's GMAX)
+constexpr int kGroupMaxEntries = 8;
+}  // namespace
+
 void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32_t* ids, int64_t n_tok, int64_t k,
                                 float* out) {
     using namespace basalt::kernels::cpu;
@@ -116,6 +118,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
             }
         }
     } job_of_reset{d, ids, n};
+    const int expert_place = models::qwen4exp::adapter_place(d.layers, models::qwen4exp::Proj::ExpertDown);
     if ((int64_t) d.act_multi.size() < n_tok) d.act_multi.resize((size_t) std::max<int64_t>(n_tok, MAXT));
     const ExpertLayout& lay = expert_layout();
     const bool native = lay.native;
@@ -130,7 +133,8 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
     const auto c0 = std::chrono::steady_clock::now();
     if (!d.usage.empty())
         for (int64_t i = 0; i < n_tok * k; ++i)
-            if (ids[i] >= 0 && ids[i] < d.n_expert) d.usage[(size_t) d.layers * (size_t) d.n_expert + (size_t) ids[i]] += 1.0f;
+            if (ids[i] >= 0 && ids[i] < d.n_expert)
+                d.usage[(size_t) d.layers * (size_t) d.n_expert + (size_t) ids[i]] += d.usage_weight;
     // ---- the GPU's share, decided and published FIRST so the GPU starts while the CPU works.  Distinct experts in
     // routing order; resident ones and the last pcie_num/256 of the missed ones go to the GPU.
     if (n <= kMaxWindowEntries) advise_routed(d, ids, n);
@@ -266,6 +270,8 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
             if (kind[i] == 2) kind[i] = -1;
     if (peer_ok && !ext) {         // multi-GPU: start the second GPU's share before the CPU's own work
         std::string perr;
+        d.peer->adapt(d.row_adapter == nullptr ? PeerExperts::RowAdapters{}
+                                               : PeerExperts::RowAdapters{d.adapters->slots(expert_place, d.peer->device()), d.adapters->stride(), d.row_adapter});
         if (!d.peer->launch(d.layers, x_f, ids, n_tok, k, kind, perr, out)) {
             basalt::log::error("basalt", "%s (layer %lld)", perr.c_str(), (long long) d.layers);
             d.failed = true;
@@ -371,13 +377,17 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
             ++d.multi_entries;
         }
     const auto c3 = std::chrono::steady_clock::now();
-    if (d.count_cpu_group_sizes)
-        for (int j = 0; j < njobs; ++j)
-            ++d.cpu_group_sizes[(size_t) std::min<int>(d.jobs_multi[(size_t) j].nt, (int) d.cpu_group_sizes.size() - 1)];
+    ExpertPool::AfterDown adapt;
+    if (d.row_adapter != nullptr)
+        adapt = [&](const ExpertJobMulti& job, int t, const float* h) {
+            const int64_t i = (job.out[t] - out) / H;   // the entry: its row and its expert
+            if (const adapter::Factors* f = d.adapters->host(expert_place, d.row_adapter[i / k]))
+                adapter::add_expert(*f, d.adapters->places().list[(size_t) expert_place], (int) ids[i], h, job.out[t]);
+        };
     // the pool takes at most kMaxSplitMulti jobs a batch
     for (int j0 = 0; j0 < njobs; j0 += ExpertPool::kMaxSplitMulti)
         d.pool->run_split_multi_native(lay.fmt[(size_t) d.layers], d.jobs_multi.data() + j0,
-                                       std::min(ExpertPool::kMaxSplitMulti, njobs - j0), !d.prompt);
+                                       std::min(ExpertPool::kMaxSplitMulti, njobs - j0), !d.prompt, adapt ? &adapt : nullptr);
     if (peer_ok && !ext) {         // multi-GPU: the second GPU's rows, into the same mapped rows
         std::string perr;
         if (!d.peer->finish(out, perr)) {

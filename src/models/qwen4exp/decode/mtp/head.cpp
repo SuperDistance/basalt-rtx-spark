@@ -1,7 +1,8 @@
+#include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/device_copy.hpp"
 #include "common.hpp"
-#include "basalt/core/device_memory.hpp"
 #include "basalt/models/qwen4exp/kernels/q80_vhead.hpp"
+#include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/q80_screen.hpp"
 
 namespace basalt::core {
@@ -35,12 +36,9 @@ int MtpDrafter::q4_mode() const {
 // a Q8_0 row's Q4_0 copy: 18 of every 34 bytes
 static uint64_t q4_row_bytes(int64_t n_in) { return (uint64_t) (n_in / 32) * 18; }
 
-uint64_t MtpDrafter::bind_bytes(const MtpFiles& files, int64_t n_embd, int max_t, const NativeHead::Form& head, int64_t n_vocab,
-                                int stores) {
+uint64_t MtpDrafter::bind_bytes(const MtpFiles& files, int64_t n_embd, int max_t, const NativeHead::Form& head, int64_t n_vocab) {
     const int head_type = head.type;
-    // the draft logits: a chain's rows, or a batched draft's one row per sequence (with stores: head_rows, logit_rows)
-    const int64_t rows = stores > 0 ? kDraftRowsMax : 1;
-    uint64_t bytes = (uint64_t) std::max<int64_t>(max_t, rows) * (uint64_t) n_vocab * sizeof(float);
+    uint64_t bytes = (uint64_t) max_t * (uint64_t) n_vocab * sizeof(float);   // the draft logits
     const int q4_mode = (int) exp_flag("mtp_q4head", 0);
     const bool q4 = head_type == GGML_Q8_0 && q4_mode > 0;
     if (q4 && q4_mode == 2) return bytes + (uint64_t) n_vocab * q4_row_bytes(n_embd);
@@ -61,8 +59,7 @@ uint64_t MtpDrafter::bind_bytes(const MtpFiles& files, int64_t n_embd, int max_t
         int64_t n_base = size / 4;
         for (int64_t i = 1; i < size / 4; ++i)
             if (ids[i] < ids[i - 1]) { n_base = i; break; }
-        bytes += basalt::kernels::q5k_proxy_bytes(n_base + (int64_t) xr) +
-                 basalt::kernels::q5k_proxy_scratch_bytes(n_base + (int64_t) xr) * (uint64_t) rows;   // per head row
+        bytes += basalt::kernels::q5k_proxy_bytes(n_base + (int64_t) xr) + basalt::kernels::q5k_proxy_scratch_bytes(n_base + (int64_t) xr);
     }
     return bytes;
 }
@@ -71,7 +68,7 @@ namespace {
 // What to change when the draft head's token subset does not fit the VRAM left.  Text only, after the failure.
 void draft_head_hint(int64_t n_tokens, uint64_t bytes) {
     size_t free_b = 0, total_b = 0;
-    const bool have_free = basalt::core::device_mem_info(&free_b, &total_b) == cudaSuccess;
+    const bool have_free = basalt::core::gpu_mem_info(&free_b, &total_b) == cudaSuccess;
     std::string free_s;
     if (have_free) {
         char b[64];
@@ -113,7 +110,7 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
     n_vocab_ = wo->ne1;
     if (head == nullptr || !head->loaded()) { err = "mtp: the draft layer needs the native head"; return false; }
     if (head_logits_ == nullptr &&
-        cudaMalloc((void**) &head_logits_, (size_t) logit_rows() * (size_t) n_vocab_ * sizeof(float)) != cudaSuccess) {
+        cudaMalloc((void**) &head_logits_, (size_t) max_t_ * (size_t) n_vocab_ * sizeof(float)) != cudaSuccess) {
         err = "mtp: the draft logits do not fit";
         return false;
     }
@@ -144,6 +141,11 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
         basalt::log::info("basalt mtp", "draft head: the whole vocabulary through its 2-bit screen (%.1f MiB)",
                           (double) sb / 1048576.0);
     }
+    // a list given on its own (--draft-vocab) is scored as given or refused
+    if (draft_vocab_.held && ((q4 && q4_mode() == 2) || screened)) {
+        err = "mtp: --draft-vocab: this draft head scores the whole vocabulary";
+        return false;
+    }
     // the draft head's token subset, when the model file carries one
     if (dhead_ == nullptr && !rows_mapped_ && !(q4 && q4_mode() == 2) && !screened) {
         std::vector<uint8_t> raw;
@@ -161,6 +163,11 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
                 if (ids[i] < ids[i - 1]) { n_base = i; break; }
             // context rows follow the base rows
             if (draft_ctx_rows(head->type()) && n_raw > 0) n_xcap_ = kDraftCtxRows;
+            // every scored row has its column in the logits, which hold n_vocab_ a token
+            if (n_raw + n_xcap_ > n_vocab_) {
+                err = "mtp: the draft vocabulary and its context rows are wider than the vocabulary";
+                return false;
+            }
             xbase_ = n_base;
             std::vector<int32_t> map((size_t) (n_raw + n_xcap_));
             std::copy(ids, ids + n_base, map.begin());
@@ -178,7 +185,7 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
                 if (!mapped) need += (uint64_t) (n_dvocab_ * row_bytes);
                 if (draft_proxy(head->type(), g_->n_embd))
                     need += basalt::kernels::q5k_proxy_bytes(n_base + n_xcap_) +
-                            basalt::kernels::q5k_proxy_scratch_bytes(n_base + n_xcap_) * (uint64_t) head_rows();
+                            basalt::kernels::q5k_proxy_scratch_bytes(n_base + n_xcap_);
                 draft_head_hint(n_dvocab_, need);
                 return false;
             }
@@ -217,7 +224,7 @@ bool MtpDrafter::bind(const WeightTable& wt, const NativeHead* head, const float
             n_tier1_ = n_base + n_xcap_;
             if (draft_proxy(head->type(), g_->n_embd)) {   // the 2-bit copy of the leading rows: a fraction of the bytes
                 const size_t pb = basalt::kernels::q5k_proxy_bytes(n_tier1_);
-                const size_t sb = basalt::kernels::q5k_proxy_scratch_bytes(n_tier1_) * (size_t) head_rows();   // per head row
+                const size_t sb = basalt::kernels::q5k_proxy_scratch_bytes(n_tier1_);
                 if (cudaMalloc((void**) &proxy_, pb) == cudaSuccess && cudaMalloc(&proxy_scratch_, sb) == cudaSuccess) {
                     cudaMemset(proxy_, 0, pb);
                     if (head->type() == 13) basalt::kernels::q5k_proxy_pack(dhead_, 0, n_tier1_, proxy_, n_tier1_, nullptr);

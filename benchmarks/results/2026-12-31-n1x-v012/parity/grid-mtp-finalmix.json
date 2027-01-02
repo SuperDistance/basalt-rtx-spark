@@ -1,0 +1,693 @@
+{
+  "engines": [
+    {
+      "hash": "c9861a549dbc42164ae3e4cc4dcfa61072d684704448452e616f54fec99f9f19",
+      "version": "v0.12.0 (3c90faa388)",
+      "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ]
+    },
+    {
+      "hash": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "version": "v0.12.0 (ef50968b33)",
+      "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "prompt_tokens": 16390,
+      "case": "16390",
+      "input_sha256": "d0c21cd5e9148f268f931f604aec069d9954a83c8003e64a625d8b436ba5b478",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "b2ec23f085c6d0e439981d1d2d6b0f5a3daaab3d566d2f043f7103ac73a7ca89",
+        "b2ec23f085c6d0e439981d1d2d6b0f5a3daaab3d566d2f043f7103ac73a7ca89"
+      ],
+      "logprobs_sha256": [
+        "112f3999afe7eb9220430de43810bf920d58796ff7ff91764893cd57084c9b57",
+        "112f3999afe7eb9220430de43810bf920d58796ff7ff91764893cd57084c9b57"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 18,
+          "during": 15
+        },
+        {
+          "before": 18,
+          "during": 13
+        }
+      ],
+      "prefill_groups": [
+        [
+          16383
+        ],
+        [
+          16383
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 16391,
+      "case": "16391",
+      "input_sha256": "26e7b504adfbb70aba8ebe18ccd3606e2721323899e6343e80c6f832f3b114ca",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5",
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5"
+      ],
+      "logprobs_sha256": [
+        "a5d055ec6c4b7ebb9a5b3b4711e419aea9c56e9c2f206f463976e105a053d07b",
+        "a5d055ec6c4b7ebb9a5b3b4711e419aea9c56e9c2f206f463976e105a053d07b"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 291
+        },
+        {
+          "before": 17,
+          "during": 435
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 16400,
+      "case": "16400",
+      "input_sha256": "5a8ede8fe4dc074cb03f02aca8bda1ec50251a669eece5aa55fa247140df291c",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "557f3901a90273891bc07c8ff6da874e0bb434185a7a8ccb9f166c758233e2d6",
+        "557f3901a90273891bc07c8ff6da874e0bb434185a7a8ccb9f166c758233e2d6"
+      ],
+      "logprobs_sha256": [
+        "0463fc86c722590cdbe6e840d5897cd631291034ebc15365eabb3b88ba3b05a3",
+        "0463fc86c722590cdbe6e840d5897cd631291034ebc15365eabb3b88ba3b05a3"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 532
+        },
+        {
+          "before": 17,
+          "during": 555
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 16678,
+      "case": "16678",
+      "input_sha256": "5790086701b2dba324be8a2284c143a20311ec2ea17bb2728d558529d8d13028",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        30,
+        30
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "7ccbf36b03f1893902372216af1c5731acf7b4978de00efe28687addd30da51e",
+        "7ccbf36b03f1893902372216af1c5731acf7b4978de00efe28687addd30da51e"
+      ],
+      "logprobs_sha256": [
+        "ff516670b2a2015a6056eb8b703457470d7f671e33c55f82d14f16078068ab36",
+        "ff516670b2a2015a6056eb8b703457470d7f671e33c55f82d14f16078068ab36"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 528
+        },
+        {
+          "before": 17,
+          "during": 563
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          287
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          287
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 18391,
+      "case": "18391",
+      "input_sha256": "01a0d718411f506c01167785c2ef2d0c64444f480f754e3f6468ef9c6daa45c8",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "d2dd141d93c507fe9337abfaaed4aafbd3fb19e91361a295a747f617f70446c0",
+        "d2dd141d93c507fe9337abfaaed4aafbd3fb19e91361a295a747f617f70446c0"
+      ],
+      "logprobs_sha256": [
+        "e7056fb098bd38c1cc0f80f2b876a8525228cf417d2da9c65ba86bdf9739e315",
+        "e7056fb098bd38c1cc0f80f2b876a8525228cf417d2da9c65ba86bdf9739e315"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 540
+        },
+        {
+          "before": 17,
+          "during": 563
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          2000
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          2000
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 20486,
+      "case": "20486",
+      "input_sha256": "2255336a99ce5c8c4c8276cbbaccf18e0b721f94d944188dafa972bd78dd3134",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5",
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5"
+      ],
+      "logprobs_sha256": [
+        "a8d25d1ce542e9a424c04a68f15a6fea028da0bf10151507acde062cbeb80eca",
+        "a8d25d1ce542e9a424c04a68f15a6fea028da0bf10151507acde062cbeb80eca"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 512
+        },
+        {
+          "before": 17,
+          "during": 571
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          4095
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4095
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 20487,
+      "case": "20487",
+      "input_sha256": "8923a24f1a7fa55ea8e663d748f5d915d1876614c498156d08b93932c5d37cd8",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "557f3901a90273891bc07c8ff6da874e0bb434185a7a8ccb9f166c758233e2d6",
+        "557f3901a90273891bc07c8ff6da874e0bb434185a7a8ccb9f166c758233e2d6"
+      ],
+      "logprobs_sha256": [
+        "22b9517a037946f0100b8dda7e24c11e2cc3e794301e92a1b296ebc0947935ed",
+        "22b9517a037946f0100b8dda7e24c11e2cc3e794301e92a1b296ebc0947935ed"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 520
+        },
+        {
+          "before": 17,
+          "during": 547
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          4096
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 20488,
+      "case": "20488",
+      "input_sha256": "171505d6aa35205ca0dbbc137334d5a2d15eb9a03a3b32dcde0b88de4c740d1d",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "605c68c8d02f0ccceb0daa2a64192b9543db99d33d77a8073508d11f7c4f11d9",
+        "605c68c8d02f0ccceb0daa2a64192b9543db99d33d77a8073508d11f7c4f11d9"
+      ],
+      "logprobs_sha256": [
+        "202ff198e4f9d520da66077a436020eaa89b722b3d555361ec547aead1340ee2",
+        "202ff198e4f9d520da66077a436020eaa89b722b3d555361ec547aead1340ee2"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 512
+        },
+        {
+          "before": 17,
+          "during": 512
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          4097
+        ],
+        [
+          8192,
+          8192,
+          4097
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 20507,
+      "case": "20507",
+      "input_sha256": "ca986350b3a7c77b9ad9686b1ac6782db94e4dd1820a747e7978a4bd8fbcf2d3",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "29117ffa66576394f832b826bb24af1ed79d40d250a53fbe5fdb1f405acab83d",
+        "29117ffa66576394f832b826bb24af1ed79d40d250a53fbe5fdb1f405acab83d"
+      ],
+      "logprobs_sha256": [
+        "410a72a335e307c0d0baf0e193d15d1dc6b0f44a09c8022848feaac89166630f",
+        "410a72a335e307c0d0baf0e193d15d1dc6b0f44a09c8022848feaac89166630f"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 520
+        },
+        {
+          "before": 17,
+          "during": 512
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          4116
+        ],
+        [
+          8192,
+          8192,
+          4116
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 22534,
+      "case": "22534",
+      "input_sha256": "36bfcdf060d6b3cf64527451cc290579bc72d8522acbecf4aa31d8620fd95e44",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5",
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5"
+      ],
+      "logprobs_sha256": [
+        "9e744775e0dea0f6023812af2c90316547af396fb721cc39f80f1141d4cc2231",
+        "9e744775e0dea0f6023812af2c90316547af396fb721cc39f80f1141d4cc2231"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 528
+        },
+        {
+          "before": 17,
+          "during": 728
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          6143
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          2047
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 22535,
+      "case": "22535",
+      "input_sha256": "6b7822ab9b9e91381b9aa5031646e97ca2bcd2b81a8e3140cd769de4c711b337",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "557f3901a90273891bc07c8ff6da874e0bb434185a7a8ccb9f166c758233e2d6",
+        "557f3901a90273891bc07c8ff6da874e0bb434185a7a8ccb9f166c758233e2d6"
+      ],
+      "logprobs_sha256": [
+        "d8a2993be0821bf4b181f27bd4e840c6280313299aeb236b55f2bea6810afe9d",
+        "d8a2993be0821bf4b181f27bd4e840c6280313299aeb236b55f2bea6810afe9d"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 520
+        },
+        {
+          "before": 17,
+          "during": 736
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          6144
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          2048
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 24584,
+      "case": "24584",
+      "input_sha256": "a69a679bf5414af17c8f477eb5e999fab1b0a8a513c02934eea2b3e8dbc6ebe2",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        30,
+        30
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "7ccbf36b03f1893902372216af1c5731acf7b4978de00efe28687addd30da51e",
+        "7ccbf36b03f1893902372216af1c5731acf7b4978de00efe28687addd30da51e"
+      ],
+      "logprobs_sha256": [
+        "d65366ac85bb33e1b6f1610841303e1820d4087e01ba93c9b1bc4c334fa0dc54",
+        "d65366ac85bb33e1b6f1610841303e1820d4087e01ba93c9b1bc4c334fa0dc54"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 830
+        },
+        {
+          "before": 17,
+          "during": 968
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          8192
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 35123,
+      "case": "+35123",
+      "input_sha256": "78ab00ad6bf546201468f3fd63f680bca1af24d7cda4241e73798a605d908c81",
+      "reused": [
+        24613,
+        24613
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "99404f8aa36dc78b40b97290c2c618cfa6c1cd66ae258adabef3507fe43b47ff",
+        "99404f8aa36dc78b40b97290c2c618cfa6c1cd66ae258adabef3507fe43b47ff"
+      ],
+      "logprobs_sha256": [
+        "90648bb92a0da9f51df9efd3db4c9d1d649eef57ef2132895be20eff21b7dbe7",
+        "90648bb92a0da9f51df9efd3db4c9d1d649eef57ef2132895be20eff21b7dbe7"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 14
+        },
+        {
+          "before": 17,
+          "during": 6
+        }
+      ],
+      "prefill_groups": [
+        [
+          10503
+        ],
+        [
+          10503
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 32808,
+      "case": "32808",
+      "input_sha256": "0d65f71af02181bc2cfc5097cacca49e529f714c97fb8fc3124a7e428d1915bb",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        32,
+        32
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5",
+        "e8011816af899eab7c6f9b4056472d9c46c19cda762e2734e9f8483c8007f8f5"
+      ],
+      "logprobs_sha256": [
+        "fb9d6748fc3930c833e0bfed03e1fb6329730b38e878d4d580a4afaf62289d79",
+        "fb9d6748fc3930c833e0bfed03e1fb6329730b38e878d4d580a4afaf62289d79"
+      ],
+      "incumbent_progress": [
+        {
+          "before": 17,
+          "during": 1261
+        },
+        {
+          "before": 17,
+          "during": 1402
+        }
+      ],
+      "prefill_groups": [
+        [
+          8192,
+          8192,
+          8192,
+          8192
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096
+        ]
+      ]
+    }
+  ],
+  "identical": true,
+  "load": "A structured incumbent (struct.ids, up to 2048 tokens, stopped after the joining reply) is already decoding.",
+  "prompt": "Use head, body and tail from prefill.ids. Index cases from zero. Insert body[7*i+1] after head, repeat body and trim to leave room for the suffix. For a + case, extend the previous turn and its reply, then [248046,198,248045,846,198] and repeated body. In each cold case rotate the repeated body left by 53*i token positions first. Cycle the suffix through conv.ids, struct.ids, prose.ids (each without the first 3 tokens) and the original tail.",
+  "generation": {
+    "streams": 2,
+    "temperature": 0,
+    "seed": 17,
+    "max_output_per_join": 32,
+    "top_logprobs": 5,
+    "incumbent_first_16": "5767e3e90829cf347e1c7c8fb93185fe9b3b1bd3a39a56e56f4fea7324e71cab"
+  },
+  "coverage": "Expert group row counts are from the native log. Small windows on other paths can be absent. A zero reuse count is verified on every cold admission."
+}

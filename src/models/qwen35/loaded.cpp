@@ -5,7 +5,7 @@
 #include "basalt/kernels/nvfp4_planes.hpp"
 #include "basalt/core/start_refusal.hpp"
 #include "basalt/core/vmm.hpp"
-#include "basalt/core/device_memory.hpp"
+#include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/ram_load.hpp"
 #include "basalt/platform/memory.hpp"
 
@@ -18,41 +18,7 @@ program::VramReserve vram_reserve(const model::LoadRequest& req) {
     return program::resolve_vram_reserve(req.vram_reserve_given, req.vram_reserve_mib, models::kQwen35Reserve.mib, 0);
 }
 
-// the pack's DFlash 2 block drafter's shape (qwen35.dflash.* metadata)
-bool block_meta(const GgufFile& gg, dense::BlockDrafter& d, int H, int n_layers, std::string& err) {
-    const auto u = [&](const char* k) { const MetaValue* v = gg.get(std::string("qwen35.dflash.") + k); return v ? (int) v->u : 0; };
-    const auto f = [&](const char* k) { const MetaValue* v = gg.get(std::string("qwen35.dflash.") + k); return v ? (float) v->num() : 0.0f; };
-    d.block = u("block_size");
-    d.mask_id = u("mask_token_id");
-    d.conv_group = u("conv_group");
-    d.rank = u("selector_rank");
-    d.top_k = u("selector_top_k");
-    d.window = u("sliding_window");
-    d.n_head = u("attention.head_count");
-    d.n_kv = u("attention.head_count_kv");
-    d.head_dim = u("attention.key_length");
-    d.theta = f("rope.freq_base");
-    d.eps = f("attention.layer_norm_rms_epsilon");
-    const int n_blocks = u("block_count");
-    d.target_layers.clear();
-    if (const MetaValue* t = gg.get("qwen35.dflash.target_layers"))
-        for (const MetaValue& x : t->items) d.target_layers.push_back((int) x.u);
-    bool targets_ok = !d.target_layers.empty();
-    for (int tl : d.target_layers) targets_ok = targets_ok && tl >= 0 && tl < n_layers;
-    const int ck = u("conv_kernel");
-    const bool conv_ok = (ck == 0 && d.conv_group == 0) || (ck == 2 && d.conv_group > 0 && H % d.conv_group == 0);
-    if (d.block < 2 || d.block > 16 || !targets_ok || !conv_ok || n_blocks <= 0 ||
-        d.n_kv <= 0 || d.n_head <= 0 || d.n_head % d.n_kv != 0 || d.n_head / d.n_kv > 8 ||
-        (d.head_dim != 128 && d.head_dim != 256) || d.top_k <= 0 || d.top_k > 64 || d.rank <= 0 ||
-        d.window <= 0) {
-        err = "qwen35: the pack's block drafter has a shape the engine does not run";
-        return false;
-    }
-    d.layers.clear();
-    for (int l = 0; l < n_blocks; ++l) d.layers.emplace_back();
-    d.present = true;
-    return true;
-}
+// block_meta lives in block_meta.cpp.
 
 
 // The device bytes a weight takes: its payload in its card's weight block, 256-byte aligned (load_weights carves every
@@ -144,8 +110,8 @@ bool run_rope(const GgufFile& gg, dense::Geometry& g, const model::RopeFlags& ro
 
 Loaded::~Loaded() {
     model_.reset();
-    for (auto& [dev, b] : blocks_) {
-        const core::OnDevice on(dev);
+    for (Block& b : blocks_) {
+        const core::OnDevice on(b.dev);
         b.release();
     }
     if (embd_) cudaFreeHost(embd_);
@@ -159,8 +125,8 @@ Loaded::~Loaded() {
 model::Result Loaded::park_weights(bool down) {
     using model::Status;
     if (parkable_weight_bytes() == 0) return {Status::NotImplemented, "the weights cannot be moved"};
-    auto& [dev, block] = *blocks_.begin();
-    const core::OnDevice on(dev);
+    Block& block = blocks_.front();
+    const core::OnDevice on(block.dev);
     if (const auto e = cudaDeviceSynchronize(); e != cudaSuccess) return {Status::Error, cudaGetErrorString(e)};
     constexpr uint64_t margin = 8ull << 30;
     uint64_t off = 0;
@@ -168,7 +134,7 @@ model::Result Loaded::park_weights(bool down) {
         auto* address = block.base + off;
         off += piece.size;
         if (down) {
-            if (basalt::platform::available_memory() < margin + piece.size || core::commit_room(margin) < piece.size)
+            if (basalt::platform::available_memory() < margin + piece.size || basalt::platform::available_commit().value_or(UINT64_MAX) < margin + piece.size)
                 return {Status::Error, "RAM or commit budget is too low to move the next weight block"};
             piece.snapshot.reset(new (std::nothrow) uint8_t[(size_t) piece.size]);
             if (!piece.snapshot) return {Status::Error, "could not reserve system RAM for the weights"};
@@ -308,25 +274,30 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
     stage_file_ = stage_plan_.file(path);
     // a layer split's later layers sit on the cards that hold them; two cards stay on the second card alone
     const bool many = bounds_.size() > 2;
+    std::vector<size_t> card_block(std::max<size_t>(req.gpus.cards.size(), 1), kNoBlock);   // per card, its weights' block
     {   // each card's weights in one block
         if (many) {
             const int nc = (int) bounds_.size() - 1;
             for (int c = 0; c < nc; ++c) {
                 const core::OnDevice on(req.gpus.cards[(size_t) c].device);
-                if (!reserve_block(gg, o, bounds_[(size_t) c], bounds_[(size_t) c + 1], err)) return false;
+                card_block[(size_t) c] = reserve_block(gg, o, bounds_[(size_t) c], bounds_[(size_t) c + 1], err);
+                if (card_block[(size_t) c] == kNoBlock) return false;
             }
         } else {
             const int end = split_at_ > 0 ? split_at_ : g.n_layers;
             const bool movable = req.park_weights && req.gpus.cards.size() <= 1 && core::vmm::supported();
-            if (!reserve_block(gg, o, 0, end, err, movable)) return false;
+            card_block[0] = reserve_block(gg, o, 0, end, err, movable);
+            if (card_block[0] == kNoBlock) return false;
             if (split_at_ > 0) {
                 const core::OnDevice on(req.gpus.cards[1].device);
-                if (!reserve_block(gg, o, split_at_, g.n_layers, err)) return false;
+                card_block[1] = reserve_block(gg, o, split_at_, g.n_layers, err);
+                if (card_block[1] == kNoBlock) return false;
             }
         }
     }
     // the prompt split's copy of the last layers: its card's block reserved now, its weights read in the start's pass
     if (split_at_ == 0 && req.gpus.cards.size() > 1 && !plan_stage(gg, g, req.gpus, err)) return false;
+    cur_block_ = card_block[0];   // the head, the drafter and the main card's layers
     w.out_norm = floats(gg, "output_norm.weight", H, err);
     if (!w.out_norm || !linear(gg, "output", g.n_vocab, H, w.head, err)) return false;
     const int AQ = g.n_head * g.head_dim, KV = g.n_kv * g.head_dim;
@@ -343,17 +314,20 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
             owner = c;
             const uint64_t before = dev_bytes_;
             const core::OnDevice on(req.gpus.cards[(size_t) c].device);
+            cur_block_ = card_block[(size_t) c];
             if (!layer(gg, g, il, P, err)) return false;
             peer_bytes_ += dev_bytes_ - before;
             dev_bytes_ = before;
         } else if (split_at_ > 0 && il >= split_at_) {
             const uint64_t before = dev_bytes_;
             const core::OnDevice on(req.gpus.cards[1].device);
+            cur_block_ = card_block[1];
             if (!layer(gg, g, il, P, err)) return false;
             peer_bytes_ += dev_bytes_ - before;
             dev_bytes_ = before;
-        } else if (!layer(gg, g, il, L, err)) {
-            return false;
+        } else {
+            cur_block_ = card_block[0];
+            if (!layer(gg, g, il, L, err)) return false;
         }
         w.layers.push_back(L);
         peer_w.layers.push_back(P);
@@ -371,6 +345,7 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
         const uint64_t before = dev_bytes_;
         const core::OnDevice on(stage_.device);
         queue_to_ = &stage_plan_;
+        cur_block_ = stage_block_;
         for (int il = 0; il < g.n_layers; ++il) {
             dense::Layer L;
             L.kind = g.kinds[(size_t) il];
@@ -378,8 +353,10 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
             stage_w.layers.push_back(L);
         }
         queue_to_ = &plan_;
+        cur_block_ = card_block[0];
         dev_bytes_ = before;
     }
+    cur_block_ = card_block[0];
     if (want_block && !block_drafter(gg, w.dflash, H, g.n_layers, err)) return false;
     if (want_block) w.dflash.window = (int) std::min<int64_t>(w.dflash.window, req.max_context);
     if (want_mtp) {   // the pack's drafter layer, for --spec
@@ -405,7 +382,7 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
         d.present = true;
     }
     size_t free_b = 0, total_b = 0;
-    basalt::core::device_mem_info(&free_b, &total_b);
+    basalt::core::gpu_mem_info(&free_b, &total_b);
     basalt::log::info("basalt qwen35", "%zu tensors, %.2f GiB on the GPU, %.2f GiB of embedding in %s; "
                       "%.2f GiB free", n_tensors_, (double) dev_bytes_ / 1073741824.0, (double) embd_bytes / 1073741824.0,
                       embd_ ? "page-locked RAM" : "VRAM", (double) free_b / 1073741824.0);
@@ -428,7 +405,7 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
     // dense::size_kv_pool alone: the count its refusal names is the one a start with it holds
     const bool mtp = o.drafter == dense::Drafter::Mtp;
     const uint64_t full_s = dense::session_bytes(g, o.max_context, mtp, o.kv_format(), o.kv_resident, 0, split_at_);
-    const uint64_t need_b = dense::shared_bytes(g, o.max_context, o.sessions, o.kv_format(), o.kv_resident) +
+    const uint64_t need_b = dense::shared_bytes(g, o, req.gpus.cards.size() > 1) +
                             (o.kv_pool ? full_s : (uint64_t) o.sessions * full_s) +
                             (req.gpus.cards.size() < 2 ? 0
                              : split_at_ > 0           ? dense::stage_main_bytes(g, w.dflash)
@@ -438,13 +415,8 @@ bool Loaded::plan_load(const model::LoadRequest& req, core::LoadPlan& reads, std
                           "RAM per slot", (long long) dense::resident_cells(o.max_context, o.kv_resident), (long long) o.max_context,
                           (double) host_b / 1073741824.0);
     const uint64_t reserve = (uint64_t) vram_reserve(req).mib << 20;
-    const uint64_t spare_b = reserve + (512ull << 20);
-    if (need_b + spare_b > free_b) {
-        err = basalt::core::refuse_settings("qwen35: " + std::to_string((long long) o.sessions) + " session(s) of " +
-                                            std::to_string((long long) o.max_context) + " cells need " +
-                                            std::to_string((unsigned long long) (need_b >> 20)) + " MiB, " +
-                                            std::to_string((unsigned long long) (free_b >> 20)) +
-                                            " MiB are free; lower --max-context or --max-running");
+    if (const auto why = session_refusal(o.sessions, o.max_context, need_b, reserve, free_b); !why.empty()) {
+        err = basalt::core::refuse_settings(why);
         return false;
     }
     model_ = dense::make_model(g, w, o, err);
@@ -472,11 +444,9 @@ bool Loaded::plan_cards(const GgufFile& gg, const dense::Geometry& g, const dens
     opt_ = &o;
     bd_ = &bd;
     req_ = &req;
-    if (o.kv_fp4 || o.kv_k8v5) {   // neither the layer cut nor the stage copies quantized cells between the cards
-        err = std::string("gpu-mode ") + (req.gpus.mode == program::GpuMode::Split ? "split" : "peer") + ": --kv " +
-              (o.kv_fp4 ? "nvfp4" : "k8v5") +
-              " keeps every cell on the main card, and the stage and the layer cut move fp16 and int8 cells; "
-              "use one card (gpu 0) or --kv int8";
+    if (o.kv_k8v5) {   // the stage carries a chunk's cells of fp16, int8 and NVFP4 caches; k8v5's blocks are checked on one card
+        err = std::string("gpu-mode ") + (req.gpus.mode == program::GpuMode::Split ? "split" : "peer") +
+              ": --kv k8v5 is checked on one card only; use one card (gpu 0) or --kv nvfp4 or int8";
         return false;
     }
     if (req.gpus.mode == program::GpuMode::Split) return split_open(req.gpus, err);
@@ -507,7 +477,7 @@ model::SplitSpec Loaded::split_spec(const model::GpuCards& c) const {
     for (const model::GpuCards::Card& card : c.cards) {
         size_t free_b = 0, total = 0;
         const core::OnDevice on(card.device);
-        basalt::core::device_mem_info(&free_b, &total);
+        basalt::core::gpu_mem_info(&free_b, &total);
         free.push_back(free_b);
     }
     return plan_pack(*gg_, *geo_, *opt_, *bd_, free, vram_reserve(*req_).mib);
@@ -574,7 +544,8 @@ bool Loaded::plan_stage(const GgufFile& gg, const dense::Geometry& g, const mode
     }
     {
         const core::OnDevice on(dev);
-        if (!reserve_block(gg, dense::Options{}, stage_lo_, g.n_layers, err)) {
+        stage_block_ = reserve_block(gg, dense::Options{}, stage_lo_, g.n_layers, err);
+        if (stage_block_ == kNoBlock) {
             err = "gpu-mode peer: " + gpus.cards[1].label + " has no room for the prompt layers: " + err;
             return false;
         }
@@ -768,39 +739,40 @@ const TensorInfo* Loaded::need(const GgufFile& gg, const std::string& name, int 
     return t;
 }
 
-// One allocation on the current device for the tensors the load places there (on_card's), carved by take().
-bool Loaded::reserve_block(const GgufFile& gg, const dense::Options& o, int lo, int hi, std::string& err, bool movable) {
+// One allocation on the current device for the tensors the load places there (on_card's); take() carves the block the
+// caller then names; its index, or kNoBlock.
+size_t Loaded::reserve_block(const GgufFile& gg, const dense::Options& o, int lo, int hi, std::string& err, bool movable) {
     uint64_t bytes = 0;
     for (const TensorInfo& t : gg.tensors())
         if (on_card(t.name, o, lo, hi)) bytes += weight_bytes(t);
     int dev = 0;
     cudaGetDevice(&dev);
-    Block& b = blocks_[dev];
+    Block b;
+    b.dev = dev;
     const bool mapped = movable && b.allocate_movable(bytes);
     if (movable && !mapped) basalt::log::warn("basalt qwen35", "could not allocate movable weights; using ordinary device memory");
     if (!mapped && cudaMalloc((void**) &b.base, bytes) != cudaSuccess) {
         (void) cudaGetLastError();
-        blocks_.erase(dev);
         err = "qwen35: out of device memory for " + std::to_string((unsigned long long) (bytes >> 20)) + " MiB of weights on CUDA" +
               std::to_string(dev);
-        return false;
+        return kNoBlock;
     }
     b.size = bytes;
-    return true;
+    blocks_.push_back(std::move(b));
+    return blocks_.size() - 1;
 }
 
-// `bytes` of the current device's block (256-byte aligned)
+// `bytes` of the block in hand (256-byte aligned)
 void* Loaded::take(uint64_t bytes, const std::string& name, std::string& err) {
-    int dev = 0;
-    cudaGetDevice(&dev);
-    const auto it = blocks_.find(dev);
     const uint64_t need = (bytes + 255) & ~(uint64_t) 255;
-    if (it == blocks_.end() || it->second.used + need > it->second.size) {
-        err = "qwen35: " + name + " does not fit the weights' block on CUDA" + std::to_string(dev);
+    if (cur_block_ >= blocks_.size() || blocks_[cur_block_].used + need > blocks_[cur_block_].size) {
+        err = "qwen35: " + name + " does not fit the weights' block" +
+              (cur_block_ < blocks_.size() ? " on CUDA" + std::to_string(blocks_[cur_block_].dev) : std::string());
         return nullptr;
     }
-    void* d = it->second.base + it->second.used;
-    it->second.used += need;
+    Block& b = blocks_[cur_block_];
+    void* d = b.base + b.used;
+    b.used += need;
     ++n_tensors_;
     return d;
 }

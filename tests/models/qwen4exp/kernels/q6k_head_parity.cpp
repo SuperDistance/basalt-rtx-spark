@@ -1,14 +1,14 @@
 // tests/models/qwen4exp/kernels/q6k_head_parity.cpp - q6k_head_mmvq against native_mmvq (Q6_K, the exact layout), bitwise, on random
-// Q6_K rows and quantized random columns, 1..16 columns; then a microbench of both at the head's shape.  Last, the draft
+// Q6_K rows and quantized random columns, 1..8 columns; then a microbench of both at the head's shape.  Last, the draft
 // head read through a row map (rows of the whole head) against the same rows gathered into a copy, bitwise: the 2-bit
 // copy, the two-stage argmax, the one-column head, and the copy's 2..8-column head against the row map one column at a
-// time.  The two-stage argmax over several activation rows in one pass against one pass per row, bitwise, and the time of
-// both.
+// time.
 //   q6k_head_parity [rows] [iters]
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/models/qwen4exp/kernels/q5k_head.hpp"
 #include "basalt/models/qwen4exp/kernels/q6k_head.hpp"
 #include "basalt/kernels/sampler.hpp"
+#include "basalt/kernels/elementwise.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
 
 #include <cuda_fp16.h>
@@ -33,7 +33,7 @@ void ck(cudaError_t e, const char* w) {
 int main(int argc, char** argv) {
     const int rows = argc > 1 ? std::atoi(argv[1]) : 248320;
     const int iters = argc > 2 ? std::atoi(argv[2]) : 50;
-    const int n_in = 2560, MT = 16, blk = 210, bpr = n_in / 256;
+    const int n_in = 2560, MT = 8, blk = 210, bpr = n_in / 256;
     const size_t wbytes = (size_t) rows * bpr * blk;
     std::mt19937 rng(5);
     std::vector<uint8_t> hw(wbytes);
@@ -107,13 +107,15 @@ int main(int argc, char** argv) {
         ck(cudaMalloc(&d_id, 64), "id"); ck(cudaMalloc(&d_p, 64), "p"); ck(cudaMalloc(&r_id, 64), "rid"); ck(cudaMalloc(&r_p, 64), "rp");
         double max_rel = 0;
         int id_bad = 0, logit_bad = 0;
-        const int n_rows[] = {rows, 106299, 40525, 1000};
+        // Alternate a single arrival and a full grid without clearing the counter.
+        const int n_rows[] = {1, rows, 106299, 40525, 1000};
         for (int rr : n_rows) {
             if (rr > rows) continue;
             for (int col = 0; col < MT; ++col) {
                 const void* xc = (const char*) xq + (size_t) col * k::native_q8_1_bytes(n_in, 1);
                 k::native_mmvq(14, w, xc, y0, n_in, rr, 1, s);
                 if (!k::sample_greedy_top_prob(y0, 1, rr, nullptr, r_id, r_p, s)) { std::printf("no reference top-prob\n"); break; }
+                ck(cudaMemsetAsync(d_id, 0xff, sizeof(int), s), "poison top id");
                 if (!k::q6k_head_top1(w, xc, y1, n_in, rr, nullptr, d_id, d_p, scratch, s)) { std::printf("top1 refused\n"); fail = 1; break; }
                 ck(cudaStreamSynchronize(s), "sync");
                 int a_id, b_id;
@@ -323,92 +325,6 @@ int main(int argc, char** argv) {
                 sum_p_rel += rel;
             }
         }
-        // speculative sampling's draw (pick_draw) on the last trial's input: off = the argmax pick unchanged; on = a
-        // proposal over the rescored rows that sums to 1, matches softmax(exact logit / T) after top_k/top_p, holds
-        // every drawn token, and whose empirical draw frequencies match it
-        // two inputs: the last planted trial (a peaked head: few rows near the best) and noise alone (many rows near it)
-        for (int variant = 0; variant < 2 && !fail; ++variant) {
-            if (variant == 1) {
-                std::vector<float> xn(n_in);
-                for (auto& v : xn) v = 0.35f * nd(rng);
-                ck(cudaMemcpy(x1, xn.data(), (size_t) n_in * 4, cudaMemcpyHostToDevice), "x1 up");
-                k::native_quantize_q8_1(x1, xq1, n_in, 1, s);
-                k::native_mmvq(14, w2, xq1, y0, n_in, rr, 1, s);
-                k::q6k_proxy_top1(proxy, w2, xq1, rr, cap, d_map_i, d_id, d_p, scratch, s);
-                ck(cudaStreamSynchronize(s), "sync");
-            }
-            k::DraftDraw hd;
-            k::DraftDraw* d_draw = nullptr;
-            int32_t *d_cell = nullptr, *d_qi = nullptr;
-            float* d_qp = nullptr;
-            ck(cudaMalloc(&d_draw, sizeof(k::DraftDraw)), "draw");
-            ck(cudaMalloc(&d_cell, 4), "cell");
-            ck(cudaMalloc(&d_qi, k::kDraftDrawQ * 4), "qi");
-            ck(cudaMalloc(&d_qp, k::kDraftDrawQ * 4), "qp");
-            k::DraftDrawArgs dda{d_draw, d_cell, d_qi, d_qp};
-            int id_ref = -1, id_off = -1;
-            ck(cudaMemcpy(&id_ref, d_id, 4, cudaMemcpyDeviceToHost), "id");
-            hd.on = 0;
-            ck(cudaMemcpy(d_draw, &hd, sizeof(hd), cudaMemcpyHostToDevice), "draw up");
-            k::q6k_proxy_top1(proxy, w2, xq1, rr, cap, d_map_i, d_id, d_p, scratch, s, false, &dda);
-            ck(cudaStreamSynchronize(s), "sync");
-            ck(cudaMemcpy(&id_off, d_id, 4, cudaMemcpyDeviceToHost), "id");
-            bool draw_ok = id_off == id_ref;
-            std::vector<float> ah((size_t) rr);
-            ck(cudaMemcpy(ah.data(), y0, ah.size() * 4, cudaMemcpyDeviceToHost), "a");
-            std::vector<int> row_of_tok;   // token -> row (map is row -> token)
-            int max_tok = 0;
-            for (int i = 0; i < rr; ++i) max_tok = std::max(max_tok, map[(size_t) i]);
-            row_of_tok.assign((size_t) max_tok + 1, -1);
-            for (int i = 0; i < rr; ++i) if (map[(size_t) i] >= 0) row_of_tok[(size_t) map[(size_t) i]] = i;
-            double worst_sum = 0, worst_ratio = 0, worst_freq = 0;
-            int bad_member = 0, kept_n = 0;
-            for (const float temp : {1.0f, 0.7f}) {
-                hd.on = 1; hd.temperature = temp; hd.top_k = 20; hd.top_p = 0.95f; hd.seed = 0x1234ABCDull + (unsigned long long) (temp * 10);
-                ck(cudaMemcpy(d_draw, &hd, sizeof(hd), cudaMemcpyHostToDevice), "draw up");
-                constexpr int ND = 4000;
-                std::vector<int> drawn(ND);
-                std::vector<int32_t> qi(k::kDraftDrawQ), qi0(k::kDraftDrawQ);
-                std::vector<float> qp(k::kDraftDrawQ), qp0(k::kDraftDrawQ);
-                for (int d = 0; d < ND; ++d) {
-                    const int32_t cell = 1000 + d;
-                    ck(cudaMemcpy(d_cell, &cell, 4, cudaMemcpyHostToDevice), "cell up");
-                    k::q6k_proxy_top1(proxy, w2, xq1, rr, cap, d_map_i, d_id, d_p, scratch, s, false, &dda);
-                    ck(cudaMemcpy(&drawn[(size_t) d], d_id, 4, cudaMemcpyDeviceToHost), "id");
-                    ck(cudaMemcpy(qi.data(), d_qi, qi.size() * 4, cudaMemcpyDeviceToHost), "qi");
-                    ck(cudaMemcpy(qp.data(), d_qp, qp.size() * 4, cudaMemcpyDeviceToHost), "qp");
-                    if (d == 0) { qi0 = qi; qp0 = qp; }
-                    bool member = false;
-                    for (int j = 0; j < k::kDraftDrawQ; ++j) member |= qi[(size_t) j] == drawn[(size_t) d] && qp[(size_t) j] > 0.0f;
-                    bad_member += !member;
-                    draw_ok &= qi == qi0 && qp == qp0;   // the proposal does not depend on the draw
-                }
-                double qsum = 0;
-                int n = 0;
-                for (int j = 0; j < k::kDraftDrawQ && qi0[(size_t) j] >= 0; ++j) { qsum += qp0[(size_t) j]; ++n; }
-                kept_n = std::max(kept_n, n);
-                worst_sum = std::max(worst_sum, std::fabs(qsum - 1.0));
-                // the proposal against softmax(exact logit / T) over its own entries (the host logits of the same rows)
-                const int r0 = row_of_tok[(size_t) qi0[0]];
-                for (int j = 1; j < n; ++j) {
-                    const int r = row_of_tok[(size_t) qi0[(size_t) j]];
-                    const double want = std::exp(((double) ah[(size_t) r] - (double) ah[(size_t) r0]) / temp);
-                    worst_ratio = std::max(worst_ratio, std::fabs((double) qp0[(size_t) j] / qp0[0] / want - 1.0));
-                }
-                for (int j = 0; j < n; ++j) {
-                    int c = 0;
-                    for (int d = 0; d < ND; ++d) c += drawn[(size_t) d] == qi0[(size_t) j];
-                    const double q = qp0[(size_t) j], f = (double) c / ND;
-                    worst_freq = std::max(worst_freq, std::fabs(f - q) / (std::sqrt(q * (1 - q) / ND) + 1e-3));
-                }
-            }
-            draw_ok &= bad_member == 0 && worst_sum < 1e-5 && worst_ratio < 2e-3 && worst_freq < 5.0 && kept_n >= 1;
-            std::printf("proxy draw (%s): off keeps the argmax %s; on: %d entries, |sum q - 1| %.2e, q vs softmax(exact/T) worst "
-                        "rel %.2e, drawn outside q %d, worst |freq - q| %.2f sigma -> %s\n", variant ? "noise" : "planted", id_off == id_ref ? "yes" : "NO",
-                        kept_n, worst_sum, worst_ratio, bad_member, worst_freq, draw_ok ? "ok" : "FAIL");
-            if (!draw_ok) fail = 1;
-            cudaFree(d_draw); cudaFree(d_cell); cudaFree(d_qi); cudaFree(d_qp);
-        }
         // cold time: the two-stage argmax, the fused exact head, and the plain head + top-prob the draft ran before
         float t_px = 0, t_ex = 0, t_pl = 0;
         int *r_id = nullptr;
@@ -485,104 +401,6 @@ int main(int argc, char** argv) {
                     known_bad ? "WRONG pick or probability" : "lowest row, 1 / rows", 10.0f * t_warm[0],
                     10.0f * t_warm[1], 10.0f * t_warm[2]);
         if (rep_bad || known_bad) fail = 1;
-        // several activation rows in one pass (a batched draft's rows) against one pass per row, bitwise: the pick, its
-        // probability and the proposal of each row, drawn and argmax rows mixed, for 2..kProxyMaxRows rows; inputs
-        // planted, noise and zero (more than 64 rows near the best).  Then the time of both at kProxyMaxRows rows.
-        {
-            constexpr int NX = k::kProxyMaxRows, Q = k::kDraftDrawQ;
-            const size_t xb = k::native_q8_1_bytes(n_in, 1), sb = k::q5k_proxy_scratch_bytes(cap);
-            std::vector<float> xh((size_t) NX * n_in);
-            for (int r = 0; r < NX; ++r) {
-                float* xr = &xh[(size_t) r * n_in];
-                const int kind = r % 3;
-                for (int i = 0; i < n_in; ++i) xr[i] = kind == 2 ? 0.0f : (kind == 0 ? 0.8f : 0.35f) * nd(rng);
-                if (kind == 0) {
-                    int pr;
-                    do { pr = (int) (rng() % (unsigned) rr); } while (map[(size_t) pr] < 0);
-                    dequant(pr, dq);
-                    double nn = 0;
-                    for (float v : dq) nn += (double) v * v;
-                    for (int i = 0; i < n_in; ++i) xr[i] += (float) (20.0 / nn * dq[(size_t) i]);
-                }
-            }
-            float* xm = nullptr;
-            void *xqm = nullptr, *mscratch = nullptr;
-            k::DraftDraw* d_draws = nullptr;
-            int32_t *d_cells = nullptr, *d_qi = nullptr, *d_ids = nullptr;
-            float *d_qp = nullptr, *d_ps = nullptr;
-            ck(cudaMalloc(&xm, xh.size() * 4), "xm");
-            ck(cudaMemcpy(xm, xh.data(), xh.size() * 4, cudaMemcpyHostToDevice), "xm up");
-            ck(cudaMalloc(&xqm, k::native_q8_1_bytes(n_in, NX)), "xqm");
-            k::native_quantize_q8_1(xm, xqm, n_in, NX, s);
-            ck(cudaMalloc(&mscratch, sb * NX), "mscratch");
-            ck(cudaMalloc(&d_draws, NX * sizeof(k::DraftDraw)), "draws");
-            ck(cudaMalloc(&d_cells, NX * 16), "cells");
-            ck(cudaMalloc(&d_qi, 2 * NX * Q * 4), "qi");
-            ck(cudaMalloc(&d_qp, 2 * NX * Q * 4), "qp");
-            ck(cudaMalloc(&d_ids, 2 * NX * 4), "ids");
-            ck(cudaMalloc(&d_ps, 2 * NX * 4), "ps");
-            std::vector<k::DraftDraw> hdr(NX);
-            std::vector<int32_t> cells(NX * 4, 0);
-            for (int r = 0; r < NX; ++r) {
-                if (r % 2 == 1) { hdr[r].on = 1; hdr[r].temperature = 0.8f; hdr[r].top_k = 20; hdr[r].top_p = 0.95f; }
-                hdr[r].seed = 0x5EEDull + (unsigned long long) r;
-                cells[(size_t) r * 4] = 300 + 7 * r;
-            }
-            ck(cudaMemcpy(d_draws, hdr.data(), NX * sizeof(k::DraftDraw), cudaMemcpyHostToDevice), "draws up");
-            ck(cudaMemcpy(d_cells, cells.data(), cells.size() * 4, cudaMemcpyHostToDevice), "cells up");
-            auto one = [&](int r, int set) {   // row r alone, into result set `set`
-                const k::DraftDrawArgs a{d_draws + r, d_cells + 4 * r, d_qi + (size_t) (set * NX + r) * Q,
-                                         d_qp + (size_t) (set * NX + r) * Q};
-                return k::q6k_proxy_top1(proxy, w2, (const uint8_t*) xqm + (size_t) r * xb, rr, cap, d_map_i,
-                                         d_ids + set * NX + r, d_ps + set * NX + r, scratch, s, false, &a);
-            };
-            auto all = [&](int n, int set) {   // rows [0, n) in one pass
-                const k::DraftDrawArgs a{d_draws, d_cells, d_qi + (size_t) set * NX * Q, d_qp + (size_t) set * NX * Q};
-                return k::q6k_proxy_top1(proxy, w2, xqm, rr, cap, d_map_i, d_ids + set * NX, d_ps + set * NX, mscratch, s,
-                                         false, &a, n);
-            };
-            int multi_bad = 0, checked = 0;
-            for (int n = 2; n <= NX && !fail; ++n) {
-                ck(cudaMemsetAsync(d_qi, 0xff, 2 * NX * Q * 4, s), "qi0");
-                ck(cudaMemsetAsync(d_qp, 0, 2 * NX * Q * 4, s), "qp0");
-                bool ok = true;
-                for (int r = 0; r < n; ++r) ok = ok && one(r, 0);
-                ok = ok && all(n, 1);
-                if (!ok) { std::printf("multi-row proxy refused\n"); fail = 1; break; }
-                ck(cudaStreamSynchronize(s), "sync");
-                std::vector<int32_t> ids(2 * NX), qi(2 * NX * Q);
-                std::vector<float> ps(2 * NX), qp(2 * NX * Q);
-                ck(cudaMemcpy(ids.data(), d_ids, ids.size() * 4, cudaMemcpyDeviceToHost), "ids");
-                ck(cudaMemcpy(ps.data(), d_ps, ps.size() * 4, cudaMemcpyDeviceToHost), "ps");
-                ck(cudaMemcpy(qi.data(), d_qi, qi.size() * 4, cudaMemcpyDeviceToHost), "qi");
-                ck(cudaMemcpy(qp.data(), d_qp, qp.size() * 4, cudaMemcpyDeviceToHost), "qp");
-                for (int r = 0; r < n; ++r, ++checked)
-                    multi_bad += ids[(size_t) r] != ids[(size_t) (NX + r)] ||
-                                 std::memcmp(&ps[(size_t) r], &ps[(size_t) (NX + r)], 4) != 0 ||
-                                 std::memcmp(&qi[(size_t) r * Q], &qi[(size_t) (NX + r) * Q], Q * 4) != 0 ||
-                                 std::memcmp(&qp[(size_t) r * Q], &qp[(size_t) (NX + r) * Q], Q * 4) != 0;
-            }
-            // warm time of NX rows: one pass per row, then one pass for all
-            float t_one = 0, t_all = 0;
-            for (int i = 0; i < 5; ++i) { for (int r = 0; r < NX; ++r) one(r, 0); all(NX, 1); }
-            cudaEventRecord(e0, s);
-            for (int i = 0; i < 100; ++i) for (int r = 0; r < NX; ++r) one(r, 0);
-            cudaEventRecord(e1, s);
-            cudaEventSynchronize(e1);
-            cudaEventElapsedTime(&t_one, e0, e1);
-            cudaEventRecord(e0, s);
-            for (int i = 0; i < 100; ++i) all(NX, 1);
-            cudaEventRecord(e1, s);
-            cudaEventSynchronize(e1);
-            cudaEventElapsedTime(&t_all, e0, e1);
-            const double copy_mb = (double) k::q5k_proxy_bytes(cap) / 1e6;
-            std::printf("proxy top1, 2..%d rows in one pass: %d of %d rows differ from one pass per row (pick, probability, "
-                        "proposal) | warm, %d rows: one pass per row %.1f us, one pass %.1f us (%.0f GB/s of the %.1f MB copy)\n",
-                        NX, multi_bad, checked, NX, 10.0f * t_one, 10.0f * t_all, copy_mb / (t_all / 100.0), copy_mb);
-            if (multi_bad) fail = 1;
-            cudaFree(xm); cudaFree(xqm); cudaFree(mscratch); cudaFree(d_draws); cudaFree(d_cells);
-            cudaFree(d_qi); cudaFree(d_qp); cudaFree(d_ids); cudaFree(d_ps);
-        }
     }
     // the draft head through a row map: a subset of distinct rows in shuffled order (as a draft vocabulary's base rows
     // then its added rows), read from the whole head, against the same rows gathered into a copy

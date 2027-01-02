@@ -13,13 +13,12 @@
 // another stream of the same card.  The span copy goes through the card's copy queue and finishes only after the
 // burst; the kernels do not wait for it.
 #include "basalt/models/qwen4exp/kernels/dec_moe.hpp"
-#include "basalt/core/device_memory.hpp"
 #include "basalt/core/device_copy.hpp"
+#include "basalt/platform/clock.hpp"
 
 #include <cuda_runtime.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

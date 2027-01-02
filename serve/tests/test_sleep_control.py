@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from serve.engine.errors import EngineDied, GpuBusy
+from serve.engine.errors import EngineDied, GpuBusy, QueueFull
 from serve.frontend import ChatTemplate
 from serve.handler import serve
 from serve.service_core import RamShort
@@ -85,6 +85,38 @@ class SleepControl(unittest.TestCase):
             self.assertIsNone(self.router.external_sleep)
         finally:
             self.router.leave(turn)
+
+    def test_sleep_waits_for_an_unload_started_during_the_drain(self):
+        other = Service(ControlledEngine(self.svc.tok), self.svc.tok, self.svc.template, model_name="B")
+        router = Router([self.svc, other], max_loaded=2)
+        router.active.update({self.svc: None, other: None})
+        turn = router.join(self.svc)
+        self.assertTrue(router.wait(turn, 0))
+        result, draining, checked = [], threading.Event(), threading.Event()
+        wait_for = router.cv.wait_for
+
+        def drain(predicate, timeout):
+            def check():
+                done = predicate()
+                (draining if router.running else checked).set()
+                return done
+            return wait_for(check, timeout)
+
+        def unload():
+            router.leave(turn)
+            self.assertTrue(checked.wait(2))   # sleep saw the last turn leave while B was still unloading
+
+        worker = threading.Thread(target=lambda: result.append(router.sleep_control(wait_s=4)))
+        with mock.patch.object(router.cv, "wait_for", side_effect=drain), \
+                mock.patch.object(other.engine, "unload", side_effect=unload):
+            worker.start()
+            try:
+                self.assertTrue(draining.wait(2))
+                self.assertEqual(router.unload(other), "unloaded")
+            finally:
+                worker.join(5)
+        self.assertEqual(result, ["asleep"])
+        self.assertEqual((self.engine.sleeps, other.engine.sleeps), (1, 0))
 
     def test_sleep_checks_service_queue_and_control_lock(self):
         self.svc.status["queued"] = 1
@@ -328,6 +360,40 @@ class SleepControl(unittest.TestCase):
         self.assertTrue(self.router.wait(late, 1))
         self.router.leave(late)
 
+    def test_held_arrivals_count_against_max_queue(self):
+        self.router.max_queue = 1
+        self.assertEqual(self.post("/sleep", b'{"queue": true}')[0], 200)
+        first, second = self.router.join(self.svc), self.router.join(self.svc)
+        with self.assertRaises(QueueFull):
+            self.router.wait(second, 0)
+        self.assertEqual(list(self.router.held), [first])
+        self.router.leave(first)
+        self.router.leave(second)
+        self.assertEqual(self.post("/wake")[0], 200)
+
+    def test_shutdown_interrupts_a_waiting_sleep(self):
+        turn = self.router.join(self.svc)
+        result, waiting = [], threading.Event()
+        wait_for = self.router.cv.wait_for
+
+        def drain(predicate, timeout=None):
+            waiting.set()
+            return wait_for(predicate, timeout)
+
+        worker = threading.Thread(target=lambda: result.append(self.post("/sleep", b'{"wait_s": 4}')))
+        with mock.patch.object(self.router.cv, "wait_for", side_effect=drain):
+            worker.start()
+            try:
+                self.assertTrue(waiting.wait(2))
+                self.router.stop()
+                worker.join(2)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(result[0][0], 409)
+                self.assertEqual(self.engine.sleeps, 0)
+            finally:
+                self.router.leave(turn)
+                worker.join(5)
+
     def test_a_queued_chat_is_answered_after_wake(self):
         self.assertEqual(self.post("/sleep", b'{"queue": true}')[0], 200)
         result = []
@@ -358,6 +424,8 @@ class SleepControl(unittest.TestCase):
                 pass
             late = self.router.join(self.svc)
             self.assertFalse(self.router.wait(late, 0.05))  # held, not a 503
+            self.assertEqual(self.post("/sleep")[0], 409)
+            self.assertIn(late, self.router.held)       # a competing control cannot release the first one's queue
         finally:
             self.router.leave(turn)
             worker.join(5)

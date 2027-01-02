@@ -1,15 +1,12 @@
 // src/core/expert_source.cpp - the adapter.  See the header for the three clauses of the contract.
 #include "basalt/core/expert_source.hpp"
-#include "basalt/core/diag.hpp"
-#include "basalt/core/device_memory.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/core/peer_experts.hpp"
 #include "basalt/kernels/cpu/expert_layout.hpp"
-#include "file_pin_ranges.hpp"
+#include "basalt/platform/clock.hpp"
 
 #include "basalt/core/pinned.hpp"
 #include "basalt/core/loader.hpp"
-#include "basalt/core/vmm.hpp"
 #include "basalt/core/ram_load.hpp"
 #include "basalt/platform/file.hpp"
 #include "basalt/platform/direct_file.hpp"
@@ -22,7 +19,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -155,6 +151,31 @@ int64_t choose_resident_room(const std::vector<uint64_t>& slot_bytes, uint64_t b
     return choose_resident_keep_from(slot_bytes, base_bytes, spares_fit ? budget - spare_bytes : budget, lend_from);
 }
 
+int64_t select_victim_reserve(const std::vector<std::pair<int32_t, int32_t>>& primary_gpu_pairs,
+                              const std::vector<int32_t>& pair_slot, const std::vector<int64_t>& quota,
+                              int64_t lo, int64_t hi, std::vector<char>& reserved) {
+    reserved.assign(primary_gpu_pairs.size(), 0);
+    if (lo >= hi) return 0;
+    int64_t marked = 0;
+    std::vector<std::pair<int32_t, size_t>> cand;
+    for (size_t layer = 0; layer < quota.size(); ++layer) {
+        if (quota[layer] <= 0) continue;
+        cand.clear();
+        for (size_t i = 0; i < primary_gpu_pairs.size(); ++i)
+            if (primary_gpu_pairs[i].first == (int32_t) layer && pair_slot[i] >= lo && pair_slot[i] < hi)
+                cand.emplace_back(pair_slot[i], i);
+        std::sort(cand.begin(), cand.end(),
+                  [](const std::pair<int32_t, size_t>& a, const std::pair<int32_t, size_t>& b) {
+                      return a.first > b.first;
+                  });
+        for (int64_t q = 0; q < quota[layer] && q < (int64_t) cand.size(); ++q) {
+            reserved[cand[(size_t) q].second] = 1;
+            ++marked;
+        }
+    }
+    return marked;
+}
+
 uint64_t budget_lend_room(uint64_t budget_bytes, uint64_t complement_bytes) {
     return budget_bytes > 0 && budget_bytes >= complement_bytes ? budget_bytes : 0;
 }
@@ -194,7 +215,7 @@ bool home_region_used(const HomeRegion& r, const std::vector<uint64_t>& offsets)
 // ================================ THE FILE-BACKED SOURCE ================================
 
 FileExpertSource::FileExpertSource() = default;
-FileExpertSource::~FileExpertSource() { advise_worker_.reset(); close(); }
+FileExpertSource::~FileExpertSource() { close(); }
 
 bool FileExpertSource::open(const FileRange& experts, int64_t n_layers, int64_t n_expert, std::string& err) {
     close();
@@ -291,8 +312,9 @@ bool FileExpertSource::open(const FileRange& experts, int64_t n_layers, int64_t 
         return false;
     }
     const std::string& path = experts.path;
-    uint64_t fsize = 0;
-    if (!platform::file_size(path, fsize)) { err = "FileExpertSource: cannot open " + path; return false; }
+    auto file = experts.file ? experts.file : platform::OpenedFile::open(path);
+    if (!file) { err = "FileExpertSource: cannot open " + path; return false; }
+    const uint64_t fsize = file->size();
     // a whole file is exactly the experts; a section must be, and lie inside the file
     const uint64_t have = experts.bytes != 0 ? experts.bytes : fsize;
     if (have != want || experts.offset > fsize || have > fsize - experts.offset) {
@@ -310,12 +332,9 @@ bool FileExpertSource::open(const FileRange& experts, int64_t n_layers, int64_t 
     mo.bytes = want;
     mo.shared = true;
     std::string map_err;
-    auto view_map = platform::MappedFile::open_ro(path, &map_err, mo);
+    auto view_map = platform::MappedFile::open_ro_fd(file->fd(), path, &map_err, mo);
     if (!view_map) { err = "FileExpertSource: " + map_err; return false; }
-    // A plain descriptor for the prompt path's positional reads: the view stays read-only for the compute.  The
-    // bulk fills read it unbuffered through the loader.  A failure here is not fatal - the caller
-    // falls back to copying from the view.
-    fd_ = platform::open_fd_utf8(path);
+    file_ = std::move(file);
     path_ = path;
     view_ = std::move(*view_map);
     file_off_ = experts.offset;
@@ -332,8 +351,10 @@ bool FileExpertSource::open(const FileRange& experts, int64_t n_layers, int64_t 
 }
 
 void FileExpertSource::close() {
+    // Keep a concurrent advice request from starting another worker until the source is closed.
+    std::lock_guard<std::mutex> g(advise_mu_);
+    advise_worker_.reset();   // stop and join before clearing the source buffers
     repin_join();
-    drop_file_pins();
     if (complement_arena_ != nullptr) {
         if (complement_allocation_.allocation_pinned()) complement_allocation_.reset();
         else if (complement_pinned_ && !complement_partial_) (void) cudaFreeHost(complement_arena_);
@@ -341,7 +362,8 @@ void FileExpertSource::close() {
             if (complement_partial_) unregister_complement();
             if (complement_locked_ > 0)
                 basalt::platform::unlock_resident((uint8_t*) complement_arena_ + complement_lock_off_, complement_locked_);
-            if (complement_allocation_.data()) complement_allocation_.reset();
+            if (complement_shared_.valid()) complement_shared_.close();
+            else if (complement_allocation_.data()) complement_allocation_.reset();
             else basalt::platform::free_aligned(complement_arena_);
         }
     }
@@ -387,7 +409,6 @@ void FileExpertSource::close() {
     complement_slice_dev_.clear();
     complement_bytes_ = 0;
     complement_offsets_.clear();
-    ++places_gen_;
     complement_pinned_ = false;
     unpinned_ = false;
     pin_units_.clear();
@@ -398,13 +419,16 @@ void FileExpertSource::close() {
     complement_ready_ = false;
     complement_locked_ = 0;
     complement_lent_slots_ = 0;
+    complement_quota_reserved_ = 0;
+    complement_quota_hi_ = 0;
+    complement_backed_top_ = 0;
+    complement_reserved_.clear();
     ram_reads_.store(0);
     file_read_bytes_.store(0);
     file_us_.store(0);
     basalt::platform::ram_guard_reclaim_view(nullptr, 0);   // before the view is unmapped
     view_.reset();
-    platform::close_fd(fd_);
-    fd_ = -1;
+    file_.reset();
     path_.clear();
     base_ = nullptr;
     blobs_ = 0;
@@ -416,7 +440,7 @@ void FileExpertSource::close() {
     layer_blob_bytes_.clear();
     expert_bytes_.clear();
     expert_off_.clear();
-    reads_ = 0;
+    reads_.store(0, std::memory_order_relaxed);
 }
 
 
@@ -469,14 +493,36 @@ bool plan_cache_slots(LoadPlan& plan, ExpertSource& src, ExpertCache& cache, int
 
 bool FileExpertSource::advise_pairs(const std::pair<int32_t, int32_t>* pairs, int64_t n) const {
     if (base_ == nullptr || !basalt::platform::read_ahead_enabled()) return false;
-    for (int64_t i = 0; pairs != nullptr && i < n; ++i) {
+    if (pairs == nullptr || n <= 0) return true;
+    struct Range {
+        const uint8_t* addr;
+        uint64_t bytes;
+    };
+    std::vector<Range> ranges;
+    ranges.reserve((size_t) n);
+    for (int64_t i = 0; i < n; ++i) {
         const int64_t l = pairs[i].first, e = pairs[i].second;
         if (l < 0 || e < 0 || l >= n_layers_ || e >= n_expert_) continue;
         // an expert held in RAM is not read from the file
         if (complement_ready_ && complement_offsets_[(size_t) l * (size_t) n_expert_ + (size_t) e] != kNoComplement)
             continue;
-        if (const uint8_t* b = mapped_blob(l, e)) basalt::platform::advise_willneed(b, blob_bytes_at(l, e));
+        if (const uint8_t* b = mapped_blob(l, e)) ranges.push_back({b, blob_bytes_at(l, e)});
     }
+    if (ranges.empty()) return true;
+    std::sort(ranges.begin(), ranges.end(), [](const Range& a, const Range& b) { return a.addr < b.addr; });
+    std::vector<const void*> addrs;
+    std::vector<uint64_t> sizes;
+    addrs.reserve(ranges.size());
+    sizes.reserve(ranges.size());
+    for (const Range& r : ranges) {
+        if (!addrs.empty() && addrs.back() == r.addr) {
+            if (r.bytes > sizes.back()) sizes.back() = r.bytes;
+            continue;
+        }
+        addrs.push_back(r.addr);
+        sizes.push_back(r.bytes);
+    }
+    basalt::platform::advise_willneed(addrs.data(), sizes.data(), addrs.size());
     return true;
 }
 
@@ -506,7 +552,6 @@ bool FileExpertSource::copy_blob(int64_t layer, int64_t expert, uint8_t* dst) {
     }
     const auto t0 = std::chrono::steady_clock::now();
     if (!copy_from_files(layer, expert, dst)) return false;
-    if (file_resident(layer, expert)) return true;
     file_us_.fetch_add((uint64_t) std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(),
                        std::memory_order_relaxed);
     file_read_bytes_.fetch_add(bytes, std::memory_order_relaxed);
@@ -515,13 +560,12 @@ bool FileExpertSource::copy_blob(int64_t layer, int64_t expert, uint8_t* dst) {
 
 bool FileExpertSource::file_extent(int64_t layer, int64_t expert, int& fd, uint64_t& offset) const {
     const uint8_t* b = mapped_blob(layer, expert);
-    if (b == nullptr || fd_ < 0) return false;
+    if (b == nullptr || !file_) return false;
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
     // a blob held in RAM (the complement, or a staged exchange) is not read from the file
     if (complement_ready_ && (complement_offsets_[index] != kNoComplement || (!override_.empty() && override_[index] != nullptr)))
         return false;
-    if (file_resident(layer, expert)) return false;
-    fd = fd_;
+    fd = file_->fd();
     offset = file_off_ + (uint64_t) (b - base_);
     return true;
 }
@@ -582,21 +626,15 @@ const uint8_t* FileExpertSource::blob(int64_t layer, int64_t expert) {
     }
     if (from_files) {
         result = mapped_blob(layer, expert);
-        if (result != nullptr) {
-            if (file_resident(layer, expert)) ram_reads_.fetch_add(1, std::memory_order_relaxed);
-            else {
-                file_read_bytes_.fetch_add(bytes, std::memory_order_relaxed);
-                if (complement_ready_) file_reads_.fetch_add(1, std::memory_order_relaxed);
-            }
-        }
+        if (result != nullptr)
+            file_read_bytes_.fetch_add(bytes, std::memory_order_relaxed);
+        if (complement_ready_ && result != nullptr) file_reads_.fetch_add(1, std::memory_order_relaxed);
     }
-    if (result != nullptr) ++reads_;
+    if (result != nullptr) reads_.fetch_add(1, std::memory_order_relaxed);
     return result;
 }
 
 const uint8_t* FileExpertSource::resident_blob(int64_t layer, int64_t expert) const {
-    // CUDA uses the registered view. CPU readers and cache refills use the original view.
-    if (file_resident(layer, expert)) return mapped_blob(layer, expert);
     if (!complement_ready_ || layer < 0 || expert < 0 || layer >= n_layers_ || expert >= n_expert_) return nullptr;
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
     if (complement_offsets_[index] != kNoComplement)
@@ -619,7 +657,7 @@ struct FileExpertSource::AdviseWorker {
             {
                 std::unique_lock<std::mutex> g(mu);
                 cv.wait(g, [this] { return stop || !q.empty(); });
-                if (q.empty()) return;
+                if (q.empty() && stop) return;
                 batch.swap(q);
             }
             (void) src->advise_pairs(batch.data(), (int64_t) batch.size());
@@ -636,8 +674,10 @@ struct FileExpertSource::AdviseWorker {
 };
 
 void FileExpertSource::advise_cpu(int64_t layer, const int32_t* ids, int64_t n) const {
-    if (base_ == nullptr || ids == nullptr || n <= 0 || !basalt::platform::read_ahead_enabled()) return;
-    std::call_once(advise_once_, [this] { advise_worker_.reset(new AdviseWorker(this)); });
+    if (ids == nullptr || n <= 0 || !basalt::platform::read_ahead_enabled()) return;
+    std::lock_guard<std::mutex> wg(advise_mu_);
+    if (base_ == nullptr) return;
+    if (!advise_worker_) advise_worker_.reset(new AdviseWorker(this));
     AdviseWorker& w = *advise_worker_;
     {
         std::lock_guard<std::mutex> g(w.mu);
@@ -657,138 +697,14 @@ bool FileExpertSource::pinned(int64_t layer, int64_t expert) const {
         return r >= 0 && homes_[(size_t) r].pinned;
     }
     if (complement_offsets_[index] >= complement_bytes_) return top_pinned_;
-    if (!complement_pinned_ || complement_host_ == nullptr) return false;
+    if (unpinned_ || !complement_pinned_ || complement_host_ == nullptr) return false;
     // a partial pin (CS-T): only the registered prefix
     return !complement_partial_ ||
            complement_offsets_[index] + bytes <= complement_pin_limit_;
 }
 
-uint64_t FileExpertSource::pin_file_experts(const std::vector<std::pair<int32_t, int32_t>>& rank,
-                                            const std::function<bool(int32_t, int32_t)>& skip, uint64_t budget) {
-    if constexpr (!platform::kBoundHostRegistration) return 0;
-    if (base_ == nullptr || !file_pins_.empty() || budget == 0 || !device_memory_model().integrated) return 0;
-    int device = -1, supported = 0;
-    if (cudaGetDevice(&device) != cudaSuccess ||
-        cudaDeviceGetAttribute(&supported, cudaDevAttrHostRegisterReadOnlySupported, device) != cudaSuccess ||
-        supported == 0) {
-        (void) cudaGetLastError();
-        return 0;
-    }
-    platform::HostMemory memory;
-    uint64_t allowance = 0;
-    std::string why;
-    if (!platform::host_available_memory(memory) || !host_pin_budget(allowance, why)) return 0;
-    const uint64_t reserve = plan_reserve(platform::ram_reserve());
-    budget = std::min({budget, allowance, ram_tier_room(memory.available, reserve, true)});
-    // File pages need commit for driver bookkeeping, even when the weights already have file backing.
-    if (const uint64_t commit = commit_room(reserve); mapped_expert_commit_bytes(budget) > commit)
-        budget = commit * kMappedExpertBytesPerCommitByte;
-    const uint64_t page = platform::system_page_size();
-    if (page == 0 || budget < page) return 0;
-
-    // Cache refills use the CPU view for CUDA host-to-device copies. Registering that address read-only changes
-    // how WDDM classifies the copy source. Use a separate virtual view backed by the same immutable file pages.
-    platform::MapOptions mo;
-    mo.offset = file_off_;
-    mo.bytes = mapped_bytes_;
-    mo.shared = true;
-    auto gpu_view = platform::MappedFile::open_ro(path_, nullptr, mo);
-    if (!gpu_view || reinterpret_cast<uintptr_t>(gpu_view->data()) % page != 0) return 0;
-
-    std::vector<std::pair<uint64_t, uint64_t>> ranked_ranges;
-    ranked_ranges.reserve(rank.size());
-    uint64_t wanted_expert_bytes = 0;
-    for (const auto& [layer, expert] : rank) {
-        const uint8_t* blob = mapped_blob(layer, expert);
-        if (blob == nullptr || skip(layer, expert) || has_resident(layer, expert)) continue;
-        const uint64_t off = (uint64_t) (blob - base_);
-        const uint64_t begin = off - off % page;
-        uint64_t end = off + blob_bytes_at(layer, expert);
-        if (end % page != 0) {
-            const uint64_t pad = page - end % page;
-            if (pad > mapped_bytes_ - end) continue;
-            end += pad;
-        }
-        ranked_ranges.emplace_back(begin, end);
-        wanted_expert_bytes += blob_bytes_at(layer, expert);
-    }
-
-    const uint64_t spill = wanted_expert_bytes - std::min(wanted_expert_bytes, budget);
-    const uint64_t file_cache = std::max(file_cache_keep(memory.available, reserve, true, wanted_expert_bytes, file_cache_),
-                                         file_cache_floor(spill, wanted_expert_bytes, file_cache_));
-    const uint64_t ram_reserve = reserve + file_cache;
-    budget = std::min(budget, ram_tier_room(memory.available, ram_reserve, true));
-    const auto plan = detail::plan_file_pin_ranges(ranked_ranges, budget);
-    file_pins_.reserve(plan.size());
-    uint64_t registered = 0;
-    for (const auto& [begin, end] : plan) {
-        const uint64_t span = end - begin;
-        const uint64_t free_ram = platform::available_memory();
-        if (mapped_expert_commit_bytes(span) > commit_room(reserve) ||
-            (free_ram > 0 && span > ram_tier_room(free_ram, ram_reserve, true))) {
-            basalt::log::info("basalt", "read-only expert registration reached the memory budget at %.1f MiB",
-                              (double) registered / 1048576.0);
-            break;
-        }
-        auto* host = const_cast<uint8_t*>(gpu_view->data() + begin);
-        const auto status = cudaHostRegister(host, (size_t) span, cudaHostRegisterMapped | cudaHostRegisterReadOnly);
-        if (status != cudaSuccess) {
-            basalt::log::warn("basalt", "read-only expert registration stopped at %.1f MiB: %s",
-                              (double) registered / 1048576.0, cudaGetErrorString(status));
-            (void) cudaGetLastError();
-            break;
-        }
-        void* alias = nullptr;
-        if (cudaHostGetDevicePointer(&alias, host, 0) != cudaSuccess || alias == nullptr) {
-            (void) cudaHostUnregister(host);
-            (void) cudaGetLastError();
-            break;
-        }
-        file_pins_.push_back({begin, end, static_cast<const uint8_t*>(alias)});
-        registered += span;
-    }
-    if (registered > 0) {
-        std::sort(file_pins_.begin(), file_pins_.end(), [](const FilePin& a, const FilePin& b) { return a.begin < b.begin; });
-        file_aliases_.resize((size_t) n_layers_ * (size_t) n_expert_);
-        for (int64_t layer = 0; layer < n_layers_; ++layer) {
-            for (int64_t expert = 0; expert < n_expert_; ++expert) {
-                const uint64_t bytes = blob_bytes_at(layer, expert);
-                const uint8_t* blob = mapped_blob(layer, expert);
-                if (blob == nullptr) continue;
-                const uint64_t off = (uint64_t) (blob - base_);
-                const auto at = std::upper_bound(file_pins_.begin(), file_pins_.end(), off,
-                    [](uint64_t value, const FilePin& pin) { return value < pin.begin; });
-                if (at == file_pins_.begin()) continue;
-                const FilePin& pin = *(at - 1);
-                if (off + bytes <= pin.end)
-                    file_aliases_[(size_t) layer * (size_t) n_expert_ + (size_t) expert] = pin.device + (off - pin.begin);
-            }
-        }
-        file_pin_view_ = std::move(*gpu_view);
-        ++places_gen_;
-        basalt::log::info("basalt", "read-only expert pages registered in %zu ranges", file_pins_.size());
-    }
-    return registered;
-}
-
-void FileExpertSource::drop_file_pins() {
-    if (file_pins_.empty()) return;
-    for (const FilePin& pin : file_pins_)
-        (void) cudaHostUnregister(const_cast<uint8_t*>(file_pin_view_.data() + pin.begin));
-    (void) cudaGetLastError();
-    file_pins_.clear();
-    file_aliases_.clear();
-    file_pin_view_ = {};
-    ++places_gen_;
-}
-
-const uint8_t* FileExpertSource::file_device_alias(int64_t layer, int64_t expert) const {
-    if (file_aliases_.empty() || layer < 0 || expert < 0 || layer >= n_layers_ || expert >= n_expert_) return nullptr;
-    return file_aliases_[(size_t) layer * (size_t) n_expert_ + (size_t) expert];
-}
-
 const uint8_t* FileExpertSource::device_alias(int64_t layer, int64_t expert) const {
-    if (!pinned(layer, expert)) return file_device_alias(layer, expert);
+    if (!pinned(layer, expert)) return nullptr;
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
     const uint64_t off = complement_offsets_[index];
     if (off < complement_bytes_ && complement_device_ == nullptr) return nullptr;
@@ -802,7 +718,7 @@ const uint8_t* FileExpertSource::device_alias(int64_t layer, int64_t expert) con
 }
 
 bool FileExpertSource::pcie_layer(int64_t layer) const {
-    if ((complement_ready_ && complement_pinned_ && complement_device_ != nullptr) || !file_pins_.empty())
+    if (complement_ready_ && complement_pinned_ && !unpinned_ && complement_device_ != nullptr)
         return layer >= 0 && layer < n_layers_;
     return device_alias(layer, 0) != nullptr;
 }

@@ -1,0 +1,437 @@
+{
+  "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+  "version": "v0.12.0 (ef50968b33)",
+  "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+  "bench_sha256": "14319dcedb1b14d4d835411a6c3bf3460710ba7b484a3cf86292732113e3c4b7",
+  "server": {
+    "model": "Qwen4-35B-A3B-NVFP4.basalt",
+    "model_sha256": "82d6bdee6ec49ecf56ba38c55265d698d0954070ca8089c368820c14bfdd9371",
+    "table_sha256": "cd720cc0146767267d846b745fe9f2b70387e768f77801dea57b92cdcf4c53da",
+    "ready_s": 21.652,
+    "native": [
+      "<package>/bin/basalt.exe",
+      "--serve",
+      "--model",
+      "<models>/Qwen4-35B-A3B-NVFP4.basalt",
+      "--kv",
+      "int8",
+      "--max-context",
+      "262144",
+      "--ple-io",
+      "vram",
+      "--resident-budget-gib",
+      "1",
+      "--adapter",
+      "<package>/data/control-vectors/Qwen4-35B-A3B-refusal-projection.gguf,layers=1-39,mode=project,name=qwen4-35b-a3b-uncensored",
+      "--max-running",
+      "4",
+      "--vision",
+      "--gpu",
+      "0",
+      "--grammar",
+      "on"
+    ],
+    "status": {
+      "engine": "0.12.0",
+      "loaded": true,
+      "context": {
+        "native": 262144,
+        "max_positions": 262144,
+        "elastic_kv_ceiling": 1048576
+      },
+      "concurrency": {
+        "serving": 4,
+        "requested": 4,
+        "running": 0,
+        "queued": 0,
+        "preempted": 0,
+        "preemptions": 0
+      },
+      "vram": {
+        "elastic": false,
+        "pending": null,
+        "applied": null,
+        "error": null
+      }
+    },
+    "start": {
+      "snapshot_at": "2027-01-01T13:04:35.826-08:00",
+      "gpu_mib": 32667,
+      "power_limit": "[N/A]",
+      "payload_private_mib": 39809,
+      "ram_free_mib": 25203,
+      "commit_free_mib": 80288,
+      "commit_limit_mib": 145851
+    },
+    "end": {
+      "snapshot_at": "2027-01-01T13:04:37.970-08:00",
+      "gpu_mib": 32935,
+      "power_limit": "[N/A]",
+      "payload_private_mib": 40108,
+      "ram_free_mib": 24606,
+      "commit_free_mib": 79988,
+      "commit_limit_mib": 145851
+    },
+    "engine_info": {
+      "engine": "0.12.0",
+      "commit": "ef50968b33",
+      "quant": "NVFP4",
+      "spec": 8,
+      "mtp_max": 8,
+      "batch_slots": 4,
+      "batch_slots_granted": 4,
+      "max_context": 262144,
+      "elastic_kv_ceiling": 1048576,
+      "slot0_solo": 1,
+      "solo_any_slot": 1,
+      "continuous": 1,
+      "kv": "int8",
+      "expert_slots": 10240,
+      "expert_slots_primary": 10240,
+      "expert_cache_mib": 17282,
+      "expert_total": 10240,
+      "resident_budget_requested_bytes": 1073741824,
+      "ram_experts_mib": 1023,
+      "parkable_weight_bytes": 18123587584
+    },
+    "totals": {
+      "requests": 9,
+      "prompt": 1258,
+      "reused": 867,
+      "written": 40,
+      "prompt_ms": 599.3,
+      "decode_ms": 522.5999999999999
+    },
+    "request_window": [
+      {
+        "slot": 0,
+        "duration_s": 0.0,
+        "finish": "stop",
+        "prompt_tokens": 32,
+        "reused": 31,
+        "output_tokens": 2,
+        "prompt_ms": 2.8,
+        "decode_tok_s": 60.1,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 7,
+        "drafts_accepted": 2,
+        "ttft_s": 0.02,
+        "draft_len": 1.0
+      },
+      {
+        "slot": 0,
+        "duration_s": 0.1,
+        "finish": "stop",
+        "prompt_tokens": 32,
+        "reused": 27,
+        "output_tokens": 2,
+        "prompt_ms": 2.8,
+        "decode_tok_s": 41.7,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 7,
+        "drafts_accepted": 2,
+        "ttft_s": 0.04,
+        "draft_len": 1.0
+      },
+      {
+        "slot": 0,
+        "duration_s": 0.2,
+        "finish": "stop",
+        "prompt_tokens": 32,
+        "reused": 0,
+        "output_tokens": 2,
+        "prompt_ms": 108.6,
+        "decode_tok_s": 43.6,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 7,
+        "drafts_accepted": 2,
+        "ttft_s": 0.14,
+        "draft_len": 1.0
+      },
+      {
+        "slot": 0,
+        "duration_s": 0.1,
+        "finish": "stop",
+        "prompt_tokens": 272,
+        "reused": 271,
+        "output_tokens": 3,
+        "prompt_ms": 8.9,
+        "decode_tok_s": 53.7,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 3,
+        "drafts_accepted": 1,
+        "ttft_s": 0.09,
+        "draft_len": 1.0
+      },
+      {
+        "slot": 0,
+        "duration_s": 0.1,
+        "finish": "stop",
+        "prompt_tokens": 272,
+        "reused": 271,
+        "output_tokens": 3,
+        "prompt_ms": 10.3,
+        "decode_tok_s": 55.7,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 3,
+        "drafts_accepted": 1,
+        "ttft_s": 0.04,
+        "draft_len": 1.5
+      },
+      {
+        "slot": 0,
+        "duration_s": 0.1,
+        "finish": "stop",
+        "prompt_tokens": 272,
+        "reused": 267,
+        "output_tokens": 3,
+        "prompt_ms": 19.8,
+        "decode_tok_s": 39.7,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 6,
+        "drafts_accepted": 1,
+        "ttft_s": 0.07,
+        "draft_len": 1.0
+      },
+      {
+        "slot": 2,
+        "duration_s": 0.3,
+        "finish": "stop",
+        "prompt_tokens": 272,
+        "reused": 0,
+        "output_tokens": 3,
+        "prompt_ms": 240.8,
+        "decode_tok_s": 41.8,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 7,
+        "drafts_accepted": 1,
+        "ttft_s": 0.3,
+        "draft_len": 1.0
+      },
+      {
+        "slot": 0,
+        "duration_s": 0.2,
+        "finish": "stop",
+        "prompt_tokens": 42,
+        "reused": 0,
+        "output_tokens": 20,
+        "prompt_ms": 126.1,
+        "decode_tok_s": 219.8,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 16,
+        "drafts_accepted": 16,
+        "ttft_s": 0.16,
+        "draft_len": 5.0
+      },
+      {
+        "slot": 0,
+        "duration_s": 0.1,
+        "finish": "stop",
+        "prompt_tokens": 32,
+        "reused": 0,
+        "output_tokens": 2,
+        "prompt_ms": 79.2,
+        "decode_tok_s": 42.3,
+        "hit_rate": null,
+        "pcie_share": null,
+        "ssd_share": null,
+        "drafts_offered": 7,
+        "drafts_accepted": 2,
+        "ttft_s": 0.11,
+        "draft_len": 1.0
+      }
+    ],
+    "startup_evidence": [
+      "[server] legend   pp=prompt read  tg=generation  c=cached  acc=drafts accepted  dl=tokens per window  hit=expert cache  pcie=routed experts over PCIe",
+      "[server] qwen4-35b-a3b  kv=int8 ctx=262144 ple-io=vram resident-budget=1GiB max-running=4 verify-window=8 temp=1.0 top_p=0.95 top_k=20 vision=gpu0",
+      "[server] ram      floor 4.6 GiB (0.0 file cache) of 27.6 GiB free, RAM copy target 0.0 GiB",
+      "[server] placed   ram 0.9GiB 5.0s",
+      "[server] placed   cuda0 19.1GiB 5.0s",
+      "[server] loaded   20.0GiB 8.9s  cuda0=19.1GiB ram=0.9GiB",
+      "[server] kv       0.1/11.9GiB cuda0 elastic slots=4 ceiling=1048576"
+    ]
+  },
+  "command": [
+    "<package>/bin/basalt.exe",
+    "serve",
+    "--config",
+    "<run>/config.json",
+    "--python",
+    "<python>",
+    "--host",
+    "127.0.0.1"
+  ],
+  "checks": {
+    "text_before": {
+      "usage": {
+        "prompt_tokens": 32,
+        "completion_tokens": 2,
+        "total_tokens": 34,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finish": "stop",
+      "seconds": 0.151,
+      "text_sha256": "5f5a8ed8f139be6df7cf8f4a91d3e4649961a98c82fd521c18d6f292b031a319"
+    },
+    "schema": {
+      "seconds": 0.25,
+      "usage": {
+        "prompt_tokens": 42,
+        "completion_tokens": 20,
+        "total_tokens": 62,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "valid": true,
+      "values_equal": true
+    },
+    "vision": {
+      "asset": "assets/basalt-lockup-light.png",
+      "sha256": "e8460bf89a635b4a7410f4e021e78789e6e1d3becd48be9b3f7b29ec39c8d1d0",
+      "seconds": 1.096,
+      "usage": {
+        "prompt_tokens": 272,
+        "completion_tokens": 3,
+        "total_tokens": 275,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "recognized": true,
+      "finish": "stop",
+      "text_sha256": "35242e5505fb55132c4f39cceee047d0382c0e74878e6664772bbb86ff7b9479"
+    },
+    "image_repeat": {
+      "seconds": 0.133,
+      "usage": {
+        "prompt_tokens": 272,
+        "completion_tokens": 3,
+        "total_tokens": 275,
+        "prompt_tokens_details": {
+          "cached_tokens": 267
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finish": "stop",
+      "text_sha256": "35242e5505fb55132c4f39cceee047d0382c0e74878e6664772bbb86ff7b9479"
+    },
+    "image_pair": [
+      {
+        "seconds": 0.14,
+        "usage": {
+          "prompt_tokens": 272,
+          "completion_tokens": 3,
+          "total_tokens": 275,
+          "prompt_tokens_details": {
+            "cached_tokens": 271
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "finish": "stop",
+        "text_sha256": "35242e5505fb55132c4f39cceee047d0382c0e74878e6664772bbb86ff7b9479"
+      },
+      {
+        "seconds": 0.074,
+        "usage": {
+          "prompt_tokens": 272,
+          "completion_tokens": 3,
+          "total_tokens": 275,
+          "prompt_tokens_details": {
+            "cached_tokens": 271
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "finish": "stop",
+        "text_sha256": "35242e5505fb55132c4f39cceee047d0382c0e74878e6664772bbb86ff7b9479"
+      }
+    ],
+    "text_after": {
+      "usage": {
+        "prompt_tokens": 32,
+        "completion_tokens": 2,
+        "total_tokens": 34,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finish": "stop",
+      "seconds": 0.162,
+      "text_sha256": "5f5a8ed8f139be6df7cf8f4a91d3e4649961a98c82fd521c18d6f292b031a319"
+    },
+    "responses": {
+      "seconds": 0.075,
+      "usage": {
+        "input_tokens": 32,
+        "input_tokens_details": {
+          "cached_tokens": 27
+        },
+        "output_tokens": 2,
+        "output_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "total_tokens": 34
+      },
+      "status": "completed",
+      "text_sha256": "5f5a8ed8f139be6df7cf8f4a91d3e4649961a98c82fd521c18d6f292b031a319"
+    },
+    "count_tokens": {
+      "seconds": 0.011,
+      "count": 31
+    },
+    "messages": {
+      "seconds": 0.058,
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 2,
+        "cache_read_input_tokens": 31
+      },
+      "stop": "end_turn",
+      "text_sha256": "5f5a8ed8f139be6df7cf8f4a91d3e4649961a98c82fd521c18d6f292b031a319"
+    },
+    "ok": true
+  },
+  "vision_context": [
+    "[server] qwen4-35b-a3b  kv=int8 ctx=262144 ple-io=vram resident-budget=1GiB max-running=4 verify-window=8 temp=1.0 top_p=0.95 top_k=20 vision=gpu0",
+    "[server] images=1 videos=0 image_tokens=232 vision_mode=dynamic media_ms=751.1",
+    "[server] images=1 videos=0 image_tokens=232 vision_mode=dynamic media_ms=1.2",
+    "[server] images=1 videos=0 image_tokens=232 vision_mode=dynamic media_ms=0.3",
+    "[server] images=1 videos=0 image_tokens=232 vision_mode=dynamic media_ms=0.6"
+  ]
+}

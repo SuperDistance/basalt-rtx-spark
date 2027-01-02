@@ -26,14 +26,22 @@ Use the repository's serving Python environment and CUDA DLL path. The following
 python benchmarks/cold_join.py --engine $engine --model $model --out $armDir -- --expert-cache 24576 --resident-budget-gib 1
 ```
 
-This starts a fresh native server through the serving package's `ProcessEngine`. It uses four 262,144-token slots, INT8 KV, a speculation cap of eight, and the engine defaults for prompt checkpoints, chunk sizing and adaptive swaps. Supply any additional production native options after `--`. The check uses the repository's fixed token-ID fixtures. Fresh servers keep the long prompt cold while still allowing ordinary prefix reuse on the short requests.
+This starts a fresh native server through the serving package's `ProcessEngine`. It uses four 262,144-token slots, INT8 KV and the engine defaults for prompt checkpoints, chunk sizing and adaptive swaps. The overlap check disables speculation because the MTP drafter runs decode windows between prompt chunks. Supply any additional production native options after `--`. The check uses the repository's fixed token-ID fixtures. Fresh servers keep the long prompt cold while still allowing ordinary prefix reuse on the short requests.
 
 Run this alongside the three official BetterBench phases. Alternate baseline, candidate, candidate, baseline for comparisons and record power alongside each run. The process returns a failure if the long prompt reused tokens, if native overlap did not execute, or if an incumbent stopped making progress through the join. `launch.json`, `engine.log` and `result.json` retain the settings and evidence. Join TTFT is the time from submission to the first generated token at the native client.
 
-For the reverse arrival, start a fresh arm and pass `--scenario short-during-prefill` before the native options. Use a 4,096-token prefill chunk in both builds to make the boundary reproducible.
+For the production run with an MTP cap of eight, use the same prompts and placement with `--scenario interleaved-join`. This checks for drafts and a complete decode window between two consecutive chunks, along with the same cold-read, incumbent progress and completion checks. Report the counts separately. A window in the gap between two reads does not count as overlap.
+
+```powershell
+python benchmarks/cold_join.py --engine $engine --model $model --out $armDir --scenario interleaved-join -- --expert-cache 24576 --resident-budget-gib 1
+```
+
+The cold join enables the 60-second flight recorder in both arms. The native client takes a trace before submitting the fourth prompt and another after its response. A window counts only if its entire native batch window falls within one of the new prefill chunks. The traces measure host scheduling. They do not measure simultaneous CUDA kernel execution.
+
+For the reverse arrival, start a fresh arm and pass `--scenario short-during-prefill` before the native options. Use a 4,096-token prefill chunk in both builds. The long fixture crosses even the 65,536-token scheduling boundary with at least 16,384 tokens left. With a fully resident model and room for its own read buffers, the integrated GPU also offers earlier boundaries on a cold text prompt. The log must show the interrupted prefix and precisely that many tokens reused when the request resumes.
 
 ```powershell
 python benchmarks/cold_join.py --engine $engine --model $model --out $yieldDir --scenario short-during-prefill -- --expert-cache 24576 --resident-budget-gib 1 --prefill 4096
 ```
 
-The client waits for progress on a 49,966-token read, then submits a short request. It verifies that the short reply finishes before the long prompt's first token and that the engine resumes from the exact token position where it yielded.
+The client waits for progress on an 83,260-token read, then submits a 98-token prompt. Both requests must return all 16 requested tokens. The short reply must finish before the long prompt's first token. The client also verifies that the engine resumes from the exact token position where it yielded.

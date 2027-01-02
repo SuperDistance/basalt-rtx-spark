@@ -44,6 +44,7 @@ class Choice:
     alias: str
     entry: dict = field(default_factory=dict)
     engine: dict = field(default_factory=dict)
+    adapter: dict = field(default_factory=dict)
     why: str = ""
 
     @property
@@ -55,18 +56,12 @@ FLASH_NEXT_VECTOR = "data/control-vectors/Qwen3.8-Flash-Next-refusal-projection.
 A3B_VECTOR = "data/control-vectors/Qwen4-35B-A3B-refusal-projection.gguf"
 
 
-def uncensored(alias: str, vector: str, layers: list[int]) -> dict:
-    """The model entry's refusal vector and its second name: requests naming `alias`-uncensored run with the vector,
-    requests naming `alias` without it (data/control-vectors/SOURCE.md)."""
-    return {"uncensored-alias": f"{alias}-uncensored", "control-vector": vector,
-            "control-vector-layer-range": layers, "cvec-mode": "project"}
-
-
 def flash_next() -> Choice:
     return Choice(
         key="flash-next", title="Qwen3.8-Flash-Next", quant="UD-IQ3_XXS",
         repo="jesdga/Qwen3.8-Flash-Next-Basalt", file="Qwen3.8-FN-UD-IQ3_XXS.basalt", size_gib=81.6, ple_gib=26.8, gpu_weights_gib=76.0, alias="flash-next",
-        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic", **uncensored("flash-next", FLASH_NEXT_VECTOR, [4, 44])},
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"},
+        adapter={"file": FLASH_NEXT_VECTOR, "mode": "project", "layers": [4, 44]},
         engine={"spec": 8})
 
 
@@ -74,8 +69,8 @@ def a3b() -> Choice:
     return Choice(
         key="qwen4-35b-a3b", title="Qwen4-35B-A3B", quant="NVFP4 (Basalt's pack)",
         repo="jesdga/Qwen4-35B-A3B-Basalt", file="Qwen4-35B-A3B-NVFP4.basalt", size_gib=32.0, ple_gib=10.7, gpu_weights_gib=19.0, alias="qwen4-35b-a3b",
-        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic",
-               **uncensored("qwen4-35b-a3b", A3B_VECTOR, [1, 39])})
+        entry={"kv": "int8", "max-running": 4, "max-context": 262144, "gpu": "0", "vision": "dynamic"},
+        adapter={"file": A3B_VECTOR, "mode": "project", "layers": [1, 39]})
 
 
 @dataclass
@@ -124,10 +119,8 @@ PLE_VRAM_SPARE_GIB = 24  # GPU memory left for the KV cache and the engine's buf
 
 
 def place_ple(c: Choice, m: Machine) -> None:
-    """Where the model's n-gram table lives. On the GPU (--ple-io vram) when the GPU's share holds it beside every
-    expert with PLE_VRAM_SPARE_GIB to spare: Qwen4-35B-A3B gives the same replies at the same speed as in RAM and
-    leaves 10.7 GiB more RAM to Windows. Otherwise in RAM (--ple-io ram) when the host keeps PLE_RAM_SPARE_GIB beside
-    it: it decodes 2-8% faster and reads a 32K prompt 11% faster than the default SSD reads. Otherwise on the SSD."""
+    """Prefer the table on the GPU when it leaves room for the cache and engine buffers.
+    Otherwise use RAM if Windows has room, or let the engine choose at load time."""
     if m.gpu_gib - c.gpu_weights_gib - c.ple_gib >= PLE_VRAM_SPARE_GIB:
         c.entry["ple-io"] = "vram"
     elif m.host_gib - c.ple_gib >= PLE_RAM_SPARE_GIB:
@@ -139,12 +132,7 @@ PINNED_COPY_GIB = 1             # the page-locked RAM copy of experts the engine
 
 
 def cap_pinned_copy(c: Choice, m: Machine) -> None:
-    """When the GPU's share holds every expert with EXPERTS_ON_GPU_SPARE_GIB to spare, cap the engine's page-locked RAM
-    copy of experts at PINNED_COPY_GIB (--resident-budget-gib). Without a cap the engine pins up to 45% of RAM: 8.8-9.2
-    GiB on a 96 GiB GPU / 32 GiB Windows split, copies of experts that all sit on the GPU. Capped, both models gave the
-    same replies with decode within about 1%, the engine's working set fell from 14-16 to 6-8 GiB and Windows kept 7-8 GiB
-    more free; prompt reads were 1-2% slower at 16K and under 1% at 64K (Qwen4-35B-A3B with the table on the GPU,
-    Flash-Next). With less room some experts run from that copy, so it stays uncapped."""
+    """Bound the pinned expert copy when the GPU has space for every expert, even with a table on the GPU."""
     table = c.ple_gib if c.entry.get("ple-io") == "vram" else 0
     if "resident-budget-gib" not in c.entry and \
             m.gpu_gib - c.gpu_weights_gib - table >= EXPERTS_ON_GPU_SPARE_GIB:
@@ -160,19 +148,19 @@ def recommend(m: Machine) -> tuple[list[Choice], str]:
         cap_pinned_copy(c, m)
     size = m.installed_gib
     if size >= 100:
-        fn.why = "fits this machine: about 104 tok/s for one chat and 137 across four on a 128 GB laptop"
-        small.why = "lighter: about 19 GiB of weights on the GPU, 132 tok/s for one chat, 288 across four"
+        fn.why = "the larger model for the 128 GB class, with an 82 GiB pack and a 27 GiB n-gram table"
+        small.why = "the smaller model leaves more room for long prompts and other apps"
         return [fn, small], "128 GB class"
-    fn.why = "needs a 128 GB machine: its 82 GiB pack does not fit here"
+    fn.why = "the 82 GiB pack targets the 128 GB class"
     if size >= 40:
-        small.why = "about 19 GiB of weights on the GPU: 131 tok/s for one chat, 344 across four code streams at a 32 GiB share"
+        small.why = "about 19 GiB of weights on the GPU plus the cache and engine buffers"
         if m.gpu_gib and m.gpu_gib < 30:
             small.entry["max-context"] = 65536
         return [small, fn], "48-64 GB class"
     small.entry.update({"max-context": 65536, "resident-budget-gib": 6})
     del small.entry["vision"]   # the vision tower's memory is not spared at a 16 GiB share; add it by hand if wanted
-    small.why = ("at most 6 GiB of experts in RAM, the rest read from the model file: about 66-79 tok/s for one "
-                 "chat. The setup guide's UD-IQ3_XXS conversion is faster here (114-241) but has no ready-made pack")
+    small.why = ("up to 6 GiB of experts in RAM, with file reads for any that do not fit in memory. "
+                 "The setup guide also covers a smaller UD-IQ3_XXS conversion")
     if size >= 28:
         return [small, fn], "32 GB class"
     small.why = "may not fit: " + small.why
@@ -210,6 +198,8 @@ def ask(prompt: str, default: str, auto: bool) -> str:
 def config_for(c: Choice, port: int, where: str = "") -> dict:
     entry = {"model": where or f"models/{c.file}", "alias": c.alias, **c.entry}
     cfg = {"version": 2, "models": [entry], "server": {"port": port}}
+    if c.adapter:
+        cfg["models"].append({"alias": c.alias + "-uncensored", "base": c.alias, "adapter": dict(c.adapter)})
     if c.engine:
         cfg["engine"] = dict(c.engine)
     return cfg
@@ -231,7 +221,7 @@ def check() -> int:
     except (OSError, ValueError) as e:
         print(f"basalt_config.json cannot be read: {e}")
         return 1
-    missing = [x.get("model", "") for x in cfg.get("models", []) if not (HERE / x.get("model", "")).is_file()]
+    missing = [x.get("model", "") for x in cfg.get("models", []) if "base" not in x and not (HERE / x.get("model", "")).is_file()]
     for x in missing:
         print(f"Model pack not found: {x}")
     return 1 if missing else 0
@@ -240,7 +230,9 @@ def check() -> int:
 def info() -> int:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     e = cfg["models"][0]
-    print(e.get("alias") or Path(e["model"]).stem, cfg.get("server", {}).get("port", 8080), e.get("uncensored-alias") or "-")
+    name = e.get("alias") or Path(e["model"]).stem
+    second = next((m["alias"] for m in cfg["models"] if m.get("base") == name and m.get("alias") == name + "-uncensored"), "-")
+    print(name, cfg.get("server", {}).get("port", 8080), second)
     return 0
 
 
@@ -250,12 +242,8 @@ def split_advice(m: Machine) -> str:
     if not g:
         return "no NVIDIA GPU was found: check the driver (nvidia-smi) before starting the server"
     if m.installed_gib >= 100:
-        if g < 70:
-            return (f"{g:.0f} GiB for the GPU runs Flash-Next, but slower (74 against 92 tok/s at 96 GiB): 80 GiB GPU / "
-                    f"48 GiB Windows suits daily use, 96 / 32 dedicated inference. The split is the GPU memory setting "
-                    f"of the laptop's firmware or vendor app")
-        return ("96 / 32: the fastest split for inference; Windows keeps 32 GiB" if g >= 90 else
-                "80 / 48: inference with room for Windows apps; 96 / 32 is faster for dedicated inference")
+        return ("80 GiB GPU / 48 GiB Windows leaves room for other apps. A 96 / 32 split gives the GPU more space "
+                "for dedicated inference. The split is set in the laptop's firmware or vendor app")
     if m.installed_gib >= 40:
         return (f"{g:.0f} GiB for the GPU: Qwen4-35B-A3B needs about 22 GiB on the GPU; 32 / 32 is the tested split"
                 if g < 24 else f"{g:.0f} GiB for the GPU holds Qwen4-35B-A3B whole")
@@ -264,18 +252,19 @@ def split_advice(m: Machine) -> str:
 
 def ple_choices(c: Choice, m: Machine) -> dict[str, str]:
     """The n-gram table placements this machine can take, with what each means here."""
-    out = {}
+    out = {"auto": "choose between RAM and SSD reads at load time"}
     if c.key != "flash-next" and m.gpu_gib - c.gpu_weights_gib - c.ple_gib >= 8:
-        out["vram"] = f"on the GPU: same speed as in RAM, leaves {c.ple_gib:.1f} GiB of RAM to Windows"
+        out["vram"] = f"reserve {c.ple_gib:.1f} GiB on the GPU for the table"
     if m.host_gib - c.ple_gib >= 8:
-        out["ram"] = f"in RAM: {c.ple_gib:.1f} GiB of RAM locked; faster than SSD reads"
-    out["direct"] = "read from the SSD: no memory of its own, slightly slower"
+        out["ram"] = f"lock {c.ple_gib:.1f} GiB of RAM for the table"
+    out["direct"] = "read rows from the SSD as needed"
     return out
 
 
 def settings(c: Choice, port: int) -> list[tuple[str, str]]:
     e = c.entry
-    ple = {"vram": "on the GPU", "ram": "in RAM"}.get(e.get("ple-io", "direct"), "read from the SSD")
+    ple = {"vram": "on the GPU", "ram": "in RAM", "direct": "read from the SSD"}.get(
+        e.get("ple-io"), "automatic RAM or SSD reads")
     rows = [("Chats at once", str(e.get("max-running", 1))),
             ("Context per chat", f"{e.get('max-context', 0):,} tokens"),
             ("KV cache", "INT8 (half of FP16's memory)" if e.get("kv") == "int8" else e.get("kv", "fp16"))]
@@ -286,7 +275,7 @@ def settings(c: Choice, port: int) -> list[tuple[str, str]]:
     elif e.get("resident-budget-gib"):
         rows.append(("Experts in RAM", f"at most {e['resident-budget-gib']} GiB, the rest read from the file"))
     rows += [("Pictures", "on" if e.get("vision") else "off"),
-             ("Second, uncensored name", e.get("uncensored-alias") or "off"),
+             ("Second, uncensored name", c.alias + "-uncensored" if c.adapter else "off"),
              ("Port", str(port))]
     return rows
 
@@ -306,10 +295,10 @@ def customize(c: Choice, m: Machine, port: int, auto: bool) -> int:
         opts = ple_choices(c, m)
         for k, v in opts.items():
             print(f"    {k:<7} {v}")
-        cur = e.get("ple-io", "direct")
+        cur = e.get("ple-io", "auto")
         got = ask(f"  n-gram table, {'/'.join(opts)} [{cur}]: ", cur, auto).lower()
         if got in opts:
-            if got == "direct":
+            if got == "auto":
                 e.pop("ple-io", None)
             else:
                 e["ple-io"] = got
@@ -321,11 +310,10 @@ def customize(c: Choice, m: Machine, port: int, auto: bool) -> int:
         e["vision"] = "dynamic"
     elif got.lower().startswith("n"):
         e.pop("vision", None)
-    if e.get("control-vector"):
+    if c.adapter:
         got = ask("  Second, uncensored model name (a refusal vector on the same loaded model), y/n [y]: ", "y", auto)
         if got.lower().startswith("n"):
-            for k in ("uncensored-alias", "control-vector", "control-vector-layer-range", "cvec-mode"):
-                e.pop(k, None)
+            c.adapter.clear()
     got = ask(f"  Port [{port}]: ", str(port), auto)
     return int(got) if got.isdigit() and 1 <= int(got) <= 65535 else port
 
@@ -415,8 +403,8 @@ def main(argv: list[str] | None = None) -> int:
         print("The previous configuration is kept as basalt_config.json.bak.")
     CONFIG.write_text(text, encoding="utf-8")
     CHOSEN.write_text(json.dumps({"model": cfg["models"][0]["model"], "port": port}) + "\n", encoding="utf-8")
-    names = f"model name \"{c.alias}\"" + (f" (uncensored: \"{c.entry['uncensored-alias']}\")"
-                                          if c.entry.get("uncensored-alias") else "")
+    names = f"model name \"{c.alias}\"" + (f" (uncensored: \"{c.alias}-uncensored\")"
+                                          if c.adapter else "")
     print(f"Wrote basalt_config.json: {c.title} {c.quant} on port {port}, {names}.")
 
     print()

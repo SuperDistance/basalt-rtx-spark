@@ -5,6 +5,7 @@ namespace basalt::core {
 using namespace mtp_detail;
 
 void MtpDrafter::kv_restore(int64_t upto) {
+    if (dead_) return;
     const OnDevice on_device(device_);
     if (st_.kv_mode != 2 || upto <= 0) return;
     // the ring's blocks below `upto`, from the host copy: a checkpoint resume may have left later cells in them
@@ -41,6 +42,7 @@ bool MtpDrafter::prefill_store(int id, const float* R_rows, const int32_t* next_
 
 bool MtpDrafter::prefill_cur(const float* R_rows, const int32_t* next_tokens, int64_t n, int64_t cell0,
                              std::string& err, int64_t first_needed) {
+    if (dead_) { err = kDeadMsg; return false; }
     if (n <= 0 || cell0 + n <= first_needed) return true;
     const int64_t batch = prefill_group();
     const int64_t skip = split_bounce_first_row(first_needed, cell0, n, batch);
@@ -79,7 +81,6 @@ bool MtpDrafter::prefill_cur(const float* R_rows, const int32_t* next_tokens, in
             err = "mtp prefill: the input records upload failed";
             return false;
         }
-        if (!stage_target(err)) return false;   // the graphs below append to the target sequence
         const int32_t* d_tk = pf_dev_;
         const int32_t* d_stp = d_tk + n;
         const int32_t* d_ps = d_stp + 4 * n;

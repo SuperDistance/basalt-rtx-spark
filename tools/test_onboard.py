@@ -44,7 +44,7 @@ def test_a3b_puts_its_ngram_table_on_the_gpu_or_in_ram_where_there_is_room(total
     a3b = next(o for o in options if o.key == "qwen4-35b-a3b")
     fn = next(o for o in options if o.key == "flash-next")
     assert a3b.entry.get("ple-io") == where
-    assert "ple-io" not in fn.entry   # Flash-Next keeps the SSD reads until it is measured
+    assert "ple-io" not in fn.entry   # the engine chooses at load time
 
 
 @pytest.mark.parametrize("total,gpu,fn_cap,a3b_cap", [(128, 96, 1, 1), (128, 80, None, 1), (128, 64, None, 1),
@@ -73,9 +73,23 @@ def test_settings_say_the_capped_copy_is_a_copy():
 
 def test_ple_choices_offer_only_what_fits():
     a3b = onboard.a3b()
-    assert list(onboard.ple_choices(a3b, machine(128, 96))) == ["vram", "ram", "direct"]
-    assert list(onboard.ple_choices(a3b, machine(32, 16))) == ["direct"]
+    assert list(onboard.ple_choices(a3b, machine(128, 96))) == ["auto", "vram", "ram", "direct"]
+    assert list(onboard.ple_choices(a3b, machine(32, 16))) == ["auto", "direct"]
     assert "vram" not in onboard.ple_choices(onboard.flash_next(), machine(128, 96))
+
+
+@pytest.mark.parametrize("choice", ["auto", "direct", "ram"])
+def test_table_choice_distinguishes_direct_from_auto(monkeypatch, choice):
+    machine_size = machine(128, 80)
+    c = onboard.flash_next()
+    assert "auto" in dict(onboard.settings(c, 8080))["n-gram table"]
+    answers = iter(["", "", choice])
+    monkeypatch.setattr(onboard, "ask", lambda prompt, default, auto: next(answers, "") or default)
+    onboard.customize(c, machine_size, 8080, auto=False)
+    model = onboard.config_for(c, 8080)["models"][0]
+    assert model.get("ple-io") == (None if choice == "auto" else choice)
+    table = dict(onboard.settings(c, 8080))["n-gram table"]
+    assert {"auto": "auto", "direct": "SSD", "ram": "RAM"}[choice] in table
 
 
 def test_config_shape():
@@ -106,10 +120,14 @@ def test_check_reports_a_missing_pack(tmp_path, monkeypatch, capsys):
 
 def test_each_model_has_the_uncensored_name_and_its_vector():
     for choice, layers in ((onboard.flash_next(), [4, 44]), (onboard.a3b(), [1, 39])):
-        entry = onboard.config_for(choice, 8080)["models"][0]
-        assert entry["uncensored-alias"] == choice.alias + "-uncensored" and entry["cvec-mode"] == "project"
-        assert entry["control-vector-layer-range"] == layers
-        assert (SRC.parent.parent.parent.parent / entry["control-vector"]).is_file()   # shipped under data/control-vectors
+        entry, view = onboard.config_for(choice, 8080)["models"]
+        assert "adapter" not in entry and "uncensored-alias" not in entry
+        assert view["base"] == entry["alias"] and view["alias"] == choice.alias + "-uncensored"
+        adapter = view["adapter"]
+        assert adapter["layers"] == layers and adapter["mode"] == "project"
+        assert (SRC.parent.parent.parent.parent / adapter["file"]).is_file()
+        choice.adapter.clear()
+        assert onboard.config_for(choice, 8080)["models"] == [entry]
 
 
 def test_info_names_the_uncensored_alias(tmp_path, monkeypatch, capsys):

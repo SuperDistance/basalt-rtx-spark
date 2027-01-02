@@ -1,6 +1,5 @@
 // src/models/deepseek41/dspark_load.cpp - the DSpark drafter's GGUF check, weight loading, scratch sizing and teardown.
 #include "models/deepseek41/dspark_internal.hpp"
-#include "basalt/core/device_memory.hpp"
 
 namespace basalt::models::deepseek41 {
 namespace {
@@ -46,6 +45,8 @@ DsparkDrafter::Impl::~Impl() {
     if (br_st) cudaStreamSynchronize(br_st);
     if (st) cudaStreamSynchronize(st);
     for (void* p : allocs) cudaFree(p);
+    if (owned_vproxy) cudaFree(owned_vproxy);
+    if (vhead_ws) cudaFree(vhead_ws);
     if (h_feat) cudaFreeHost(h_feat);
     if (h_pos) cudaFreeHost(h_pos);
     if (ev_staged) cudaEventDestroy(ev_staged);
@@ -104,9 +105,9 @@ bool DsparkDrafter::Impl::upload(const void* src, size_t bytes, void** dst, size
 
 bool DsparkDrafter::Impl::load(const core::FileRange& section, const std::string& ranking, int keep, std::string& err) {
     size_t free0 = 0, free1 = 0, total_b = 0;
-    basalt::core::device_mem_info(&free0, &total_b);
+    basalt::core::gpu_mem_info(&free0, &total_b);
     const bool ok = read(section, ranking, keep, err);
-    basalt::core::device_mem_info(&free1, &total_b);
+    basalt::core::gpu_mem_info(&free1, &total_b);
     bytes_taken = free0 > free1 ? (uint64_t) (free0 - free1) : 0;
     return ok;
 }
@@ -269,6 +270,7 @@ bool DsparkDrafter::Impl::read(const core::FileRange& section, const std::string
     head.type = h->type;
     if (device == head_dev) {
         head.p = h->ptr;
+        head_on_main = true;
     } else {
         if (!alloc(&head.p, h->bytes)) {
             err = "dspark: out of device memory (output matrix)";
@@ -314,7 +316,7 @@ bool DsparkDrafter::Impl::read(const core::FileRange& section, const std::string
               buf(sh_g, (size_t) cap_rows * kFF) && buf(sh_u, (size_t) cap_rows * kFF) &&
               buf(sh_h, (size_t) cap_rows * kFF) && buf(moe_d, (size_t) cap_rows * kUsed * kN) &&
               buf(logits, (size_t) cap_rows * V) && buf(col, (size_t) batch_cap * V) &&
-              buf(w1p, (size_t) cap_rows * kMarkovR) && buf(dconf, (size_t) cap_rows) && buf(hcout, Tn) &&
+              buf(conf_hp, (size_t) cap_rows * kMarkovR) && buf(dconf, (size_t) cap_rows) && buf(hcout, Tn) &&
               buf(feat, kInjectRows * ff) && buf(mainx, kInjectRows * (size_t) kN) &&
               buf(mainxn, kInjectRows * (size_t) kN);
     const size_t xq_bytes = std::max<size_t>({kernels::native_q8_1_bytes((int) ff, kInjectRows),
@@ -324,15 +326,15 @@ bool DsparkDrafter::Impl::read(const core::FileRange& section, const std::string
          alloc(&sh_q1, kernels::native_q8_1_bytes(kN, cap_rows)) &&
          alloc(&sh_q2, kernels::native_q8_1_bytes(kFF, cap_rows)) &&
          alloc(&moe_hq, kernels::native_q8_1_bytes(cap_rows * kUsed * kFF, 1)) &&
-         alloc(&am_ws, argmax_workspace_bytes()) &&
+         alloc(&moe_gws, dspark_moe_group_workspace_bytes()) &&
+         alloc(&markov_ws, dspark_markov_workspace_bytes()) &&
          alloc(&sample_ws, (size_t) batch_cap * dspark_sample_workspace_bytes()) &&
          buf(d_draw_meta, (size_t) batch_cap) && buf(d_q_ids, (size_t) cap_rows * kDsparkQMax) &&
          buf(d_q_p, (size_t) cap_rows * kDsparkQMax) && buf(ids, (size_t) cap_rows * kUsed) &&
          buf(dmeta, kMetaInts) && buf(dpos1, kInjectRows) && buf(x_mask, (size_t) 4 * (kT - 1) * kN) &&
          buf(staged, (size_t) kStages * kInjectRows * kLatent) && buf(s_pos, kInjectRows);
     if (batch_cap > 1) {
-        ok = ok && alloc(&am_ws_batch, dspark_argmax_batch_workspace_bytes(batch_cap)) &&
-             buf(dmeta_b, (size_t) batch_cap * kMetaUpload) && buf(dpos_b, (size_t) cap_rows) &&
+        ok = ok && buf(dmeta_b, (size_t) batch_cap * kMetaUpload) && buf(dpos_b, (size_t) cap_rows) &&
              buf(dsel_b, (size_t) cap_rows * kT) && buf(dlive_b, (size_t) batch_cap) &&
              buf(dtok_b, (size_t) batch_cap * (kT + 1));
     }

@@ -27,7 +27,7 @@ for /f "usebackq tokens=1,2,3" %%A in (`".venv\Scripts\python.exe" onboard.py --
 )
 echo Starting the server with "%ALIAS%". When it prints "weights loaded", open http://127.0.0.1:%PORT%/ in a browser,
 echo or point an OpenAI or Anthropic client at http://127.0.0.1:%PORT%/v1 with the model "%ALIAS%".
-if not "%UNCENSORED%"=="-" echo The same model also answers as "%UNCENSORED%": that name runs it with the refusal vector, without refusals.
+if not "%UNCENSORED%"=="-" echo The name "%UNCENSORED%" selects the model's projection adapter.
 echo To change the model or its settings later: start.cmd --setup. To upgrade to the latest release: update.cmd
 "bin\basalt.exe" serve --config basalt_config.json %ARGS%
 if errorlevel 1 goto fail

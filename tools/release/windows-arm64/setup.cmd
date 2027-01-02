@@ -12,12 +12,18 @@ if not exist "%SystemRoot%\System32\msvcp140.dll" (
   goto fail
 )
 
-rem the newest Python 3.12 or later the launcher or PATH offers (py -3 may pick an older one)
+rem Use the newest version supported by pyproject.toml that the launcher or PATH offers.
 set "PY="
-for %%V in (3.14 3.13 3.12) do if not defined PY py -%%V -c "" >nul 2>&1 && set "PY=py -%%V"
-if not defined PY python -c "import sys; sys.exit(sys.version_info < (3, 12))" >nul 2>&1 && set "PY=python"
+for %%V in (3.14 3.13 3.12) do if not defined PY (
+  py -%%V -c "" >nul 2>&1
+  if not errorlevel 1 set "PY=py -%%V"
+)
 if not defined PY (
-  echo Python 3.12 or newer is needed: https://www.python.org/downloads/windows/ ^(the ARM64 installer^)
+  python -c "import sys; sys.exit(not ((3, 12) <= sys.version_info < (3, 15)))" >nul 2>&1
+  if not errorlevel 1 set "PY=python"
+)
+if not defined PY (
+  echo Python 3.12 to 3.14 is needed: https://www.python.org/downloads/windows/ ^(the ARM64 installer^)
   goto fail
 )
 

@@ -1,0 +1,1884 @@
+{
+  "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+  "platform": "Windows Arm64, CUDA 13.5, sm_121, qwen4exp and qwen35, Release",
+  "commands": [
+    "ctest --test-dir BUILD -L cpu -j 4 --output-on-failure --no-tests=error",
+    "ctest --test-dir BUILD -L gpu --no-tests=error -j 1 -V --output-on-failure"
+  ],
+  "cpu": {
+    "qwen4exp_beside_loan_test": {
+      "result": "Passed",
+      "seconds": 45.93
+    },
+    "conversation_store_test": {
+      "result": "Passed",
+      "seconds": 52.02
+    },
+    "adapter_read_test": {
+      "result": "Passed",
+      "seconds": 70.55
+    },
+    "stq_pair1_parity": {
+      "result": "Passed",
+      "seconds": 40.55
+    },
+    "pool_native_test": {
+      "result": "Passed",
+      "seconds": 39.12
+    },
+    "pool_stress": {
+      "result": "Passed",
+      "seconds": 21.48
+    },
+    "kernels_header_tests": {
+      "result": "Passed",
+      "seconds": 4.06
+    },
+    "community_row_fix_test": {
+      "result": "Passed",
+      "seconds": 6.0
+    },
+    "platform_process_pipe_test": {
+      "result": "Passed",
+      "seconds": 5.36
+    },
+    "qwen4exp_late_sizes_test": {
+      "result": "Passed",
+      "seconds": 4.38
+    },
+    "exl3_cpu_parity": {
+      "result": "Passed",
+      "seconds": 16.83
+    },
+    "qwen4exp_beside_mail_test": {
+      "result": "Passed",
+      "seconds": 3.08
+    },
+    "iq1s_parity_cpu": {
+      "result": "Passed",
+      "seconds": 3.94
+    },
+    "program_header_tests": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "qsa_two_pass_test": {
+      "result": "Passed",
+      "seconds": 2.7
+    },
+    "prepare_image_test": {
+      "result": "Passed",
+      "seconds": 1.48
+    },
+    "qwen4exp_draft_list_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "between_requests_test": {
+      "result": "Passed",
+      "seconds": 0.51
+    },
+    "slot_meets_test": {
+      "result": "Passed",
+      "seconds": 0.75
+    },
+    "protocol_lines_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "session_spill_test": {
+      "result": "Passed",
+      "seconds": 2.23
+    },
+    "beside_pace_test": {
+      "result": "Passed",
+      "seconds": 0.68
+    },
+    "pool_shared_test": {
+      "result": "Passed",
+      "seconds": 5.95
+    },
+    "park_shed_floor_test": {
+      "result": "Passed",
+      "seconds": 4.26
+    },
+    "qwen4exp_adapters_test": {
+      "result": "Passed",
+      "seconds": 8.42
+    },
+    "preempt_policy_test": {
+      "result": "Passed",
+      "seconds": 4.74
+    },
+    "grammar_tests": {
+      "result": "Passed",
+      "seconds": 0.29
+    },
+    "doctor_missing_model_test": {
+      "result": "Passed",
+      "seconds": 5.71
+    },
+    "prefill_grouped_plan_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "mxfp8_cpu_rows_test": {
+      "result": "Passed",
+      "seconds": 4.55
+    },
+    "mtp_store_span_test": {
+      "result": "Passed",
+      "seconds": 3.51
+    },
+    "spec_tests": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "qwen4exp_pin_plan_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "gguf_reader_test": {
+      "result": "Passed",
+      "seconds": 2.28
+    },
+    "mtp_plan_bytes_test": {
+      "result": "Passed",
+      "seconds": 1.59
+    },
+    "qwen4exp_dflash2_proposal_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "qwen4exp_dflash2_checks_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "expert_layout_test": {
+      "result": "Passed",
+      "seconds": 0.77
+    },
+    "serving_session_test": {
+      "result": "Passed",
+      "seconds": 7.62
+    },
+    "prefill_ple_warm_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "exl3_ngram_parity": {
+      "result": "Passed",
+      "seconds": 0.44
+    },
+    "platform_memory_test": {
+      "result": "Passed",
+      "seconds": 1.96
+    },
+    "peer_capacity_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "inkling2_native_expert_cpu_parity": {
+      "result": "Passed",
+      "seconds": 1.5
+    },
+    "loader_test": {
+      "result": "Passed",
+      "seconds": 2.34
+    },
+    "file_expert_source_test": {
+      "result": "Passed",
+      "seconds": 1.59
+    },
+    "model_file_test": {
+      "result": "Passed",
+      "seconds": 0.69
+    },
+    "qwen4exp_tier_rank_test": {
+      "result": "Passed",
+      "seconds": 0.32
+    },
+    "ple_bf16_parity": {
+      "result": "Passed",
+      "seconds": 0.88
+    },
+    "qwen4exp_peer_deal_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "doorbell_nap_test": {
+      "result": "Passed",
+      "seconds": 1.76
+    },
+    "resume_yield_test": {
+      "result": "Passed",
+      "seconds": 0.66
+    },
+    "qwen35_split_plan_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "ple_gather_pool_test": {
+      "result": "Passed",
+      "seconds": 3.0
+    },
+    "qwen4exp_split_budget_test": {
+      "result": "Passed",
+      "seconds": 1.13
+    },
+    "respell_bound_test": {
+      "result": "Passed",
+      "seconds": 0.7
+    },
+    "qwen4exp_image_refusal_test": {
+      "result": "Passed",
+      "seconds": 0.62
+    },
+    "qwen4exp_reading_claims_test": {
+      "result": "Passed",
+      "seconds": 1.23
+    },
+    "batch_window_test": {
+      "result": "Passed",
+      "seconds": 2.38
+    },
+    "conversation_validation_test": {
+      "result": "Passed",
+      "seconds": 1.83
+    },
+    "nvfp4_format_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "bench_seed_test": {
+      "result": "Passed",
+      "seconds": 1.11
+    },
+    "doctor_missing_model_line_test": {
+      "result": "Passed",
+      "seconds": 2.31
+    },
+    "decode_only_adapter_test": {
+      "result": "Passed",
+      "seconds": 1.06
+    },
+    "conversation_memory_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "qwen4exp_fold_book_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "native_expert_parity_cpu_q6_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.63
+    },
+    "ple_f8_parity": {
+      "result": "Passed",
+      "seconds": 0.58
+    },
+    "session_copy_check_test": {
+      "result": "Passed",
+      "seconds": 1.21
+    },
+    "qwen4exp_window_rows_test": {
+      "result": "Passed",
+      "seconds": 1.87
+    },
+    "adapter_registry_test": {
+      "result": "Passed",
+      "seconds": 1.84
+    },
+    "expert_dispatch_test": {
+      "result": "Passed",
+      "seconds": 2.4
+    },
+    "preempt_idle_evict_test": {
+      "result": "Passed",
+      "seconds": 1.16
+    },
+    "share_rates_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "platform_exec_interrupt_test": {
+      "result": "Passed",
+      "seconds": 1.01
+    },
+    "gguf_split_test": {
+      "result": "Passed",
+      "seconds": 1.6
+    },
+    "layout_check_test": {
+      "result": "Passed",
+      "seconds": 1.0
+    },
+    "prefill_peer_balance_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "logprobs_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "direct_file_async_test": {
+      "result": "Passed",
+      "seconds": 0.65
+    },
+    "memory_plan_test": {
+      "result": "Passed",
+      "seconds": 0.58
+    },
+    "spec_draft_ctx_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "image_loan_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "qwen4exp_prefill_tap_slot_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "spec_draft_vocab_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "multi_gpu_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "kv_reservoir_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "head_split_plan_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "pipe_gate_test": {
+      "result": "Passed",
+      "seconds": 0.17
+    },
+    "shipped_profiles_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "batch_rows_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "stage_tuner_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "native_expert_parity_mxfp4": {
+      "result": "Passed",
+      "seconds": 0.91
+    },
+    "vision_resize_test": {
+      "result": "Passed",
+      "seconds": 0.7
+    },
+    "qwen35_linear_types_test": {
+      "result": "Passed",
+      "seconds": 0.67
+    },
+    "partial_owner_test": {
+      "result": "Passed",
+      "seconds": 0.65
+    },
+    "mrope_positions_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "deferred_restore_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "gpu_select_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "ple_q5_1_parity": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "qwen4exp_tp_prompt_coord_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "file_reads_test": {
+      "result": "Passed",
+      "seconds": 0.79
+    },
+    "trace_recorder_test": {
+      "result": "Passed",
+      "seconds": 0.68
+    },
+    "qwen4exp_kv_disk_options_test": {
+      "result": "Passed",
+      "seconds": 0.56
+    },
+    "card_link_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "qwen4exp_meta_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "qwen4exp_regrow_refill_test": {
+      "result": "Passed",
+      "seconds": 0.07
+    },
+    "qwen4exp_phase_sampler_test": {
+      "result": "Passed",
+      "seconds": 0.65
+    },
+    "peer_take_test": {
+      "result": "Passed",
+      "seconds": 0.66
+    },
+    "expert_profile_save_test": {
+      "result": "Passed",
+      "seconds": 0.65
+    },
+    "reply_rows_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "card_kv_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "vision_preprocess_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "console_stats_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "vision_gemm_cpu_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "ppl_gate_test": {
+      "result": "Passed",
+      "seconds": 0.07
+    },
+    "core_header_tests": {
+      "result": "Passed",
+      "seconds": 0.12
+    },
+    "qwen4exp_verify_table_puts_test": {
+      "result": "Passed",
+      "seconds": 1.48
+    },
+    "decode_stage_test": {
+      "result": "Passed",
+      "seconds": 1.42
+    },
+    "image_pair_test": {
+      "result": "Passed",
+      "seconds": 0.81
+    },
+    "qwen4exp_kv_line_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "ple_reader_ram_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "admission_floor_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "loan_moves_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "pool_floor_room_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "tensor_slot_budget_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "gpu_check_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "kv_floor_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "sfx_sync_task_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "pipe_batch_gate_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "logit_bias_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "grammar_pattern_warning": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "chunk_plan_test": {
+      "result": "Passed",
+      "seconds": 0.12
+    },
+    "serve_err_line_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "device_cli_test": {
+      "result": "Passed",
+      "seconds": 0.65
+    },
+    "migration_tests": {
+      "result": "Passed",
+      "seconds": 0.98
+    },
+    "model_registry_test": {
+      "result": "Passed",
+      "seconds": 0.63
+    },
+    "video_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "peer_share_policy_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "prefill_pinned_copy_test": {
+      "result": "Passed",
+      "seconds": 0.07
+    },
+    "decode_gaps_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "qwen4exp_kv_batch_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "qwen4exp_dense_i8_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "ffmpeg_load_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "auto_plan_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "mxfp4_cpu_rows_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "bench_power_label_test": {
+      "result": "Passed",
+      "seconds": 0.47
+    },
+    "trace_reply_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "platform_file_write_test": {
+      "result": "Passed",
+      "seconds": 0.36
+    },
+    "bench_integers_test": {
+      "result": "Passed",
+      "seconds": 0.5
+    },
+    "window_clock_test": {
+      "result": "Passed",
+      "seconds": 0.9
+    },
+    "program_import_test": {
+      "result": "Passed",
+      "seconds": 0.86
+    },
+    "stay_awake_sync_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "script_guard_grammar_test": {
+      "result": "Passed",
+      "seconds": 0.88
+    },
+    "idle_yield_policy_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "sleep_order_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "idle_expiry_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "trace_ring_test": {
+      "result": "Passed",
+      "seconds": 0.09
+    },
+    "staged_copy_test": {
+      "result": "Passed",
+      "seconds": 0.19
+    },
+    "protocol_test": {
+      "result": "Passed",
+      "seconds": 0.21
+    },
+    "script_guard_test": {
+      "result": "Passed",
+      "seconds": 0.11
+    },
+    "tier_homes_test": {
+      "result": "Passed",
+      "seconds": 0.1
+    },
+    "tier_split_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "quality_suite_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "exact_slots_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "serving_prompt_protocol_test": {
+      "result": "Passed",
+      "seconds": 0.15
+    },
+    "qwen4exp_slot_read_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "bench_windows_test": {
+      "result": "Passed",
+      "seconds": 0.18
+    },
+    "last_look_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "tokenizer_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "lead_keep_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "bench_selectors_test": {
+      "result": "Passed",
+      "seconds": 0.27
+    },
+    "first_token_timing_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "load_summary_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "ram_classes_test": {
+      "result": "Passed",
+      "seconds": 0.09
+    },
+    "peer_balance_test": {
+      "result": "Passed",
+      "seconds": 0.07
+    },
+    "park_due_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "tier_policy_test": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "platform_compiler_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "load_progress_tests": {
+      "result": "Passed",
+      "seconds": 0.04
+    },
+    "platform_region_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "native_expert_parity_cpu_q3_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.1
+    },
+    "doctor_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "kv_pool_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "capture_or_direct_test": {
+      "result": "Passed",
+      "seconds": 0.09
+    },
+    "platform_direct_file_rw_test": {
+      "result": "Passed",
+      "seconds": 0.07
+    },
+    "path_utf8_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "community_row_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "redraw_counter_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "platform_cpu_test": {
+      "result": "Passed",
+      "seconds": 0.06
+    },
+    "ram_table_shared_processes_test": {
+      "result": "Passed",
+      "seconds": 0.13
+    },
+    "mapped_file_test": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "platform_cublas_library_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "gpu_mem_info_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    },
+    "platform_system_test": {
+      "result": "Passed",
+      "seconds": 0.08
+    },
+    "log_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "engine_session_test": {
+      "result": "Passed",
+      "seconds": 0.09
+    },
+    "native_expert_parity_cpu_q2_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.17
+    },
+    "spill_check_test": {
+      "result": "Passed",
+      "seconds": 0.82
+    },
+    "windows_crt_imports_test": {
+      "result": "Passed",
+      "seconds": 0.72
+    },
+    "batch_check_test": {
+      "result": "Passed",
+      "seconds": 0.71
+    },
+    "native_expert_parity_q8k_quant": {
+      "result": "Passed",
+      "seconds": 0.01
+    },
+    "nvfp4_cpu_rows_test": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "kq_cpu_rows_test": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "iq_avx2_test": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "iq_single_token_gu_test": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "iq1_avx2_test": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "native_down_single_token_test": {
+      "result": "Skipped",
+      "seconds": 0.01
+    },
+    "iq_avx512_test": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "ninja_header_deps": {
+      "result": "Passed",
+      "seconds": 0.05
+    },
+    "iq_parity_fixtures": {
+      "result": "Passed",
+      "seconds": 0.2
+    },
+    "convert_tests": {
+      "result": "Passed",
+      "seconds": 198.29
+    },
+    "ple_reader_concurrency_test": {
+      "result": "Passed",
+      "seconds": 28.82
+    },
+    "sm_count_cache_test": {
+      "result": "Passed",
+      "seconds": 0.44
+    },
+    "park_prompt_drain_order_test": {
+      "result": "Passed",
+      "seconds": 0.03
+    },
+    "split_pipe_teardown_order_test": {
+      "result": "Passed",
+      "seconds": 0.02
+    }
+  },
+  "gpu": {
+    "qwen4exp_record_event_test": {
+      "result": "Skipped",
+      "seconds": 0.15
+    },
+    "qwen4exp_dmtp_ops_test": {
+      "result": "Passed",
+      "seconds": 0.13
+    },
+    "qwen35_checkpoint_round_trip": {
+      "result": "Skipped",
+      "seconds": 2.77
+    },
+    "qwen35_prompt_split_test": {
+      "result": "Skipped",
+      "seconds": 2.62
+    },
+    "qwen35_split_test": {
+      "result": "Skipped",
+      "seconds": 2.45
+    },
+    "batch_graph_memory_test": {
+      "result": "Skipped",
+      "seconds": 0.63
+    },
+    "session_copy_parity": {
+      "result": "Skipped",
+      "seconds": 5.05
+    },
+    "adapter_builtin_test": {
+      "result": "Passed",
+      "seconds": 5.14
+    },
+    "qsa_prompt_attn_parity": {
+      "result": "Passed",
+      "seconds": 12.15
+    },
+    "qsa_prompt_union_parity": {
+      "result": "Passed",
+      "seconds": 15.82
+    },
+    "qsa_topk_active_parity": {
+      "result": "Passed",
+      "seconds": 0.57
+    },
+    "expert_source_reads_test": {
+      "result": "Passed",
+      "seconds": 0.75
+    },
+    "victim_quota_test": {
+      "result": "Passed",
+      "seconds": 0.78
+    },
+    "arena_opening_layout_test": {
+      "result": "Passed",
+      "seconds": 0.7
+    },
+    "peer_adapters_test": {
+      "result": "Skipped",
+      "seconds": 0.05
+    },
+    "peer_reassign_test": {
+      "result": "Skipped",
+      "seconds": 0.06
+    },
+    "host_registration_test": {
+      "result": "Passed",
+      "seconds": 1.07
+    },
+    "checkpoint_transfer_test": {
+      "result": "Passed",
+      "seconds": 0.36
+    },
+    "region_copy_test": {
+      "result": "Passed",
+      "seconds": 0.34
+    },
+    "conversation_snapshot_test": {
+      "result": "Passed",
+      "seconds": 5.65
+    },
+    "prompt_split_state_test": {
+      "result": "Passed",
+      "seconds": 22.56
+    },
+    "native_dense_ple_key_test": {
+      "result": "Passed",
+      "seconds": 4.77
+    },
+    "expert_cache_per_layer_test": {
+      "result": "Passed",
+      "seconds": 0.63
+    },
+    "expert_cache_zero_order_test": {
+      "result": "Passed",
+      "seconds": 0.92
+    },
+    "expert_cache_refill_test": {
+      "result": "Passed",
+      "seconds": 3.15
+    },
+    "expert_cache_segmented_test": {
+      "result": "Passed",
+      "seconds": 0.87
+    },
+    "expert_cache_seg_start_test": {
+      "result": "Passed",
+      "seconds": 1.05
+    },
+    "file_expert_homes_test": {
+      "result": "Passed",
+      "seconds": 1.68
+    },
+    "file_expert_repin_test": {
+      "result": "Passed",
+      "seconds": 2.13
+    },
+    "kv_arena_test": {
+      "result": "Passed",
+      "seconds": 1.04
+    },
+    "cls_encoder_parity": {
+      "result": "Passed",
+      "seconds": 6.48
+    },
+    "pool_encoder_parity": {
+      "result": "Passed",
+      "seconds": 3.04
+    },
+    "vision_layer_stream_test": {
+      "result": "Passed",
+      "seconds": 3.03
+    },
+    "route_tail_skip_parity": {
+      "result": "Passed",
+      "seconds": 1.25
+    },
+    "adapter_parity": {
+      "result": "Passed",
+      "seconds": 3.37
+    },
+    "mmvf_multi_parity": {
+      "result": "Passed",
+      "seconds": 0.78
+    },
+    "router_geometry_test": {
+      "result": "Passed",
+      "seconds": 7.88
+    },
+    "dense_ops_parity": {
+      "result": "Passed",
+      "seconds": 1.84
+    },
+    "dense_conv_norm_parity": {
+      "result": "Passed",
+      "seconds": 0.24
+    },
+    "nvfp4_planes_test": {
+      "result": "Passed",
+      "seconds": 0.13
+    },
+    "gdn_seg_split_parity": {
+      "result": "Passed",
+      "seconds": 1.29
+    },
+    "gdn_rec_window_parity": {
+      "result": "Passed",
+      "seconds": 0.24
+    },
+    "moe_ffn_parity": {
+      "result": "Passed",
+      "seconds": 3.62
+    },
+    "moe_ffn_parity_3072": {
+      "result": "Passed",
+      "seconds": 9.86
+    },
+    "moe_mxfp8_tile_parity": {
+      "result": "Passed",
+      "seconds": 5.33
+    },
+    "expert_plan_cards_test": {
+      "result": "Passed",
+      "seconds": 0.2
+    },
+    "peer_tile_parity": {
+      "result": "Passed",
+      "seconds": 2.32
+    },
+    "q8_wide_window_test": {
+      "result": "Passed",
+      "seconds": 1.13
+    },
+    "window_gemm_parity": {
+      "result": "Passed",
+      "seconds": 37.23
+    },
+    "window_gemm_two_gpu": {
+      "result": "Skipped",
+      "seconds": 0.05
+    },
+    "narrow_bf16_parity": {
+      "result": "Passed",
+      "seconds": 0.14
+    },
+    "gqa_attn_parity": {
+      "result": "Passed",
+      "seconds": 8.34
+    },
+    "gqa_far_parity": {
+      "result": "Passed",
+      "seconds": 2.58
+    },
+    "gqa_window_parity": {
+      "result": "Passed",
+      "seconds": 27.57
+    },
+    "generate_prompt_test": {
+      "result": "Skipped",
+      "seconds": 0.08
+    },
+    "iq_parity_fixtures": {
+      "result": "Passed",
+      "seconds": 0.21
+    },
+    "iq_parity": {
+      "result": "Passed",
+      "seconds": 0.37
+    },
+    "mmvq_multi_parity": {
+      "result": "Passed",
+      "seconds": 1.94
+    },
+    "mmvq_mx_parity": {
+      "result": "Passed",
+      "seconds": 18.74
+    },
+    "cuda_launch_test": {
+      "result": "Passed",
+      "seconds": 0.14
+    },
+    "mmvq_wide_parity": {
+      "result": "Passed",
+      "seconds": 2.69
+    },
+    "q80_screen_parity": {
+      "result": "Passed",
+      "seconds": 2.78
+    },
+    "q6k_vhead_parity": {
+      "result": "Passed",
+      "seconds": 6.24
+    },
+    "q6k_vhead_5120_parity": {
+      "result": "Passed",
+      "seconds": 11.54
+    },
+    "mx_vhead_2048_parity": {
+      "result": "Passed",
+      "seconds": 6.65
+    },
+    "mx_vhead_3072_parity": {
+      "result": "Passed",
+      "seconds": 9.02
+    },
+    "mx_vhead_4096_parity": {
+      "result": "Passed",
+      "seconds": 11.78
+    },
+    "dec_gdn_parity": {
+      "result": "Passed",
+      "seconds": 8.42
+    },
+    "gdn_fold_parity": {
+      "result": "Passed",
+      "seconds": 1.73
+    },
+    "gdn_head_split_parity": {
+      "result": "Passed",
+      "seconds": 4.11
+    },
+    "dm_table_put_parity": {
+      "result": "Passed",
+      "seconds": 0.25
+    },
+    "route_prior_parity": {
+      "result": "Passed",
+      "seconds": 11.06
+    },
+    "route_plan_parity": {
+      "result": "Passed",
+      "seconds": 1.79
+    },
+    "pair_snapshot_parity": {
+      "result": "Passed",
+      "seconds": 1.64
+    },
+    "dense_tc_parity": {
+      "result": "Passed",
+      "seconds": 9.92
+    },
+    "dec_commit_parity": {
+      "result": "Passed",
+      "seconds": 1.1
+    },
+    "dec_commit_finisher": {
+      "result": "Passed",
+      "seconds": 17.46
+    },
+    "dec_commit_lazy": {
+      "result": "Passed",
+      "seconds": 2.75
+    },
+    "iq_multi_parity": {
+      "result": "Passed",
+      "seconds": 9.1
+    },
+    "gdn_chunk_parity": {
+      "result": "Passed",
+      "seconds": 14.06
+    },
+    "hc8_parity": {
+      "result": "Passed",
+      "seconds": 2.18
+    },
+    "native_grouped_parity": {
+      "result": "Passed",
+      "seconds": 13.44
+    },
+    "native_grouped_parity_glue": {
+      "result": "Passed",
+      "seconds": 137.31
+    },
+    "mixed_gu_parity": {
+      "result": "Passed",
+      "seconds": 0.91
+    },
+    "shared_expert_parity": {
+      "result": "Passed",
+      "seconds": 0.32
+    },
+    "hc_fused_parity": {
+      "result": "Passed",
+      "seconds": 1.24
+    },
+    "hc_fp8_mix_parity": {
+      "result": "Passed",
+      "seconds": 58.24
+    },
+    "hc_fp8_mix_ref_parity": {
+      "result": "Passed",
+      "seconds": 0.69
+    },
+    "tp_allreduce_parity": {
+      "result": "Passed",
+      "seconds": 94.67
+    },
+    "tp_decode_parity": {
+      "result": "Passed",
+      "seconds": 0.2
+    },
+    "tp_decode_graph": {
+      "result": "Skipped",
+      "seconds": 0.04
+    },
+    "mid_chain_parity": {
+      "result": "Passed",
+      "seconds": 91.01
+    },
+    "mid_chain_parity_a3b": {
+      "result": "Passed",
+      "seconds": 3.84
+    },
+    "mid_chain_hold": {
+      "result": "Passed",
+      "seconds": 0.51
+    },
+    "mid_chain_hold_abort": {
+      "result": "Passed",
+      "seconds": 0.6
+    },
+    "qsa_mid_parity": {
+      "result": "Passed",
+      "seconds": 0.49
+    },
+    "gr_parity": {
+      "result": "Passed",
+      "seconds": 0.2
+    },
+    "dflash2_tap_parity": {
+      "result": "Passed",
+      "seconds": 2.02
+    },
+    "gdn_parity": {
+      "result": "Passed",
+      "seconds": 0.16
+    },
+    "s2_gemv_q8_parity": {
+      "result": "Passed",
+      "seconds": 0.14
+    },
+    "sampler_parity": {
+      "result": "Passed",
+      "seconds": 12.53
+    },
+    "sampler_split_parity": {
+      "result": "Passed",
+      "seconds": 2.07
+    },
+    "sampler_drawn_parity": {
+      "result": "Passed",
+      "seconds": 73.67
+    },
+    "slot_thinking_parity": {
+      "result": "Passed",
+      "seconds": 0.17
+    },
+    "sampler_rows_wide_parity": {
+      "result": "Passed",
+      "seconds": 82.1
+    },
+    "logprobs_parity": {
+      "result": "Passed",
+      "seconds": 0.93
+    },
+    "decode_cluster_parity": {
+      "result": "Passed",
+      "seconds": 10.87
+    },
+    "qsa_two_pass_parity": {
+      "result": "Passed",
+      "seconds": 3.55
+    },
+    "rope_parity": {
+      "result": "Passed",
+      "seconds": 0.12
+    },
+    "quantize_act_parity": {
+      "result": "Passed",
+      "seconds": 0.17
+    },
+    "redraw_counter_parity": {
+      "result": "Passed",
+      "seconds": 3.24
+    },
+    "route_window_parity": {
+      "result": "Passed",
+      "seconds": 0.16
+    },
+    "router_top10_parity": {
+      "result": "Passed",
+      "seconds": 0.14
+    },
+    "s_gemv_parity": {
+      "result": "Passed",
+      "seconds": 0.14
+    },
+    "elementwise_parity": {
+      "result": "Passed",
+      "seconds": 0.3
+    },
+    "row_norm_parity": {
+      "result": "Passed",
+      "seconds": 0.17
+    },
+    "doorbell_abort_test": {
+      "result": "Passed",
+      "seconds": 10.29
+    },
+    "red_control": {
+      "result": "Passed",
+      "seconds": 0.14
+    },
+    "bf16_gemv_parity": {
+      "result": "Passed",
+      "seconds": 0.2
+    },
+    "mmvf_wide_parity": {
+      "result": "Passed",
+      "seconds": 0.59
+    },
+    "s_gemv_q8k_parity": {
+      "result": "Passed",
+      "seconds": 0.14
+    },
+    "qsa_parity": {
+      "result": "Passed",
+      "seconds": 0.65
+    },
+    "qsa_scores_parity": {
+      "result": "Passed",
+      "seconds": 3.17
+    },
+    "qsa_scores_tc_parity": {
+      "result": "Passed",
+      "seconds": 1.01
+    },
+    "qsa_topk_parity": {
+      "result": "Passed",
+      "seconds": 10.59
+    },
+    "kv_q8_parity": {
+      "result": "Passed",
+      "seconds": 1.21
+    },
+    "qsa_dec_attn_parity": {
+      "result": "Passed",
+      "seconds": 6.96
+    },
+    "qsa_dec_fused_parity": {
+      "result": "Passed",
+      "seconds": 0.88
+    },
+    "qsa_dec_fused_fp4_parity": {
+      "result": "Passed",
+      "seconds": 1.06
+    },
+    "qsa_dec_fused_fp4_split_parity": {
+      "result": "Passed",
+      "seconds": 1.03
+    },
+    "qsa_front_parity": {
+      "result": "Passed",
+      "seconds": 3.82
+    },
+    "qsa_seg_parity": {
+      "result": "Passed",
+      "seconds": 15.96
+    },
+    "qsa_verify_attn_parity": {
+      "result": "Passed",
+      "seconds": 7.61
+    },
+    "ple_win_parity": {
+      "result": "Passed",
+      "seconds": 0.37
+    },
+    "ple_key_rows_parity": {
+      "result": "Passed",
+      "seconds": 2.55
+    },
+    "q5k_head_parity": {
+      "result": "Passed",
+      "seconds": 1.01
+    },
+    "q80_proxy_parity": {
+      "result": "Passed",
+      "seconds": 1.51
+    },
+    "head_topk_parity": {
+      "result": "Passed",
+      "seconds": 0.82
+    },
+    "i8p_head_parity": {
+      "result": "Passed",
+      "seconds": 2.29
+    },
+    "q80_vhead_parity": {
+      "result": "Passed",
+      "seconds": 1.56
+    },
+    "q6k_head_parity": {
+      "result": "Passed",
+      "seconds": 1.3
+    },
+    "kv_stream_parity": {
+      "result": "Passed",
+      "seconds": 33.29
+    },
+    "elastic_kv_resident_test": {
+      "result": "Passed",
+      "seconds": 5.48
+    },
+    "kv_stream_disk_parity": {
+      "result": "Passed",
+      "seconds": 5.88
+    },
+    "kv_stream_warm_seed_test": {
+      "result": "Passed",
+      "seconds": 0.58
+    },
+    "kv_disk_prefetch_test": {
+      "result": "Passed",
+      "seconds": 0.38
+    },
+    "kv_disk_verifier_test": {
+      "result": "Passed",
+      "seconds": 4.03
+    },
+    "host_wait_test": {
+      "result": "Passed",
+      "seconds": 4.48
+    },
+    "kv_hybrid_parity": {
+      "result": "Passed",
+      "seconds": 0.39
+    },
+    "dense_kv_k8v5_parity": {
+      "result": "Passed",
+      "seconds": 0.18
+    },
+    "kv_k8v5_parity": {
+      "result": "Passed",
+      "seconds": 0.34
+    },
+    "kv_q4_parity": {
+      "result": "Passed",
+      "seconds": 0.15
+    },
+    "kv_nvfp4_parity": {
+      "result": "Passed",
+      "seconds": 0.21
+    },
+    "s2_expert_grouped_parity": {
+      "result": "Passed",
+      "seconds": 0.39
+    },
+    "mtp_rows_parity": {
+      "result": "Passed",
+      "seconds": 93.88
+    },
+    "gdn_gating_proj_parity": {
+      "result": "Passed",
+      "seconds": 0.34
+    },
+    "gdn_gating_proj_parity_32": {
+      "result": "Passed",
+      "seconds": 0.2
+    },
+    "gdn_prompt_ref_parity": {
+      "result": "Passed",
+      "seconds": 1.17
+    },
+    "gdn_prompt_ref_parity_32": {
+      "result": "Passed",
+      "seconds": 0.64
+    },
+    "expert_tier_test": {
+      "result": "Passed",
+      "seconds": 6.25
+    },
+    "memcpy_batch_test": {
+      "result": "Passed",
+      "seconds": 0.79
+    },
+    "card_link_gpu_test": {
+      "result": "Passed",
+      "seconds": 0.12
+    },
+    "staged_copy_gpu_test": {
+      "result": "Passed",
+      "seconds": 0.12
+    },
+    "expert_tier_v8_homes_test": {
+      "result": "Passed",
+      "seconds": 8.92
+    },
+    "expert_tier_uma_test": {
+      "result": "Passed",
+      "seconds": 3.58
+    },
+    "expert_tier_grow_test": {
+      "result": "Passed",
+      "seconds": 4.36
+    },
+    "expert_tier_split_test": {
+      "result": "Passed",
+      "seconds": 2.46
+    },
+    "expert_tier_pageable_test": {
+      "result": "Passed",
+      "seconds": 3.56
+    },
+    "device_memory_test": {
+      "result": "Passed",
+      "seconds": 0.19
+    },
+    "elastic_array_test": {
+      "result": "Passed",
+      "seconds": 0.35
+    },
+    "ple_reader_selftest": {
+      "result": "Passed",
+      "seconds": 24.47
+    },
+    "kv_arena_cow_test": {
+      "result": "Passed",
+      "seconds": 1.95
+    },
+    "cuda_device_selftest": {
+      "result": "Passed",
+      "seconds": 0.18
+    },
+    "router_dot_parity": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "fp8_gemm_test": {
+      "result": "Passed",
+      "seconds": 0.59
+    },
+    "e4m3_producers_test": {
+      "result": "Passed",
+      "seconds": 0.25
+    },
+    "bf16_chunk_test": {
+      "result": "Passed",
+      "seconds": 0.51
+    },
+    "fp8_a8_gemm_test": {
+      "result": "Passed",
+      "seconds": 2.34
+    },
+    "moe_mxfp8_test": {
+      "result": "Passed",
+      "seconds": 3.66
+    },
+    "mx8_dense_test": {
+      "result": "Passed",
+      "seconds": 20.02
+    },
+    "qwen4_mx8_prefill_parity": {
+      "result": "Passed",
+      "seconds": 3.65
+    },
+    "i8_gemm_epilogue_test": {
+      "result": "Passed",
+      "seconds": 6.64
+    },
+    "q8_gemm_test": {
+      "result": "Passed",
+      "seconds": 2.81
+    },
+    "q8_gemm_long_test": {
+      "result": "Passed",
+      "seconds": 22.74
+    },
+    "moe_iq_test": {
+      "result": "Passed",
+      "seconds": 2.95
+    },
+    "prefill_fused_moe_test": {
+      "result": "Passed",
+      "seconds": 1.58
+    },
+    "prefill_fused_iq_test": {
+      "result": "Passed",
+      "seconds": 115.43
+    },
+    "prefill_cpu_share_test": {
+      "result": "Passed",
+      "seconds": 4.64
+    },
+    "prefill_mmq_iq1s_test": {
+      "result": "Passed",
+      "seconds": 19.14
+    },
+    "peer_share_parity": {
+      "result": "Skipped",
+      "seconds": 0.05
+    },
+    "kv_disk_async_flush_test": {
+      "result": "Passed",
+      "seconds": 0.19
+    },
+    "prefill_ple_warm_race_test": {
+      "result": "Passed",
+      "seconds": 4.53
+    },
+    "prefill_cancel_stream_sync_test": {
+      "result": "Passed",
+      "seconds": 6.95
+    },
+    "prefill_hc_combine_test": {
+      "result": "Passed",
+      "seconds": 0.91
+    },
+    "prefill_route_count_test": {
+      "result": "Passed",
+      "seconds": 1.22
+    },
+    "prefill_layout_nvfp4": {
+      "result": "Passed",
+      "seconds": 5.01
+    },
+    "prefill_layout_mixed": {
+      "result": "Passed",
+      "seconds": 1.47
+    },
+    "prefill_layout_kquant": {
+      "result": "Passed",
+      "seconds": 1.47
+    },
+    "prefill_layout_fused": {
+      "result": "Passed",
+      "seconds": 0.77
+    },
+    "prefill_layout_q2": {
+      "result": "Passed",
+      "seconds": 0.12
+    },
+    "prefill_fused_refusal_test": {
+      "result": "Passed",
+      "seconds": 3.86
+    },
+    "prefill_mmq_kq_test": {
+      "result": "Passed",
+      "seconds": 22.71
+    },
+    "prefill_width_test": {
+      "result": "Passed",
+      "seconds": 2.37
+    },
+    "prefill_mmq_nvfp4_test": {
+      "result": "Passed",
+      "seconds": 15.56
+    },
+    "prefill_mmq_mxfp4_test": {
+      "result": "Passed",
+      "seconds": 8.47
+    },
+    "prefill_mmq_tiles_test": {
+      "result": "Passed",
+      "seconds": 5.28
+    },
+    "prefill_native_bf16_test": {
+      "result": "Passed",
+      "seconds": 1.91
+    },
+    "prefill_hc_up_mix_test": {
+      "result": "Passed",
+      "seconds": 5.7
+    },
+    "prefill_hc_up_mix_a3b_test": {
+      "result": "Passed",
+      "seconds": 3.09
+    },
+    "prefill_norm_rope_test": {
+      "result": "Passed",
+      "seconds": 3.56
+    },
+    "prefill_moe_combine_peer_test": {
+      "result": "Passed",
+      "seconds": 1.09
+    },
+    "prefill_hc_up_mix_q_test": {
+      "result": "Passed",
+      "seconds": 2.63
+    },
+    "prefill_fp4_test": {
+      "result": "Passed",
+      "seconds": 16.77
+    },
+    "fp4_dense_tma_test": {
+      "result": "Passed",
+      "seconds": 1.77
+    },
+    "moe_fp4_tma_test": {
+      "result": "Passed",
+      "seconds": 3.85
+    },
+    "silu_parity": {
+      "result": "Passed",
+      "seconds": 0.16
+    },
+    "router_logits_parity": {
+      "result": "Passed",
+      "seconds": 1.07
+    },
+    "ds41_peer_parity": {
+      "result": "Passed",
+      "seconds": 1.68
+    },
+    "iq1s_parity": {
+      "result": "Passed",
+      "seconds": 33.81
+    },
+    "exl3_gpu_parity": {
+      "result": "Disabled",
+      "seconds": 0.0
+    },
+    "exl3_band_pair_parity": {
+      "result": "Passed",
+      "seconds": 4.97
+    },
+    "exl3_mul1_bp_parity": {
+      "result": "Passed",
+      "seconds": 2.04
+    },
+    "dec_moe_parity_nvfp4": {
+      "result": "Passed",
+      "seconds": 0.96
+    },
+    "dec_moe_parity_a3b": {
+      "result": "Passed",
+      "seconds": 1.36
+    },
+    "dec_moe_parity_a3b_mxfp8": {
+      "result": "Passed",
+      "seconds": 0.81
+    },
+    "dec_moe_parity_kq": {
+      "result": "Passed",
+      "seconds": 10.26
+    },
+    "dec_moe_parity_a3b_kq": {
+      "result": "Passed",
+      "seconds": 6.64
+    },
+    "dec_moe_parity_a3b_exl3": {
+      "result": "Passed",
+      "seconds": 21.89
+    },
+    "dec_moe_peer_tile_parity": {
+      "result": "Passed",
+      "seconds": 0.48
+    },
+    "native_expert_parity_q4_K_q5_1": {
+      "result": "Passed",
+      "seconds": 0.42
+    },
+    "native_expert_parity_q4_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.34
+    },
+    "native_expert_parity_q5_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.31
+    },
+    "native_expert_parity_q6_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.27
+    },
+    "native_expert_parity_q8_0_q8_0": {
+      "result": "Passed",
+      "seconds": 0.2
+    },
+    "native_expert_parity_q4_K_q5_0": {
+      "result": "Passed",
+      "seconds": 0.33
+    },
+    "native_expert_parity_q5_0_q8_0": {
+      "result": "Passed",
+      "seconds": 0.19
+    },
+    "native_expert_parity_q2_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.3
+    },
+    "native_expert_parity_q3_K_q8_0": {
+      "result": "Passed",
+      "seconds": 0.21
+    },
+    "native_expert_parity_nvfp4_q8_0": {
+      "result": "Passed",
+      "seconds": 0.87
+    },
+    "native_expert_parity_q8_0_nvfp4": {
+      "result": "Passed",
+      "seconds": 0.59
+    },
+    "native_expert_parity_glm5next": {
+      "result": "Passed",
+      "seconds": 0.29
+    },
+    "native_expert_parity_q5_1_min": {
+      "result": "Passed",
+      "seconds": 0.12
+    },
+    "native_expert_parity_gemma4": {
+      "result": "Passed",
+      "seconds": 1.38
+    },
+    "native_expert_parity_gateless": {
+      "result": "Passed",
+      "seconds": 1.42
+    },
+    "native_expert_parity_lead_peer": {
+      "result": "Passed",
+      "seconds": 1.48
+    },
+    "native_expert_parity_bf16_embd": {
+      "result": "Passed",
+      "seconds": 0.13
+    },
+    "native_expert_parity_q6k_embd": {
+      "result": "Passed",
+      "seconds": 0.13
+    },
+    "native_expert_parity_q8_embd_hot": {
+      "result": "Passed",
+      "seconds": 0.74
+    },
+    "native_expert_parity_nvfp4": {
+      "result": "Passed",
+      "seconds": 0.97
+    },
+    "native_expert_parity_nvfp4_1536": {
+      "result": "Passed",
+      "seconds": 0.71
+    },
+    "exl3_rows_parity": {
+      "result": "Passed",
+      "seconds": 3.6
+    },
+    "expert_tier_fetch_rows_parity": {
+      "result": "Passed",
+      "seconds": 2.7
+    }
+  }
+}

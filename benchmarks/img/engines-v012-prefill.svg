@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="337" viewBox="0 0 968 337" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="title">Cold prefill by target prompt depth</title><desc id="desc">input tok/s. 2K: Basalt RTX Spark v0.12.0 (IQ3 · 80 GiB) 1,819, llama.cpp b12359 (IQ3 · 96 GiB) 844, TensorFold 1.3.7 (FP4-Local · 96 GiB) 1,946, vLLM Spark 0.2.0 (FP4-Local · 96 GiB) 1,779. 8K: Basalt RTX Spark v0.12.0 (IQ3 · 80 GiB) 2,425, llama.cpp b12359 (IQ3 · 96 GiB) 899, TensorFold 1.3.7 (FP4-Local · 96 GiB) 2,031, vLLM Spark 0.2.0 (FP4-Local · 96 GiB) 2,190. 16K: Basalt RTX Spark v0.12.0 (IQ3 · 80 GiB) 2,539, llama.cpp b12359 (IQ3 · 96 GiB) 901, TensorFold 1.3.7 (FP4-Local · 96 GiB) 1,993, vLLM Spark 0.2.0 (FP4-Local · 96 GiB) 2,232. 32K: Basalt RTX Spark v0.12.0 (IQ3 · 80 GiB) 2,625, llama.cpp b12359 (IQ3 · 96 GiB) 850, TensorFold 1.3.7 (FP4-Local · 96 GiB) 1,993, vLLM Spark 0.2.0 (FP4-Local · 96 GiB) 2,287. 64K: Basalt RTX Spark v0.12.0 (IQ3 · 80 GiB) 2,658, llama.cpp b12359 (IQ3 · 96 GiB) 767, TensorFold 1.3.7 (FP4-Local · 96 GiB) 1,933, vLLM Spark 0.2.0 (FP4-Local · 96 GiB) 2,264</desc>
+<rect width="968" height="337" rx="10" fill="#fbfcfc"/>
+<text x="16" y="28" font-size="20" font-weight="700" fill="#182c33">Cold prefill by target prompt depth</text>
+<text x="952" y="28" font-size="14" text-anchor="end" fill="#435760">input tok/s</text>
+<rect x="112" y="42" width="207" height="288" rx="7" fill="#e8f4e9"/>
+<text x="119" y="63" font-size="13" font-weight="700" fill="#245239">THIS PROJECT</text>
+<rect x="322" y="42" width="627" height="288" rx="7" fill="#edf1f4"/>
+<text x="329" y="63" font-size="13" font-weight="700" fill="#3d5363">REFERENCE ENGINES</text>
+<text x="120" y="84" font-size="14" font-weight="600" fill="#22353b">Basalt RTX Spark v0.12.0</text>
+<text x="120" y="100" font-size="12" font-weight="400" fill="#22353b">IQ3 · 80 GiB</text>
+<text x="120" y="146" font-size="17" font-weight="600" fill="#152b33">1,819</text>
+<rect x="120" y="151" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="120" y="151" width="130.04" height="5" rx="2.5" fill="#76B900"/>
+<text x="120" y="185" font-size="17" font-weight="600" fill="#152b33">2,425</text>
+<rect x="120" y="190" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="120" y="190" width="173.38" height="5" rx="2.5" fill="#76B900"/>
+<text x="120" y="224" font-size="17" font-weight="600" fill="#152b33">2,539</text>
+<rect x="120" y="229" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="120" y="229" width="181.54" height="5" rx="2.5" fill="#76B900"/>
+<text x="120" y="263" font-size="17" font-weight="600" fill="#152b33">2,625</text>
+<rect x="120" y="268" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="120" y="268" width="187.65" height="5" rx="2.5" fill="#76B900"/>
+<text x="120" y="302" font-size="17" font-weight="600" fill="#152b33">2,658</text>
+<rect x="120" y="307" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="120" y="307" width="190.00" height="5" rx="2.5" fill="#76B900"/>
+<text x="330" y="84" font-size="14" font-weight="600" fill="#22353b">llama.cpp b12359</text>
+<text x="330" y="100" font-size="12" font-weight="400" fill="#22353b">IQ3 · 96 GiB</text>
+<text x="330" y="146" font-size="17" font-weight="600" fill="#152b33">844</text>
+<rect x="330" y="151" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="330" y="151" width="60.33" height="5" rx="2.5" fill="#7A8794"/>
+<text x="330" y="185" font-size="17" font-weight="600" fill="#152b33">899</text>
+<rect x="330" y="190" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="330" y="190" width="64.28" height="5" rx="2.5" fill="#7A8794"/>
+<text x="330" y="224" font-size="17" font-weight="600" fill="#152b33">901</text>
+<rect x="330" y="229" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="330" y="229" width="64.43" height="5" rx="2.5" fill="#7A8794"/>
+<text x="330" y="263" font-size="17" font-weight="600" fill="#152b33">850</text>
+<rect x="330" y="268" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="330" y="268" width="60.76" height="5" rx="2.5" fill="#7A8794"/>
+<text x="330" y="302" font-size="17" font-weight="600" fill="#152b33">767</text>
+<rect x="330" y="307" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="330" y="307" width="54.80" height="5" rx="2.5" fill="#7A8794"/>
+<text x="540" y="84" font-size="14" font-weight="600" fill="#22353b">TensorFold 1.3.7</text>
+<text x="540" y="100" font-size="12" font-weight="400" fill="#22353b">FP4-Local · 96 GiB</text>
+<text x="540" y="146" font-size="17" font-weight="600" fill="#152b33">1,946</text>
+<rect x="540" y="151" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="540" y="151" width="139.13" height="5" rx="2.5" fill="#3B82C4"/>
+<text x="540" y="185" font-size="17" font-weight="600" fill="#152b33">2,031</text>
+<rect x="540" y="190" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="540" y="190" width="145.21" height="5" rx="2.5" fill="#3B82C4"/>
+<text x="540" y="224" font-size="17" font-weight="600" fill="#152b33">1,993</text>
+<rect x="540" y="229" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="540" y="229" width="142.52" height="5" rx="2.5" fill="#3B82C4"/>
+<text x="540" y="263" font-size="17" font-weight="600" fill="#152b33">1,993</text>
+<rect x="540" y="268" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="540" y="268" width="142.46" height="5" rx="2.5" fill="#3B82C4"/>
+<text x="540" y="302" font-size="17" font-weight="600" fill="#152b33">1,933</text>
+<rect x="540" y="307" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="540" y="307" width="138.22" height="5" rx="2.5" fill="#3B82C4"/>
+<text x="750" y="84" font-size="14" font-weight="600" fill="#22353b">vLLM Spark 0.2.0</text>
+<text x="750" y="100" font-size="12" font-weight="400" fill="#22353b">FP4-Local · 96 GiB</text>
+<text x="750" y="146" font-size="17" font-weight="600" fill="#152b33">1,779</text>
+<rect x="750" y="151" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="750" y="151" width="127.22" height="5" rx="2.5" fill="#9B59B6"/>
+<text x="750" y="185" font-size="17" font-weight="600" fill="#152b33">2,190</text>
+<rect x="750" y="190" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="750" y="190" width="156.59" height="5" rx="2.5" fill="#9B59B6"/>
+<text x="750" y="224" font-size="17" font-weight="600" fill="#152b33">2,232</text>
+<rect x="750" y="229" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="750" y="229" width="159.55" height="5" rx="2.5" fill="#9B59B6"/>
+<text x="750" y="263" font-size="17" font-weight="600" fill="#152b33">2,287</text>
+<rect x="750" y="268" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="750" y="268" width="163.54" height="5" rx="2.5" fill="#9B59B6"/>
+<text x="750" y="302" font-size="17" font-weight="600" fill="#152b33">2,264</text>
+<rect x="750" y="307" width="190" height="5" rx="2.5" fill="#cdd8db"/>
+<rect x="750" y="307" width="161.83" height="5" rx="2.5" fill="#9B59B6"/>
+<text x="16" y="146" font-size="14" font-weight="600" fill="#243840">2K</text>
+<text x="16" y="185" font-size="14" font-weight="600" fill="#243840">8K</text>
+<text x="16" y="224" font-size="14" font-weight="600" fill="#243840">16K</text>
+<text x="16" y="263" font-size="14" font-weight="600" fill="#243840">32K</text>
+<text x="16" y="302" font-size="14" font-weight="600" fill="#243840">64K</text>
+</svg>

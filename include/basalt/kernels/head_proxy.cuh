@@ -7,8 +7,6 @@
 
 #include "basalt/kernels/dp4a.hpp"
 #include "basalt/kernels/pdl.hpp"
-#include "basalt/kernels/draft_draw.hpp"
-#include "../../../src/kernels/cuda/philox.cuh"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -21,14 +19,12 @@ namespace {
 constexpr int kPer = 4;           // candidates kept per tile of 32 rows
 constexpr int kMaxCand = 64;      // rows rescored exactly
 constexpr float kDelta = 5.0f;    // a row is rescored when its approximate score is within this of the best
-constexpr int kDraftQn = kDraftDrawQ;   // proposal entries a drawn draft writes (pick_draw)
-constexpr int kMaxX = kProxyMaxRows;    // the most activation rows one scoring pass takes (a batched draft's rows)
 
 __host__ __device__ inline int64_t tiles(int64_t n_cap) { return (n_cap + 31) / 32; }
 __host__ __device__ constexpr int nw4(int n_in) { return n_in / 64; }   // uint4 of weight words per row
 
 inline size_t bytes(int64_t n_cap, int n_in) { return (size_t) tiles(n_cap) * nw4(n_in) * 32 * (16 + 4); }
-__host__ __device__ inline size_t scratch_bytes(int64_t n_cap) { return (size_t) tiles(n_cap) * (kPer + 1) * sizeof(float2); }
+inline size_t scratch_bytes(int64_t n_cap) { return (size_t) tiles(n_cap) * (kPer + 1) * sizeof(float2); }
 inline uint16_t* scales(void* proxy, int64_t n_cap, int n_in) {
     return (uint16_t*) ((char*) proxy + (size_t) tiles(n_cap) * nw4(n_in) * 32 * 16);
 }
@@ -39,7 +35,10 @@ struct X81 {
 };
 
 // The level (0..3) of weight w at quantization step sh.
-__device__ __forceinline__ int level(float w, float sh) { return min(3, max(0, (int) floorf(w / sh + 2.0f))); }
+__device__ __forceinline__ int level(float w, float sh) {
+    if (sh == 0.0f) return 2;   // A rounded-zero step reconstructs every level as zero.
+    return min(3, max(0, (int) floorf(w / sh + 2.0f)));
+}
 
 // One 32-weight group's scale: four levels with the scale (of a few candidates) that leaves the least squared error.
 // `sh` gets the step the levels are taken at; the result is the stored scale.  UNSHRINK: the stored scale is then
@@ -102,34 +101,13 @@ struct alignas(16) ScoreShared {
     float red[4][32];
 };
 
-// One row's scratch of a multi-row pass: the tiles' candidates (kPer each), then their softmax partials.  Row 0 is the
-// single-row layout.
-__host__ __device__ inline float2* row_cand(void* scratch, int64_t n_cap, int r) {
-    return (float2*) ((char*) scratch + (size_t) r * scratch_bytes(n_cap));
-}
-__host__ __device__ inline float2* row_part(void* scratch, int64_t n_cap, int r) {
-    return row_cand(scratch, n_cap, r) + (size_t) tiles(n_cap) * kPer;
-}
-
-// Draft row r's draw arguments: the draw and proposal of row r, its cell in step record r (four words a record).
-__device__ __forceinline__ DraftDrawArgs row_draw(const DraftDrawArgs& d, int r) {
-    DraftDrawArgs o;
-    if (d.draw != nullptr) o.draw = d.draw + r;
-    if (d.cell != nullptr) o.cell = d.cell + (size_t) r * 4;
-    if (d.q_ids != nullptr) o.q_ids = d.q_ids + (size_t) r * kDraftQn;
-    if (d.q_p != nullptr) o.q_p = d.q_p + (size_t) r * kDraftQn;
-    return o;
-}
-
-// Tile `tile` (32 rows) by a block of 128 threads: four warps split the row length, lane = row.  For each of the n_x
-// activation rows (row r at x + r * N_IN / 32): the tile's best kPer approximate scores to cand + r * stride and the
-// tile's softmax partial (max, sum of exp(score - max)) to part + r * stride.  The tile's weights are read once for
-// every row; each row's arithmetic is the same.
+// Tile `tile` (32 rows) by a block of 128 threads: four warps split the row length, lane = row.  Writes the tile's best
+// kPer approximate scores and the tile's softmax partial (max, sum of exp(score - max)).
 template <int N_IN, bool MAPPED>
-__device__ __forceinline__ void score_tile_x(ScoreShared<N_IN>& sh, int tile, const uint4* __restrict__ wq,
-                                             const uint32_t* __restrict__ sc, const X81* __restrict__ x_rows, int n_rows,
-                                             const int32_t* __restrict__ map, float2* __restrict__ cand0,
-                                             float2* __restrict__ part0, size_t stride, int n_x) {
+__device__ __forceinline__ void score_tile(ScoreShared<N_IN>& sh, int tile, const uint4* __restrict__ wq,
+                                           const uint32_t* __restrict__ sc, const X81* __restrict__ x, int n_rows,
+                                           const int32_t* __restrict__ map, float2* __restrict__ cand,
+                                           float2* __restrict__ part) {
     constexpr int kNw4 = nw4(N_IN), NW = kNw4 / 4, NB = N_IN / 32;
     static_assert(N_IN % 256 == 0 && NB <= 128, "rows of whole uint4 quarters, one q8_1 block a thread");
     int* xi = sh.xi;
@@ -147,90 +125,63 @@ __device__ __forceinline__ void score_tile_x(ScoreShared<N_IN>& sh, int tile, co
     const int row = tile * 32 + lane;
     const int32_t id = (MAPPED && warp == 0 && row < n_rows) ? __ldg(map + row) : 0;
     pdl_wait();
-    for (int r = 0; r < n_x; ++r) {
-        const X81* x = x_rows + (size_t) r * NB;
-        if (r > 0) __syncthreads();   // the previous row's reads of xi/xs/xdd and red are done
-        for (int i = tid; i < N_IN / 4; i += 128) xi[i] = reinterpret_cast<const int*>(x[i / 8].qs)[i % 8];
-        if (tid < NB) {
-            const int* q = reinterpret_cast<const int*>(x[tid].qs);
-            int sum = 0;
+    for (int i = tid; i < N_IN / 4; i += 128) xi[i] = reinterpret_cast<const int*>(x[i / 8].qs)[i % 8];
+    if (tid < NB) {
+        const int* q = reinterpret_cast<const int*>(x[tid].qs);
+        int sum = 0;
 #pragma unroll
-            for (int i = 0; i < 8; ++i) sum = DP4A(0x01010101, q[i], sum);
-            const float d8 = __low2float(x[tid].ds);
-            xdd[tid] = d8;
-            xs[tid] = d8 * (float) sum;
-        }
-        __syncthreads();
-        float acc = 0.0f;
+        for (int i = 0; i < 8; ++i) sum = DP4A(0x01010101, q[i], sum);
+        const float d8 = __low2float(x[tid].ds);
+        xdd[tid] = d8;
+        xs[tid] = d8 * (float) sum;
+    }
+    __syncthreads();
+    float acc = 0.0f;
 #pragma unroll
-        for (int j = 0; j < NW; ++j) {
-            const int w4 = warp * NW + j;
-            const uint32_t ww[4] = {w[j].x, w[j].y, w[j].z, w[j].w};
+    for (int j = 0; j < NW; ++j) {
+        const int w4 = warp * NW + j;
+        const uint32_t ww[4] = {w[j].x, w[j].y, w[j].z, w[j].w};
 #pragma unroll
-            for (int h = 0; h < 2; ++h) {
-                const int g = 2 * w4 + h;
-                int P = 0;
+        for (int h = 0; h < 2; ++h) {
+            const int g = 2 * w4 + h;
+            int P = 0;
 #pragma unroll
-                for (int c = 0; c < 2; ++c) {
-                    const uint32_t v = ww[2 * h + c];
-                    const int4 x0 = *reinterpret_cast<const int4*>(&xi[g * 8 + c * 4]);
-                    P = DP4A((int) (v & 0x03030303u), x0.x, P);
-                    P = DP4A((int) ((v >> 2) & 0x03030303u), x0.y, P);
-                    P = DP4A((int) ((v >> 4) & 0x03030303u), x0.z, P);
-                    P = DP4A((int) ((v >> 6) & 0x03030303u), x0.w, P);
-                }
-                const float sg = __half2float(__ushort_as_half((unsigned short) (h ? (s[j] >> 16) : (s[j] & 0xffff))));
-                acc += sg * (xdd[g] * (float) P - 1.5f * xs[g]);
+            for (int c = 0; c < 2; ++c) {
+                const uint32_t v = ww[2 * h + c];
+                const int4 x0 = *reinterpret_cast<const int4*>(&xi[g * 8 + c * 4]);
+                P = DP4A((int) (v & 0x03030303u), x0.x, P);
+                P = DP4A((int) ((v >> 2) & 0x03030303u), x0.y, P);
+                P = DP4A((int) ((v >> 4) & 0x03030303u), x0.z, P);
+                P = DP4A((int) ((v >> 6) & 0x03030303u), x0.w, P);
             }
-        }
-        red[warp][lane] = acc;
-        __syncthreads();
-        if (warp != 0) continue;
-        float2* const cand = cand0 + (size_t) r * stride;
-        float2* const part = part0 + (size_t) r * stride;
-        float v = red[0][lane] + red[1][lane] + red[2][lane] + red[3][lane];
-        if (row >= n_rows || id < 0) v = __int_as_float(0xff800000);
-        float m = v;
-#pragma unroll
-        for (int o = 16; o; o >>= 1) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, o));
-        float e = v > __int_as_float(0xff800000) ? __expf(v - m) : 0.0f;
-#pragma unroll
-        for (int o = 16; o; o >>= 1) e += __shfl_xor_sync(0xffffffffu, e, o);
-        if (lane == 0) part[tile] = make_float2(m, e);
-        for (int k = 0; k < kPer; ++k) {
-            float bv = v;
-            int bi = lane;
-#pragma unroll
-            for (int o = 16; o; o >>= 1) {
-                const float ov = __shfl_xor_sync(0xffffffffu, bv, o);
-                const int oi = __shfl_xor_sync(0xffffffffu, bi, o);
-                if (ov > bv || (ov == bv && oi < bi)) { bv = ov; bi = oi; }
-            }
-            if (lane == 0) cand[tile * kPer + k] = make_float2(bv, __int_as_float(tile * 32 + bi));
-            if (lane == bi) v = __int_as_float(0xff800000);
+            const float sg = __half2float(__ushort_as_half((unsigned short) (h ? (s[j] >> 16) : (s[j] & 0xffff))));
+            acc += sg * (xdd[g] * (float) P - 1.5f * xs[g]);
         }
     }
-}
-
-// Tile `tile` (32 rows) by a block of 128 threads: four warps split the row length, lane = row.  Writes the tile's best
-// kPer approximate scores and the tile's softmax partial (max, sum of exp(score - max)).
-template <int N_IN, bool MAPPED>
-__device__ __forceinline__ void score_tile(ScoreShared<N_IN>& sh, int tile, const uint4* __restrict__ wq,
-                                           const uint32_t* __restrict__ sc, const X81* __restrict__ x, int n_rows,
-                                           const int32_t* __restrict__ map, float2* __restrict__ cand,
-                                           float2* __restrict__ part) {
-    score_tile_x<N_IN, MAPPED>(sh, tile, wq, sc, x, n_rows, map, cand, part, 0, 1);
-}
-
-// score_tile over n_x activation rows (1..kMaxX, row r at x + r * N_IN / 32), row r's candidates and partials at
-// row_cand / row_part of `scratch`.
-template <int N_IN, bool MAPPED>
-__device__ __forceinline__ void score_tile_rows(ScoreShared<N_IN>& sh, int tile, const uint4* __restrict__ wq,
-                                                const uint32_t* __restrict__ sc, const X81* __restrict__ x, int n_rows,
-                                                const int32_t* __restrict__ map, void* __restrict__ scratch,
-                                                int64_t n_cap, int n_x) {
-    score_tile_x<N_IN, MAPPED>(sh, tile, wq, sc, x, n_rows, map, row_cand(scratch, n_cap, 0), row_part(scratch, n_cap, 0),
-                               scratch_bytes(n_cap) / sizeof(float2), n_x);
+    red[warp][lane] = acc;
+    __syncthreads();
+    if (warp != 0) return;
+    float v = red[0][lane] + red[1][lane] + red[2][lane] + red[3][lane];
+    if (row >= n_rows || id < 0) v = __int_as_float(0xff800000);
+    float m = v;
+#pragma unroll
+    for (int o = 16; o; o >>= 1) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, o));
+    float e = v > __int_as_float(0xff800000) ? __expf(v - m) : 0.0f;
+#pragma unroll
+    for (int o = 16; o; o >>= 1) e += __shfl_xor_sync(0xffffffffu, e, o);
+    if (lane == 0) part[tile] = make_float2(m, e);
+    for (int k = 0; k < kPer; ++k) {
+        float bv = v;
+        int bi = lane;
+#pragma unroll
+        for (int o = 16; o; o >>= 1) {
+            const float ov = __shfl_xor_sync(0xffffffffu, bv, o);
+            const int oi = __shfl_xor_sync(0xffffffffu, bi, o);
+            if (ov > bv || (ov == bv && oi < bi)) { bv = ov; bi = oi; }
+        }
+        if (lane == 0) cand[tile * kPer + k] = make_float2(bv, __int_as_float(tile * 32 + bi));
+        if (lane == bi) v = __int_as_float(0xff800000);
+    }
 }
 
 // The final kernel's shared state (one block of 512 threads).
@@ -262,6 +213,7 @@ __device__ __forceinline__ unsigned long long kth_key(Final& f, int nc, const fl
         if (tid < 256) f.hist[tid] = 0;
         __syncthreads();
         const unsigned long long want = f.want;
+        const int need = f.need;   // snapshot before the histogram barrier and winning lane's update
         for (int i = tid; i < nc; i += 512) {
             const float2 c = __ldcg(&cand[i]);
             if (!(c.x > ninf && c.x >= m - kDelta)) continue;
@@ -279,7 +231,7 @@ __device__ __forceinline__ unsigned long long kth_key(Final& f, int nc, const fl
                 const int v = __shfl_up_sync(0xffffffffu, incl, o);
                 if (lane >= o) incl += v;
             }
-            const int need = f.need, excl = incl - s;
+            const int excl = incl - s;
             if (excl < need && incl >= need) {
                 int acc = excl, j = 0;
                 while (acc + b[j] < need) acc += b[j++];
@@ -408,6 +360,49 @@ __device__ __forceinline__ void pick(const Final& f, int n, int n_tiles, const i
     }
 }
 
+// pick<MAPPED, true> on one shard of a vocab-sharded head (warp 0, after f.ex holds the n listed rows' exact scores): the
+// same pick and the same sum, which stays relative to the shard's own best (with the pick's own term at least 1), as
+// the four 32-bit words of an MxScreenPartial {token, best exact score, the sum's reference (that score), the sum}.  No
+// valid pick (every listed exact score -inf or NaN): {0, -inf, -inf, 0}, an empty shard.
+template <bool MAPPED>
+__device__ __forceinline__ void pick_partial(const Final& f, int n, int n_tiles, const int32_t* __restrict__ map,
+                                             const float2* __restrict__ part, int4* __restrict__ out) {
+    const int lane = threadIdx.x & 31;
+    const float ninf = __int_as_float(0xff800000);
+    float bv = ninf;
+    int bi = 0x7fffffff;
+    for (int c = lane; c < n; c += 32)
+        if (f.ex[c] > bv || (f.ex[c] == bv && f.list[c] < bi)) { bv = f.ex[c]; bi = f.list[c]; }
+#pragma unroll
+    for (int o = 16; o; o >>= 1) {
+        const float ov = __shfl_xor_sync(0xffffffffu, bv, o);
+        const int oi = __shfl_xor_sync(0xffffffffu, bi, o);
+        if (ov > bv || (ov == bv && oi < bi)) { bv = ov; bi = oi; }
+    }
+    float sum = 0.0f;
+    for (int t = lane; t < n_tiles; t += 32) {
+        const float2 p = __ldcg(&part[t]);
+        if (p.y > 0.0f) sum += p.y * __expf(p.x - bv);
+    }
+    for (int c = lane; c < n; c += 32) sum += __expf(f.ex[c] - bv) - __expf(f.lp[c] - bv);
+#pragma unroll
+    for (int o = 16; o; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    if (lane != 0) return;
+    if (bi == 0x7fffffff) {
+        *out = make_int4(0, __float_as_int(ninf), __float_as_int(ninf), 0);
+        return;
+    }
+    float one = 0.0f;   // the pick's own term is exactly 1
+    for (int c = 0; c < n; ++c) if (f.list[c] == bi) one = 1.0f;
+    sum = fmaxf(sum, one);
+    int32_t id = bi;
+    if constexpr (MAPPED) {
+        id = map[bi];
+        id = id < 0 ? 0 : id;
+    }
+    *out = make_int4(id, __float_as_int(bv), __float_as_int(bv), __float_as_int(sum));
+}
+
 // pick<MAPPED, true> on the whole block (every thread calls it, after f.ex holds the n listed rows' exact scores): the same
 // pick, its probability's sum over the tiles spread over the block's 512 threads (a different order of addition).
 template <bool MAPPED>
@@ -456,62 +451,6 @@ __device__ __forceinline__ void pick_block(Final& f, int n, int n_tiles, const i
         }
         *out_prob = bi < 0x7fffffff && sum > 0.0f ? 1.0f / sum : 1.0f;
     }
-}
-
-// pick<MAPPED, true>, but the token is drawn (speculative sampling's proposal) when draw->on: the n candidates sorted by
-// exact score, cut by the request's chain (top_k, then top_p on softmax(ex)), then softmax(ex / temperature) over what
-// is kept, a uniform on Philox's draft stream at (seed, *cell).  q_ids/q_p get the kept candidates' tokens and
-// probabilities (the proposal the verify's sampler reads), the rest -1 and 0.  out_prob stays pick's (the draft-length
-// rule reads it).  Any proposal keeps speculative sampling exact as long as the draw follows q and the verify gets this q.
-template <bool MAPPED>
-__device__ __forceinline__ void pick_draw(const Final& f, int n, int n_tiles, const int32_t* __restrict__ map,
-                                          const float2* __restrict__ part, int* __restrict__ out_id,
-                                          float* __restrict__ out_prob, const DraftDraw* __restrict__ draw,
-                                          const int32_t* __restrict__ cell, int32_t* __restrict__ q_ids,
-                                          float* __restrict__ q_p) {
-    pick<MAPPED, true>(f, n, n_tiles, map, part, out_id, out_prob);
-    if (draw == nullptr || !draw->on || q_ids == nullptr || q_p == nullptr) return;
-    __syncwarp();
-    if ((threadIdx.x & 31) != 0) return;
-    int ord[kMaxCand];
-    for (int c = 0; c < n; ++c) {   // insertion sort, best exact score first (the lower row on a tie)
-        int j = c;
-        while (j > 0 && (f.ex[ord[j - 1]] < f.ex[c] || (f.ex[ord[j - 1]] == f.ex[c] && f.list[ord[j - 1]] > f.list[c]))) {
-            ord[j] = ord[j - 1];
-            --j;
-        }
-        ord[j] = c;
-    }
-    int keep = n;
-    if (draw->top_k > 0 && draw->top_k < keep) keep = draw->top_k;
-    if (keep > kDraftQn) keep = kDraftQn;
-    const float best = f.ex[ord[0]];
-    if (draw->top_p < 1.0f) {   // top_p on the untempered softmax over the kept candidates
-        float z = 0.0f;
-        for (int k = 0; k < keep; ++k) z += __expf(f.ex[ord[k]] - best);
-        float cum = 0.0f;
-        int cut = keep;
-        for (int k = 0; k < keep; ++k) {
-            cum += __expf(f.ex[ord[k]] - best) / z;
-            if (cum >= draw->top_p) { cut = k + 1; break; }
-        }
-        keep = cut < 1 ? 1 : cut;
-    }
-    const float inv_t = draw->temperature > 0.0f ? 1.0f / draw->temperature : 1.0f;
-    float zt = 0.0f;
-    for (int k = 0; k < keep; ++k) zt += __expf((f.ex[ord[k]] - best) * inv_t);
-    const float u = philox_uniform(draw->seed, (uint64_t) (int64_t) *cell, kPhiloxDraft) * zt;
-    float cum = 0.0f;
-    int pickk = keep - 1;
-    for (int k = 0; k < keep; ++k) {
-        const float e = __expf((f.ex[ord[k]] - best) * inv_t);
-        q_ids[k] = MAPPED ? map[f.list[ord[k]]] : f.list[ord[k]];
-        q_p[k] = e / zt;
-        if (pickk == keep - 1 && u < cum + e) pickk = k;
-        cum += e;
-    }
-    for (int k = keep; k < kDraftQn; ++k) { q_ids[k] = -1; q_p[k] = 0.0f; }
-    *out_id = MAPPED ? map[f.list[ord[pickk]]] : f.list[ord[pickk]];
 }
 
 }  // namespace
