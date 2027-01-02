@@ -1,0 +1,12 @@
+{
+  "tag": "v0.12.0",
+  "commit": "09a63c28966a905ba28752d74fd99a7ce970c961",
+  "tree": "b337f623db56756d7d8b8672ee6400d35d3fd999",
+  "files": 4203,
+  "other_files": {
+    "bin/basalt-bench.exe": "195a622a6f5565248eea1920ee1bd8e8b8e393f7d2e34d75183d67d4fafd93c8",
+    "bin/basalt-device.exe": "43c65ba5eb56d08f4f8ab7770d4e2ed748d22ec55165beec154cd81345bda3f0",
+    "bin/basalt.exe": "fa16817a73612438a38b73f15d795d0e8e79e29891e88dab2d5bb7b4861f6534"
+  },
+  "source": "Release archive matched to each blob in git ls-tree -rz v0.12.0. Executables built outside the tag have no commit stamp."
+}

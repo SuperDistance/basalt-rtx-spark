@@ -1,0 +1,192 @@
+{
+  "engines": [
+    {
+      "hash": "dca8e54b58de8f0a441979ce49c5afae88c15b700d5e7e5b3f2142fcb8c0f256",
+      "version": "v0.12.0 (f83d4316ac)",
+      "model": "Qwen4-35B-A3B-NVFP4.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "10240",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "vram",
+        "--prefill",
+        "4096"
+      ]
+    },
+    {
+      "hash": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "version": "v0.12.0 (ef50968b33)",
+      "model": "Qwen4-35B-A3B-NVFP4.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "10240",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "vram",
+        "--prefill",
+        "4096"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "prompt_tokens": 49928,
+      "case": "49928",
+      "input_sha256": "9c7513bb2d849e217c71369bac44990ee2c2f43bddbf591a5baab80e4b63338a",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        16,
+        16
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "433acf58dfb3c9ddad542abe6297a251e6abd1e619bdc7ff2e3db1efd381d1ae",
+        "433acf58dfb3c9ddad542abe6297a251e6abd1e619bdc7ff2e3db1efd381d1ae"
+      ],
+      "logprobs_sha256": [
+        "0ab4d68980826dd728c5f740332bdb832cd132597dd1ebf0fdc9b6c55a4b15bb",
+        "0ab4d68980826dd728c5f740332bdb832cd132597dd1ebf0fdc9b6c55a4b15bb"
+      ],
+      "prefill_groups": [
+        [
+          49921
+        ],
+        [
+          49921
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 50183,
+      "case": "50183",
+      "input_sha256": "6efd5fff6c1afc7d2525b7798341f6e86013abeb9e5086be72dc32c15926a30c",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        16,
+        16
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "43bb642f9cc569a0cc9a6f29b5553c26c0a889deea67287973f8e68820c0b722",
+        "43bb642f9cc569a0cc9a6f29b5553c26c0a889deea67287973f8e68820c0b722"
+      ],
+      "logprobs_sha256": [
+        "27df9f851fe62d16d09598500e82e8d8bae8c4c581227e98b6ebf00a55774849",
+        "27df9f851fe62d16d09598500e82e8d8bae8c4c581227e98b6ebf00a55774849"
+      ],
+      "prefill_groups": [
+        [
+          50176
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          5120
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 66566,
+      "case": "66566",
+      "input_sha256": "7c591cfb12c4e334388f9e0bf0e165c84751040d8e78a9a812c5ce61009c83c1",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        16,
+        16
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "92ca465b56ecd2cc000960a00e6c8952de0e6a25fd5823408ce344933f5b9e24",
+        "92ca465b56ecd2cc000960a00e6c8952de0e6a25fd5823408ce344933f5b9e24"
+      ],
+      "logprobs_sha256": [
+        "608787506e15de4da2d1dc9bbd707ce6b4be7ff18df9def68988c4e4f2dddc5d",
+        "608787506e15de4da2d1dc9bbd707ce6b4be7ff18df9def68988c4e4f2dddc5d"
+      ],
+      "prefill_groups": [
+        [
+          66559
+        ],
+        [
+          66559
+        ]
+      ]
+    },
+    {
+      "prompt_tokens": 66567,
+      "case": "66567",
+      "input_sha256": "b848b44f1e3fc0eb210a8115ac146601a7fda163ea2f79ca876bab4149485a0a",
+      "reused": [
+        0,
+        0
+      ],
+      "output_tokens": [
+        16,
+        16
+      ],
+      "ids_match": true,
+      "logprobs_match": true,
+      "output_sha256": [
+        "6b2d0a3488cabdfee558f3ea0ce733d5911ce570f536f6d14379dd396c5a49a6",
+        "6b2d0a3488cabdfee558f3ea0ce733d5911ce570f536f6d14379dd396c5a49a6"
+      ],
+      "logprobs_sha256": [
+        "388d834b491734b4f2a67ff63dfa83a8ce64519cf8a6d2c0c11734a7314bed0f",
+        "388d834b491734b4f2a67ff63dfa83a8ce64519cf8a6d2c0c11734a7314bed0f"
+      ],
+      "prefill_groups": [
+        [
+          66560
+        ],
+        [
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          4096,
+          5120
+        ]
+      ]
+    }
+  ],
+  "identical": true,
+  "prefill_groups_note": "Rows at which the native log reported expert groups. The final six positions before the decode token go through short windows. Startup warm-ups preceding the first measured read are excluded."
+}

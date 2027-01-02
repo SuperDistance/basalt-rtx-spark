@@ -1,0 +1,224 @@
+{
+  "conversation_ids": [
+    410,
+    411,
+    412,
+    413,
+    414,
+    415,
+    416
+  ],
+  "method": "Use direct table reads for all three engines because the stock executable lacks GPU table storage. Same other flags as the full run, limited to reference conversations 410 through 416 in order in a fresh process per build. Compare each full text file, including all printed scores.",
+  "runs": {
+    "full-A": {
+      "engine_sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+      "revision": "7af7c88095330118791f6f29c315702a83b25f56",
+      "pack": "Qwen4-35B-A3B-NVFP4.basalt",
+      "reference": "6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957",
+      "flags": [
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "10240",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "vram"
+      ],
+      "cold_prompt_tokens": [
+        8096,
+        12679,
+        16260,
+        20438,
+        24369,
+        28173,
+        31528
+      ],
+      "table": "GPU",
+      "resident_experts": 10240,
+      "rows_sha256": [
+        "3060d7e9872b2d2b3b9cbdb35eeceed422337ee32f1ac06d2f940d5f9f8c5300",
+        "530d84bc6c871165bb54d73e26926a6c4851807c79ef7bd5eee2336003b6debb",
+        "56cda929ba4f866fe37408c4947ce311ed135bc07f792b80430a1080a474ae8c",
+        "df34977e6dc43d09e23b9fdae2a3063fc817d2d008cc7d7cf1180d1d4f874a83",
+        "f5f9f960bbd184db55feef8048a91a2c5b71699cd79672bb92ab9f44e1a86671",
+        "be68eff063515ae1bf3b476ba90e81a533d4dcc12589a9cc854cb80663d8c578",
+        "6c97460ee6285d99c20b85565283919e4b20b7d4a142b07f35667f417ad746ff"
+      ],
+      "score_hash": "6edd1258867310da62e928c179e23fe51056c4fd1284d85c9212a25f89369d6e",
+      "ppl_t": 16,
+      "top": 256,
+      "max_context": 36864
+    },
+    "full-T": {
+      "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+      "pack": "Qwen4-35B-A3B-NVFP4.basalt",
+      "reference": "6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957",
+      "flags": [
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "10240",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "vram"
+      ],
+      "cold_prompt_tokens": [
+        8096,
+        12679,
+        16260,
+        20438,
+        24369,
+        28173,
+        31528
+      ],
+      "table": "GPU",
+      "resident_experts": 10240,
+      "rows_sha256": [
+        "0194af947698a4a4facf1556b923ef6772e5752aa5553e1f9fcc794eeccfeb6b",
+        "683725393c5cfaadc878ca8d137d90ac2a82690787231031a55fcbd457f1f4d2",
+        "e32ea822e204b82cf9e12e726399c26011c609e6063234a33101920ea78f1bed",
+        "fa9047e7380f2535e25714b73174d8813e3a88a428242f418d1cd5556ba8c387",
+        "c9a8c59ea77b6c58af8df8d0c8cd6dc397022ed155a98445168e184271ca0c1b",
+        "f0e8c6af56e2e41810fb094792f871a9095015886a4e5dedbcba91ff572f9325",
+        "10bf559268f6bc64f6da4bdbcef149ed35ecc1ad9d7495638c38fbd84db2c49a"
+      ],
+      "score_hash": "6edd1258867310da62e928c179e23fe51056c4fd1284d85c9212a25f89369d6e",
+      "ppl_t": 16,
+      "top": 256,
+      "max_context": 36864
+    },
+    "replay-A": {
+      "engine_sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+      "revision": "7af7c88095330118791f6f29c315702a83b25f56",
+      "pack": "Qwen4-35B-A3B-NVFP4.basalt",
+      "reference": "6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957",
+      "flags": [
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "10240",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ],
+      "cold_prompt_tokens": [
+        8096,
+        12679,
+        16260,
+        20438,
+        24369,
+        28173,
+        31528
+      ],
+      "table": "side file",
+      "resident_experts": 10240,
+      "rows_sha256": [
+        "3060d7e9872b2d2b3b9cbdb35eeceed422337ee32f1ac06d2f940d5f9f8c5300",
+        "530d84bc6c871165bb54d73e26926a6c4851807c79ef7bd5eee2336003b6debb",
+        "56cda929ba4f866fe37408c4947ce311ed135bc07f792b80430a1080a474ae8c",
+        "df34977e6dc43d09e23b9fdae2a3063fc817d2d008cc7d7cf1180d1d4f874a83",
+        "f5f9f960bbd184db55feef8048a91a2c5b71699cd79672bb92ab9f44e1a86671",
+        "be68eff063515ae1bf3b476ba90e81a533d4dcc12589a9cc854cb80663d8c578",
+        "6c97460ee6285d99c20b85565283919e4b20b7d4a142b07f35667f417ad746ff"
+      ],
+      "score_hash": "6edd1258867310da62e928c179e23fe51056c4fd1284d85c9212a25f89369d6e",
+      "ppl_t": 16,
+      "top": 256,
+      "max_context": 36864
+    },
+    "replay-U": {
+      "engine_sha256": "fa16817a73612438a38b73f15d795d0e8e79e29891e88dab2d5bb7b4861f6534",
+      "revision": "09a63c28966a905ba28752d74fd99a7ce970c961",
+      "pack": "Qwen4-35B-A3B-NVFP4.basalt",
+      "reference": "6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957",
+      "flags": [
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "10240",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ],
+      "cold_prompt_tokens": [
+        8096,
+        12679,
+        16260,
+        20438,
+        24369,
+        28173,
+        31528
+      ],
+      "table": "direct",
+      "resident_experts": 10240,
+      "rows_sha256": [
+        "0194af947698a4a4facf1556b923ef6772e5752aa5553e1f9fcc794eeccfeb6b",
+        "683725393c5cfaadc878ca8d137d90ac2a82690787231031a55fcbd457f1f4d2",
+        "e32ea822e204b82cf9e12e726399c26011c609e6063234a33101920ea78f1bed",
+        "fa9047e7380f2535e25714b73174d8813e3a88a428242f418d1cd5556ba8c387",
+        "c9a8c59ea77b6c58af8df8d0c8cd6dc397022ed155a98445168e184271ca0c1b",
+        "f0e8c6af56e2e41810fb094792f871a9095015886a4e5dedbcba91ff572f9325",
+        "10bf559268f6bc64f6da4bdbcef149ed35ecc1ad9d7495638c38fbd84db2c49a"
+      ],
+      "score_hash": "6edd1258867310da62e928c179e23fe51056c4fd1284d85c9212a25f89369d6e",
+      "ppl_t": 16,
+      "top": 256,
+      "max_context": 36864
+    },
+    "replay-T": {
+      "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+      "pack": "Qwen4-35B-A3B-NVFP4.basalt",
+      "reference": "6ad492ae43420865c5fa0fb73b1fab16a71a2c285f7ed9028a2293cf3dee3957",
+      "flags": [
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "10240",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ],
+      "cold_prompt_tokens": [
+        8096,
+        12679,
+        16260,
+        20438,
+        24369,
+        28173,
+        31528
+      ],
+      "table": "side file",
+      "resident_experts": 10240,
+      "rows_sha256": [
+        "0194af947698a4a4facf1556b923ef6772e5752aa5553e1f9fcc794eeccfeb6b",
+        "683725393c5cfaadc878ca8d137d90ac2a82690787231031a55fcbd457f1f4d2",
+        "e32ea822e204b82cf9e12e726399c26011c609e6063234a33101920ea78f1bed",
+        "fa9047e7380f2535e25714b73174d8813e3a88a428242f418d1cd5556ba8c387",
+        "c9a8c59ea77b6c58af8df8d0c8cd6dc397022ed155a98445168e184271ca0c1b",
+        "f0e8c6af56e2e41810fb094792f871a9095015886a4e5dedbcba91ff572f9325",
+        "10bf559268f6bc64f6da4bdbcef149ed35ecc1ad9d7495638c38fbd84db2c49a"
+      ],
+      "score_hash": "6edd1258867310da62e928c179e23fe51056c4fd1284d85c9212a25f89369d6e",
+      "ppl_t": 16,
+      "top": 256,
+      "max_context": 36864
+    }
+  }
+}

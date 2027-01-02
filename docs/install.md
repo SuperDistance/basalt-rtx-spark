@@ -66,5 +66,5 @@ For a missing pack, check the filename inside `models` against the path in the J
 Open the [web console](console.md) at <http://127.0.0.1:8080> and send a message.
 
 Set your OpenAI-compatible client's base URL to `http://127.0.0.1:8080/v1` and model to `qwen4`.
-Or send the [sample request](../README.md#try-a-chat) from a second terminal. Stop the server with Ctrl+C
+Or send the [sample request](../README.basalt.md#try-a-chat) from a second terminal. Stop the server with Ctrl+C
 in the first terminal. Next time, reopen the same folder and run only the start command in step 3.

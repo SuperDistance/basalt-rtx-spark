@@ -1,0 +1,125 @@
+{
+  "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+  "method": "Release flags from the local build, isolated object outputs, one source at a time with nvcc --time and -Xptxas=--warn-on-spills.",
+  "timings": {
+    "src/kernels/cuda/dequant_bf16.cu": {
+      "wall_s": 3.196,
+      "spill_warnings": 0
+    },
+    "src/kernels/cuda/native_bf16.cu": {
+      "wall_s": 6.856,
+      "spill_warnings": 0
+    },
+    "src/models/qwen4exp/kernels/dense_tc.cu": {
+      "wall_s": 19.78,
+      "spill_warnings": 14
+    },
+    "src/models/qwen4exp/kernels/ple_dev.cu": {
+      "wall_s": 4.12,
+      "spill_warnings": 0
+    },
+    "src/models/qwen4exp/kernels/qsa.cu": {
+      "wall_s": 2.404,
+      "spill_warnings": 0
+    },
+    "src/models/qwen4exp/kernels/qsa_dec_attn.cu": {
+      "wall_s": 6.071,
+      "spill_warnings": 2
+    },
+    "src/models/qwen4exp/prefill/gemm.cu": {
+      "wall_s": 3.908,
+      "spill_warnings": 0
+    },
+    "src/prefill/moe_fp4.cu": {
+      "wall_s": 7.747,
+      "spill_warnings": 2
+    },
+    "src/vision/encoder_cuda.cu": {
+      "wall_s": 4.144,
+      "spill_warnings": 0
+    },
+    "tests/models/qwen4exp/prefill/gdn_chunk_parity.cu": {
+      "wall_s": 2.786,
+      "spill_warnings": 0
+    },
+    "tools/port/n1x_expert_gpu_probe.cu": {
+      "wall_s": 1.535,
+      "spill_warnings": 0
+    },
+    "tools/port/uma_read_probe.cu": {
+      "wall_s": 4.472,
+      "spill_warnings": 0
+    }
+  },
+  "stack_frames": {
+    "native_compare": {
+      "stock_kernels": 3156,
+      "spark_kernels": 3203,
+      "common": 3114,
+      "common_grew": 0,
+      "common_shrank": 0,
+      "spark_only_nonzero": [
+        {
+          "name": "dense_tc_one_kernel<1001, 24, 2>",
+          "bytes": 72
+        },
+        {
+          "name": "dense_tc_one_kernel<11, 24, 1>",
+          "bytes": 8
+        },
+        {
+          "name": "dense_tc_one_kernel<11, 24, 2>",
+          "bytes": 136
+        },
+        {
+          "name": "dense_tc_one_kernel<12, 24, 2>",
+          "bytes": 136
+        },
+        {
+          "name": "dense_tc_one_kernel<13, 24, 1>",
+          "bytes": 16
+        },
+        {
+          "name": "dense_tc_one_kernel<13, 24, 2>",
+          "bytes": 160
+        },
+        {
+          "name": "dense_tc_one_kernel<14, 24, 2>",
+          "bytes": 208
+        },
+        {
+          "name": "dense_tc_one_kernel<21, 24, 2>",
+          "bytes": 120
+        },
+        {
+          "name": "dense_tc_one_kernel<23, 24, 2>",
+          "bytes": 64
+        },
+        {
+          "name": "dense_tc_one_kernel<42, 24, 2>",
+          "bytes": 80
+        },
+        {
+          "name": "dense_tc_one_kernel<8, 24, 2>",
+          "bytes": 56
+        },
+        {
+          "name": "dense_tc_tile_kernel<1001, 2>",
+          "bytes": 8
+        }
+      ],
+      "previous_sizes_equal": true
+    },
+    "objects": {
+      "official_entries": 643,
+      "grew_vs_official": 187,
+      "existing_in_stock_same_bytes": 175,
+      "previous_spark_specializations": 12,
+      "updated_count": 781,
+      "previous_untouched": 594,
+      "raised": 49,
+      "new": 138,
+      "older_allowances_lowered": 0
+    }
+  }
+}

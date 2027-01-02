@@ -77,7 +77,7 @@ mkdir -p appdata/basalt models
 To build only two [architectures](building.md#building-only-some-models), for example, add `--build-arg 'BASALT_MODELS=qwen4exp;deepseek41'`
 before the final dot. The default `all` skips deprecated architectures.
 
-Put the pack in `models/` and the [configuration](../README.md#load-qwen4) in `appdata/basalt/basalt_config.json`.
+Put the pack in `models/` and the [configuration](../README.basalt.md#load-qwen4) in `appdata/basalt/basalt_config.json`.
 Use `/models/` paths in the file and give UID 1000 write access to `appdata/basalt` before starting.
 
 ```sh

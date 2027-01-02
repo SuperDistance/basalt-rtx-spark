@@ -1,0 +1,254 @@
+{
+  "prompt": "prefill.ids, head + body * 5 + tail, 83260 tokens",
+  "requests": [
+    {
+      "arm": "A",
+      "engine_sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+      "version": "v0.8.0",
+      "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--prefill",
+        "4096"
+      ],
+      "input_sha256": "c638d399eb4ef43a5f8e228e39e1ca07988964514b588e147b0846e6e5a34aba",
+      "top_five_sha256": "5a1295df6cd268a02eb7aef906c48246751d18026c823d20dac83be11ce4ad8c",
+      "tokens": [
+        1919,
+        2128,
+        369,
+        264,
+        5129,
+        13928,
+        36066,
+        11763,
+        21567,
+        63,
+        999,
+        421,
+        13640,
+        3790,
+        2393,
+        4874
+      ],
+      "output_sha256": "4a3dfeea14f132f9a313bdd413ed56f0ce098abf3097dc2d85e5c8d803d0ffab"
+    },
+    {
+      "arm": "U",
+      "engine_sha256": "fa16817a73612438a38b73f15d795d0e8e79e29891e88dab2d5bb7b4861f6534",
+      "version": "v0.12.0",
+      "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--prefill",
+        "4096"
+      ],
+      "input_sha256": "c638d399eb4ef43a5f8e228e39e1ca07988964514b588e147b0846e6e5a34aba",
+      "top_five_sha256": "65ec607faa9d5640100fc77f205e05c2fdd8de0d128e333bdfa49be8f206aa57",
+      "tokens": [
+        1919,
+        2128,
+        369,
+        264,
+        5129,
+        13928,
+        1785,
+        6343,
+        999,
+        318,
+        83113,
+        36066,
+        11763,
+        21567,
+        31789,
+        421
+      ],
+      "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a"
+    },
+    {
+      "arm": "P",
+      "engine_sha256": "dca8e54b58de8f0a441979ce49c5afae88c15b700d5e7e5b3f2142fcb8c0f256",
+      "version": "v0.12.0 (f83d4316ac)",
+      "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--prefill",
+        "4096"
+      ],
+      "input_sha256": "c638d399eb4ef43a5f8e228e39e1ca07988964514b588e147b0846e6e5a34aba",
+      "top_five_sha256": "65ec607faa9d5640100fc77f205e05c2fdd8de0d128e333bdfa49be8f206aa57",
+      "tokens": [
+        1919,
+        2128,
+        369,
+        264,
+        5129,
+        13928,
+        1785,
+        6343,
+        999,
+        318,
+        83113,
+        36066,
+        11763,
+        21567,
+        31789,
+        421
+      ],
+      "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a"
+    },
+    {
+      "arm": "Q",
+      "engine_sha256": "c9861a549dbc42164ae3e4cc4dcfa61072d684704448452e616f54fec99f9f19",
+      "version": "v0.12.0 (3c90faa388)",
+      "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--prefill",
+        "4096"
+      ],
+      "input_sha256": "c638d399eb4ef43a5f8e228e39e1ca07988964514b588e147b0846e6e5a34aba",
+      "top_five_sha256": "65ec607faa9d5640100fc77f205e05c2fdd8de0d128e333bdfa49be8f206aa57",
+      "tokens": [
+        1919,
+        2128,
+        369,
+        264,
+        5129,
+        13928,
+        1785,
+        6343,
+        999,
+        318,
+        83113,
+        36066,
+        11763,
+        21567,
+        31789,
+        421
+      ],
+      "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a"
+    },
+    {
+      "arm": "T",
+      "engine_sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "version": "v0.12.0 (ef50968b33)",
+      "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "flags": [
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--prefill",
+        "4096"
+      ],
+      "input_sha256": "c638d399eb4ef43a5f8e228e39e1ca07988964514b588e147b0846e6e5a34aba",
+      "top_five_sha256": "65ec607faa9d5640100fc77f205e05c2fdd8de0d128e333bdfa49be8f206aa57",
+      "tokens": [
+        1919,
+        2128,
+        369,
+        264,
+        5129,
+        13928,
+        1785,
+        6343,
+        999,
+        318,
+        83113,
+        36066,
+        11763,
+        21567,
+        31789,
+        421
+      ],
+      "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a"
+    }
+  ],
+  "interrupted": {
+    "yield-fn-T": [
+      {
+        "arm": "A",
+        "output_sha256": "4a3dfeea14f132f9a313bdd413ed56f0ce098abf3097dc2d85e5c8d803d0ffab",
+        "matches_standalone": true,
+        "yield_at": 0
+      },
+      {
+        "arm": "T",
+        "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+        "matches_standalone": true,
+        "yield_at": 8192
+      },
+      {
+        "arm": "T",
+        "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+        "matches_standalone": true,
+        "yield_at": 8192
+      },
+      {
+        "arm": "A",
+        "output_sha256": "4a3dfeea14f132f9a313bdd413ed56f0ce098abf3097dc2d85e5c8d803d0ffab",
+        "matches_standalone": true,
+        "yield_at": 0
+      }
+    ],
+    "yield-auto-T": [
+      {
+        "arm": "P",
+        "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+        "matches_standalone": true,
+        "yield_at": 65536
+      },
+      {
+        "arm": "T",
+        "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+        "matches_standalone": true,
+        "yield_at": 32768
+      },
+      {
+        "arm": "T",
+        "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+        "matches_standalone": true,
+        "yield_at": 32768
+      },
+      {
+        "arm": "P",
+        "output_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+        "matches_standalone": true,
+        "yield_at": 65536
+      }
+    ]
+  }
+}

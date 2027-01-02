@@ -1,0 +1,1144 @@
+[
+  {
+    "arm": "01-A1",
+    "revision": "7af7c88095330118791f6f29c315702a83b25f56",
+    "engine": {
+      "version": "v0.8.0",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+      "bench_sha256": "0bb43f0d9e05135e384b5dac1e1c3d695ecf069ddee7faf2167bda5f1179b66a"
+    },
+    "mode": "join",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:01:00.356-08:00",
+    "finished": "2027-01-01T12:02:09.576-08:00",
+    "wall_s": 69.219,
+    "exit": 1,
+    "initial_gpu": [
+      "2027/01/01 12:01:00.312",
+      "P8",
+      "539",
+      "1.17",
+      "[N/A]",
+      "49.80",
+      "4",
+      "0x0000000000000400",
+      "762"
+    ],
+    "ac": {
+      "samples": 69,
+      "on_ac": 69,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 99
+    },
+    "busy": {
+      "busy_n": 46,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 11.27,
+        "mean": 52.625,
+        "median": 53.21,
+        "high": 65.55
+      },
+      "clock_MHz": {
+        "low": 1878.0,
+        "mean": 2302.109,
+        "median": 2418.0,
+        "high": 2463.0
+      },
+      "temp_C": {
+        "low": 53.04,
+        "mean": 73.892,
+        "median": 74.51,
+        "high": 76.92
+      },
+      "gpu_peak_MiB": 63676.0,
+      "sensor_counts": {
+        "power_W": 46,
+        "clock_MHz": 46,
+        "temp_C": 46
+      },
+      "rails_n": 44,
+      "component_W": {
+        "cpu_w": {
+          "low": 2.404,
+          "mean": 8.1,
+          "median": 4.625500000000001,
+          "high": 37.322
+        },
+        "gpu_w": {
+          "low": 23.249,
+          "mean": 53.728,
+          "median": 53.037499999999994,
+          "high": 68.256
+        },
+        "npu_w": {
+          "low": 0.529,
+          "mean": 0.81,
+          "median": 0.8380000000000001,
+          "high": 0.97
+        }
+      },
+      "component_counts": {
+        "cpu_w": 44,
+        "gpu_w": 44,
+        "npu_w": 44
+      },
+      "combined_n": 44,
+      "combined_W": {
+        "low": 35.676,
+        "mean": 62.638,
+        "median": 58.5065,
+        "high": 106.19500000000001
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+      "scenario": "cold-join",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--trace-ring",
+        "60",
+        "--trace-dir",
+        "<arm>\\native"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 16672,
+      "output_tokens": 32,
+      "output_sha256": "64920a382497d9538b69b944549c55be34da3488c8331fe1282dc8ee0dcbceff",
+      "join_submit_unix_s": 1798833693.3228014,
+      "join_first_token_unix_s": 1798833703.76671,
+      "join_ttft_s": 10.443908799992641,
+      "ongoing": [
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 53,
+          "tokens_during_join_prefill": 96,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 3.4569871999992756
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 35,
+          "tokens_during_join_prefill": 97,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 3.45680880000873
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 17,
+          "tokens_during_join_prefill": 97,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 3.4569310000078985
+        }
+      ],
+      "trace_before": "basalt-trace-1798833693290-27364-1-command.json",
+      "trace_after": "basalt-trace-1798833705247-27364-2-command.json",
+      "trace_dropped": 0,
+      "chunk_jobs": 0,
+      "prefill_chunks": 4,
+      "between_chunk_windows": 94,
+      "overlapped_windows": 0,
+      "cold_read_verified": true,
+      "drafts_accepted": 0,
+      "drafts_offered": 0,
+      "checkpoint_reuse_observed": true,
+      "kv_growth_observed": true,
+      "separate_prompt_scratch_observed": true,
+      "scenario": "cold-join",
+      "passed": false
+    },
+    "while_joining": {
+      "busy_n": 11,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 38.13,
+        "mean": 52.822,
+        "median": 53.96,
+        "high": 60.82
+      },
+      "clock_MHz": {
+        "low": 2008.0,
+        "mean": 2221.545,
+        "median": 2138.0,
+        "high": 2463.0
+      },
+      "temp_C": {
+        "low": 67.24,
+        "mean": 74.172,
+        "median": 74.77,
+        "high": 76.19
+      },
+      "gpu_peak_MiB": 62426.0,
+      "sensor_counts": {
+        "power_W": 11,
+        "clock_MHz": 11,
+        "temp_C": 11
+      },
+      "rails_n": 10,
+      "component_W": {
+        "cpu_w": {
+          "low": 4.365,
+          "mean": 11.819,
+          "median": 7.7265,
+          "high": 27.985
+        },
+        "gpu_w": {
+          "low": 50.113,
+          "mean": 55.539,
+          "median": 55.372,
+          "high": 60.057
+        },
+        "npu_w": {
+          "low": 0.705,
+          "mean": 0.847,
+          "median": 0.8380000000000001,
+          "high": 0.97
+        }
+      },
+      "component_counts": {
+        "cpu_w": 10,
+        "gpu_w": 10,
+        "npu_w": 10
+      },
+      "combined_n": 10,
+      "combined_W": {
+        "low": 58.216,
+        "mean": 68.205,
+        "median": 61.7395,
+        "high": 87.71
+      }
+    },
+    "log_lines": [
+      "01-01 12:01:04 basalt generate: elastic KV: 4096 cells backed per session, the other 13.71 GiB of KV are the expert cache's last 7145 slots until a request needs them",
+      "01-01 12:01:04 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:01:20 basalt serve: elastic KV: 16552 cells backed (+174 MiB), the expert cache 24576 -> 24576 slots, in 13.3 ms",
+      "01-01 12:01:20 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:01:27 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 7029 ms",
+      "01-01 12:01:27 basalt serve: elastic KV: 16552 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 4.0 ms",
+      "01-01 12:01:27 basalt serve: elastic KV: 8532 cells backed (+60 MiB), the expert cache 24576 -> 24576 slots, in 5.8 ms",
+      "01-01 12:01:27 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:01:30 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3223 ms",
+      "01-01 12:01:30 basalt serve: elastic KV: 8532 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 1.2 ms",
+      "01-01 12:01:31 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:01:31 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches the 652 slots a prompt chunk needs",
+      "01-01 12:01:31 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:01:31 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 256 ms",
+      "01-01 12:01:31 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 9.1 ms",
+      "01-01 12:01:32 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 9.8 ms",
+      "01-01 12:01:33 basalt serve: elastic KV: 16896 cells backed (+346 MiB), the expert cache 24576 -> 24576 slots, in 27.0 ms",
+      "01-01 12:01:33 basalt batch: a read keeps its buffers in 2.67 GiB of memory of its own and lends no cache slot",
+      "01-01 12:01:36 basalt prefill: direct RAM expert groups for 8192 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3377 ms",
+      "01-01 12:01:41 basalt prefill: direct RAM expert groups for 8192 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3107 ms",
+      "01-01 12:01:43 basalt prefill: direct RAM expert groups for 281 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 332 ms",
+      "01-01 12:01:45 basalt serve: prompt 16672 tokens = 0 reused + 16672 read in 10291 ms (1620.1 tok/s), 32 generated in 1534 ms (20.9 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:02:05 basalt serve: prompt 98 tokens = 0 reused + 98 read in 314 ms (312.4 tok/s), 768 generated in 34424 ms (22.3 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:02:06 basalt serve: prompt 98 tokens = 91 reused + 7 read in 156 ms (44.9 tok/s), 768 generated in 34159 ms (22.5 tok/s), drafts accepted 0 of 0, 2 checkpoints",
+      "01-01 12:02:06 basalt serve: prompt 98 tokens = 97 reused + 1 read in 13 ms (74.5 tok/s), 768 generated in 33974 ms (22.6 tok/s), drafts accepted 0 of 0, 2 checkpoints"
+    ]
+  },
+  {
+    "arm": "02-T1",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "engine": {
+      "version": "v0.12.0 (ef50968b33)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "bench_sha256": "14319dcedb1b14d4d835411a6c3bf3460710ba7b484a3cf86292732113e3c4b7"
+    },
+    "mode": "join",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:04:11.322-08:00",
+    "finished": "2027-01-01T12:05:17.476-08:00",
+    "wall_s": 66.154,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 12:04:11.285",
+      "P8",
+      "552",
+      "1.06",
+      "[N/A]",
+      "46.09",
+      "2",
+      "0x0000000000000400",
+      "750"
+    ],
+    "ac": {
+      "samples": 66,
+      "on_ac": 66,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 99
+    },
+    "busy": {
+      "busy_n": 44,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 7.55,
+        "mean": 54.957,
+        "median": 53.935,
+        "high": 69.81
+      },
+      "clock_MHz": {
+        "low": 975.0,
+        "mean": 2243.159,
+        "median": 2317.0,
+        "high": 2405.0
+      },
+      "temp_C": {
+        "low": 55.0,
+        "mean": 78.348,
+        "median": 79.42,
+        "high": 84.54
+      },
+      "gpu_peak_MiB": 63468.0,
+      "sensor_counts": {
+        "power_W": 44,
+        "clock_MHz": 44,
+        "temp_C": 44
+      },
+      "rails_n": 42,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.913,
+          "mean": 5.876,
+          "median": 2.997,
+          "high": 50.837
+        },
+        "gpu_w": {
+          "low": 8.712,
+          "mean": 56.004,
+          "median": 53.9835,
+          "high": 70.917
+        },
+        "npu_w": {
+          "low": 0.323,
+          "mean": 0.873,
+          "median": 0.882,
+          "high": 1.058
+        }
+      },
+      "component_counts": {
+        "cpu_w": 42,
+        "gpu_w": 42,
+        "npu_w": 42
+      },
+      "combined_n": 42,
+      "combined_W": {
+        "low": 25.398999999999997,
+        "mean": 62.752,
+        "median": 57.0495,
+        "high": 122.459
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "scenario": "cold-join",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--trace-ring",
+        "60",
+        "--trace-dir",
+        "<arm>\\native"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 16672,
+      "output_tokens": 32,
+      "output_sha256": "64920a382497d9538b69b944549c55be34da3488c8331fe1282dc8ee0dcbceff",
+      "join_submit_unix_s": 1798833882.0882359,
+      "join_first_token_unix_s": 1798833891.091675,
+      "join_ttft_s": 9.00343920000887,
+      "ongoing": [
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 53,
+          "tokens_during_join_prefill": 68,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 0.2936321000015596
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 35,
+          "tokens_during_join_prefill": 68,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 0.2935730000026524
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 17,
+          "tokens_during_join_prefill": 68,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 0.29370530000596773
+        }
+      ],
+      "trace_before": "basalt-trace-1798833882057-26236-1-command.json",
+      "trace_after": "basalt-trace-1798833892353-26236-2-command.json",
+      "trace_dropped": 0,
+      "chunk_jobs": 3,
+      "prefill_chunks": 4,
+      "between_chunk_windows": 0,
+      "overlapped_windows": 66,
+      "cold_read_verified": true,
+      "drafts_accepted": 0,
+      "drafts_offered": 0,
+      "checkpoint_reuse_observed": true,
+      "kv_growth_observed": true,
+      "separate_prompt_scratch_observed": true,
+      "scenario": "cold-join",
+      "passed": true
+    },
+    "while_joining": {
+      "busy_n": 9,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 50.21,
+        "mean": 57.884,
+        "median": 58.83,
+        "high": 69.49
+      },
+      "clock_MHz": {
+        "low": 2041.0,
+        "mean": 2155.0,
+        "median": 2132.0,
+        "high": 2314.0
+      },
+      "temp_C": {
+        "low": 75.54,
+        "mean": 82.198,
+        "median": 82.8,
+        "high": 84.54
+      },
+      "gpu_peak_MiB": 62208.0,
+      "sensor_counts": {
+        "power_W": 9,
+        "clock_MHz": 9,
+        "temp_C": 9
+      },
+      "rails_n": 8,
+      "component_W": {
+        "cpu_w": {
+          "low": 3.55,
+          "mean": 7.044,
+          "median": 4.8735,
+          "high": 15.552
+        },
+        "gpu_w": {
+          "low": 50.166,
+          "mean": 60.027,
+          "median": 59.3315,
+          "high": 70.214
+        },
+        "npu_w": {
+          "low": 0.705,
+          "mean": 0.915,
+          "median": 0.9259999999999999,
+          "high": 1.058
+        }
+      },
+      "component_counts": {
+        "cpu_w": 8,
+        "gpu_w": 8,
+        "npu_w": 8
+      },
+      "combined_n": 8,
+      "combined_W": {
+        "low": 55.727,
+        "mean": 67.986,
+        "median": 65.6575,
+        "high": 82.965
+      }
+    },
+    "log_lines": [
+      "01-01 12:04:15 basalt generate: elastic KV: 4096 cells backed per session, the other 14.22 GiB of KV are the expert cache's last 7408 slots until a request needs them",
+      "01-01 12:04:15 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:04:30 basalt serve: elastic KV: 16552 cells backed (+174 MiB), the expert cache 24576 -> 24576 slots, in 16.0 ms",
+      "01-01 12:04:30 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:04:36 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 6326 ms",
+      "01-01 12:04:36 basalt serve: elastic KV: 16552 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 25.7 ms",
+      "01-01 12:04:36 basalt serve: elastic KV: 8704 cells backed (+62 MiB), the expert cache 24576 -> 24576 slots, in 9.7 ms",
+      "01-01 12:04:36 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:04:39 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3095 ms",
+      "01-01 12:04:39 basalt serve: elastic KV: 8704 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 7.8 ms",
+      "01-01 12:04:39 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:04:39 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches its 652-slot floor",
+      "01-01 12:04:40 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:04:40 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 255 ms",
+      "01-01 12:04:40 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 17.0 ms",
+      "01-01 12:04:41 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 16.3 ms",
+      "01-01 12:04:42 basalt serve: elastic KV: 16896 cells backed (+346 MiB), the expert cache 24576 -> 24576 slots, in 46.2 ms",
+      "01-01 12:04:42 basalt serve: prompt read: beside the running slots",
+      "01-01 12:04:42 basalt batch: a read keeps its buffers in 2.67 GiB of memory of its own and lends no cache slot",
+      "01-01 12:04:46 basalt prefill: direct RAM expert groups for 8192 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3771 ms",
+      "01-01 12:04:49 basalt prefill: direct RAM expert groups for 6400 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3103 ms",
+      "01-01 12:04:50 basalt prefill: direct RAM expert groups for 2073 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 1364 ms",
+      "01-01 12:04:52 basalt serve: prompt 16672 tokens = 0 reused + 16672 read in 8884 ms (1876.6 tok/s), net read in 8837 ms (1886.6 tok/s), 32 generated in 1297 ms (24.7 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:05:13 basalt serve: prompt 98 tokens = 0 reused + 98 read in 403 ms (243.4 tok/s), net read in 402 ms (243.8 tok/s), 768 generated in 32766 ms (23.4 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:05:13 basalt serve: prompt 98 tokens = 91 reused + 7 read in 173 ms (40.4 tok/s), net read in 147 ms (47.7 tok/s), 768 generated in 32725 ms (23.5 tok/s), drafts accepted 0 of 0, 2 checkpoints",
+      "01-01 12:05:14 basalt serve: prompt 98 tokens = 97 reused + 1 read in 30 ms (33.6 tok/s), net read in 0 ms (30395.1 tok/s), 768 generated in 32584 ms (23.6 tok/s), drafts accepted 0 of 0, 2 checkpoints"
+    ]
+  },
+  {
+    "arm": "03-T2",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "engine": {
+      "version": "v0.12.0 (ef50968b33)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "bench_sha256": "14319dcedb1b14d4d835411a6c3bf3460710ba7b484a3cf86292732113e3c4b7"
+    },
+    "mode": "join",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:07:19.220-08:00",
+    "finished": "2027-01-01T12:08:24.261-08:00",
+    "wall_s": 65.04,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 12:07:19.183",
+      "P8",
+      "559",
+      "1.00",
+      "[N/A]",
+      "41.62",
+      "2",
+      "0x0000000000000400",
+      "750"
+    ],
+    "ac": {
+      "samples": 65,
+      "on_ac": 65,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 99
+    },
+    "busy": {
+      "busy_n": 43,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 30.53,
+        "mean": 56.393,
+        "median": 53.62,
+        "high": 71.74
+      },
+      "clock_MHz": {
+        "low": 1469.0,
+        "mean": 2283.953,
+        "median": 2327.0,
+        "high": 2444.0
+      },
+      "temp_C": {
+        "low": 62.39,
+        "mean": 77.518,
+        "median": 79.28,
+        "high": 83.43
+      },
+      "gpu_peak_MiB": 63508.0,
+      "sensor_counts": {
+        "power_W": 43,
+        "clock_MHz": 43,
+        "temp_C": 43
+      },
+      "rails_n": 42,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.85,
+          "mean": 5.196,
+          "median": 2.232,
+          "high": 40.487
+        },
+        "gpu_w": {
+          "low": 7.208,
+          "mean": 55.753,
+          "median": 54.0135,
+          "high": 71.945
+        },
+        "npu_w": {
+          "low": 0.352,
+          "mean": 0.901,
+          "median": 0.97,
+          "high": 1.058
+        }
+      },
+      "component_counts": {
+        "cpu_w": 42,
+        "gpu_w": 42,
+        "npu_w": 42
+      },
+      "combined_n": 42,
+      "combined_W": {
+        "low": 19.169999999999998,
+        "mean": 61.849,
+        "median": 57.0945,
+        "high": 113.137
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "scenario": "cold-join",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--trace-ring",
+        "60",
+        "--trace-dir",
+        "<arm>\\native"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 16672,
+      "output_tokens": 32,
+      "output_sha256": "64920a382497d9538b69b944549c55be34da3488c8331fe1282dc8ee0dcbceff",
+      "join_submit_unix_s": 1798834069.0018184,
+      "join_first_token_unix_s": 1798834077.8436038,
+      "join_ttft_s": 8.841785399999935,
+      "ongoing": [
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 53,
+          "tokens_during_join_prefill": 68,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 0.22862710000481457
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 35,
+          "tokens_during_join_prefill": 68,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 0.22861780000675935
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 17,
+          "tokens_during_join_prefill": 68,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 0.2283470000111265
+        }
+      ],
+      "trace_before": "basalt-trace-1798834068971-8188-1-command.json",
+      "trace_after": "basalt-trace-1798834079102-8188-2-command.json",
+      "trace_dropped": 0,
+      "chunk_jobs": 3,
+      "prefill_chunks": 4,
+      "between_chunk_windows": 0,
+      "overlapped_windows": 65,
+      "cold_read_verified": true,
+      "drafts_accepted": 0,
+      "drafts_offered": 0,
+      "checkpoint_reuse_observed": true,
+      "kv_growth_observed": true,
+      "separate_prompt_scratch_observed": true,
+      "scenario": "cold-join",
+      "passed": true
+    },
+    "while_joining": {
+      "busy_n": 9,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 50.23,
+        "mean": 61.167,
+        "median": 59.45,
+        "high": 70.19
+      },
+      "clock_MHz": {
+        "low": 1469.0,
+        "mean": 2149.111,
+        "median": 2255.0,
+        "high": 2301.0
+      },
+      "temp_C": {
+        "low": 68.89,
+        "mean": 79.367,
+        "median": 79.89,
+        "high": 83.43
+      },
+      "gpu_peak_MiB": 62208.0,
+      "sensor_counts": {
+        "power_W": 9,
+        "clock_MHz": 9,
+        "temp_C": 9
+      },
+      "rails_n": 8,
+      "component_W": {
+        "cpu_w": {
+          "low": 2.232,
+          "mean": 4.486,
+          "median": 4.967,
+          "high": 7.615
+        },
+        "gpu_w": {
+          "low": 54.73,
+          "mean": 63.284,
+          "median": 66.836,
+          "high": 71.255
+        },
+        "npu_w": {
+          "low": 0.882,
+          "mean": 0.992,
+          "median": 0.97,
+          "high": 1.058
+        }
+      },
+      "component_counts": {
+        "cpu_w": 8,
+        "gpu_w": 8,
+        "npu_w": 8
+      },
+      "combined_n": 8,
+      "combined_W": {
+        "low": 58.019999999999996,
+        "mean": 68.763,
+        "median": 73.9195,
+        "high": 77.24799999999999
+      }
+    },
+    "log_lines": [
+      "01-01 12:07:23 basalt generate: elastic KV: 4096 cells backed per session, the other 14.22 GiB of KV are the expert cache's last 7408 slots until a request needs them",
+      "01-01 12:07:23 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:07:37 basalt serve: elastic KV: 16552 cells backed (+174 MiB), the expert cache 24576 -> 24576 slots, in 19.5 ms",
+      "01-01 12:07:37 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:07:43 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 6304 ms",
+      "01-01 12:07:43 basalt serve: elastic KV: 16552 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 21.4 ms",
+      "01-01 12:07:43 basalt serve: elastic KV: 8704 cells backed (+62 MiB), the expert cache 24576 -> 24576 slots, in 9.4 ms",
+      "01-01 12:07:43 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:07:46 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3085 ms",
+      "01-01 12:07:46 basalt serve: elastic KV: 8704 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 8.1 ms",
+      "01-01 12:07:46 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:07:46 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches its 652-slot floor",
+      "01-01 12:07:46 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:07:47 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 254 ms",
+      "01-01 12:07:47 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 15.5 ms",
+      "01-01 12:07:48 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 15.8 ms",
+      "01-01 12:07:49 basalt serve: elastic KV: 16896 cells backed (+346 MiB), the expert cache 24576 -> 24576 slots, in 46.2 ms",
+      "01-01 12:07:49 basalt serve: prompt read: beside the running slots",
+      "01-01 12:07:49 basalt batch: a read keeps its buffers in 2.67 GiB of memory of its own and lends no cache slot",
+      "01-01 12:07:52 basalt prefill: direct RAM expert groups for 8192 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3715 ms",
+      "01-01 12:07:56 basalt prefill: direct RAM expert groups for 6400 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3015 ms",
+      "01-01 12:07:57 basalt prefill: direct RAM expert groups for 2073 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 1355 ms",
+      "01-01 12:07:59 basalt serve: prompt 16672 tokens = 0 reused + 16672 read in 8720 ms (1912.0 tok/s), net read in 8673 ms (1922.3 tok/s), 32 generated in 1294 ms (24.7 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:08:20 basalt serve: prompt 98 tokens = 0 reused + 98 read in 403 ms (243.3 tok/s), net read in 402 ms (243.6 tok/s), 768 generated in 32723 ms (23.5 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:08:20 basalt serve: prompt 98 tokens = 91 reused + 7 read in 172 ms (40.8 tok/s), net read in 147 ms (47.7 tok/s), 768 generated in 32675 ms (23.5 tok/s), drafts accepted 0 of 0, 2 checkpoints",
+      "01-01 12:08:20 basalt serve: prompt 98 tokens = 97 reused + 1 read in 30 ms (33.0 tok/s), net read in 0 ms (27322.4 tok/s), 768 generated in 32532 ms (23.6 tok/s), drafts accepted 0 of 0, 2 checkpoints"
+    ]
+  },
+  {
+    "arm": "04-A2",
+    "revision": "7af7c88095330118791f6f29c315702a83b25f56",
+    "engine": {
+      "version": "v0.8.0",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+      "bench_sha256": "0bb43f0d9e05135e384b5dac1e1c3d695ecf069ddee7faf2167bda5f1179b66a"
+    },
+    "mode": "join",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:10:26.171-08:00",
+    "finished": "2027-01-01T12:11:32.230-08:00",
+    "wall_s": 66.059,
+    "exit": 1,
+    "initial_gpu": [
+      "2027/01/01 12:10:26.141",
+      "P8",
+      "546",
+      "1.00",
+      "[N/A]",
+      "42.59",
+      "2",
+      "0x0000000000000400",
+      "751"
+    ],
+    "ac": {
+      "samples": 66,
+      "on_ac": 66,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 99
+    },
+    "busy": {
+      "busy_n": 44,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 10.72,
+        "mean": 53.5,
+        "median": 51.980000000000004,
+        "high": 71.25
+      },
+      "clock_MHz": {
+        "low": 2021.0,
+        "mean": 2310.023,
+        "median": 2372.0,
+        "high": 2496.0
+      },
+      "temp_C": {
+        "low": 45.95,
+        "mean": 77.567,
+        "median": 80.525,
+        "high": 84.04
+      },
+      "gpu_peak_MiB": 63674.0,
+      "sensor_counts": {
+        "power_W": 44,
+        "clock_MHz": 44,
+        "temp_C": 44
+      },
+      "rails_n": 43,
+      "component_W": {
+        "cpu_w": {
+          "low": 2.414,
+          "mean": 6.733,
+          "median": 3.768,
+          "high": 44.794
+        },
+        "gpu_w": {
+          "low": 2.435,
+          "mean": 54.823,
+          "median": 52.295,
+          "high": 74.044
+        },
+        "npu_w": {
+          "low": 0.705,
+          "mean": 0.962,
+          "median": 0.97,
+          "high": 2.823
+        }
+      },
+      "component_counts": {
+        "cpu_w": 43,
+        "gpu_w": 43,
+        "npu_w": 43
+      },
+      "combined_n": 43,
+      "combined_W": {
+        "low": 12.918,
+        "mean": 62.519,
+        "median": 57.096999999999994,
+        "high": 110.948
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "84fbe2aac203684847e91e6ec76d7ec1f65583ec214c0111f52b29cc899ef9fd",
+      "scenario": "cold-join",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "0",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct",
+        "--trace-ring",
+        "60",
+        "--trace-dir",
+        "<arm>\\native"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 16672,
+      "output_tokens": 32,
+      "output_sha256": "64920a382497d9538b69b944549c55be34da3488c8331fe1282dc8ee0dcbceff",
+      "join_submit_unix_s": 1798834256.8929052,
+      "join_first_token_unix_s": 1798834267.163584,
+      "join_ttft_s": 10.27067860000534,
+      "ongoing": [
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 53,
+          "tokens_during_join_prefill": 98,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 3.3366802999953507
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 34,
+          "tokens_during_join_prefill": 99,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 3.3368917999905534
+        },
+        {
+          "output_tokens": 768,
+          "output_sha256": "29220327f4f1e411f37046443483545cfb167782ccbd293d94e89e3b81d3557e",
+          "tokens_before_join": 17,
+          "tokens_during_join_prefill": 98,
+          "active_past_join_ttft": true,
+          "max_gap_during_join_s": 3.3364417999982834
+        }
+      ],
+      "trace_before": "basalt-trace-1798834256862-6008-1-command.json",
+      "trace_after": "basalt-trace-1798834268433-6008-2-command.json",
+      "trace_dropped": 0,
+      "chunk_jobs": 0,
+      "prefill_chunks": 4,
+      "between_chunk_windows": 95,
+      "overlapped_windows": 0,
+      "cold_read_verified": true,
+      "drafts_accepted": 0,
+      "drafts_offered": 0,
+      "checkpoint_reuse_observed": true,
+      "kv_growth_observed": true,
+      "separate_prompt_scratch_observed": true,
+      "scenario": "cold-join",
+      "passed": false
+    },
+    "while_joining": {
+      "busy_n": 9,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 51.01,
+        "mean": 61.807,
+        "median": 64.52,
+        "high": 70.11
+      },
+      "clock_MHz": {
+        "low": 2021.0,
+        "mean": 2237.222,
+        "median": 2197.0,
+        "high": 2450.0
+      },
+      "temp_C": {
+        "low": 78.92,
+        "mean": 81.229,
+        "median": 81.22,
+        "high": 83.43
+      },
+      "gpu_peak_MiB": 62413.0,
+      "sensor_counts": {
+        "power_W": 9,
+        "clock_MHz": 9,
+        "temp_C": 9
+      },
+      "rails_n": 10,
+      "component_W": {
+        "cpu_w": {
+          "low": 2.414,
+          "mean": 6.687,
+          "median": 4.1305,
+          "high": 25.24
+        },
+        "gpu_w": {
+          "low": 51.799,
+          "mean": 61.501,
+          "median": 59.225,
+          "high": 74.044
+        },
+        "npu_w": {
+          "low": 0.794,
+          "mean": 0.926,
+          "median": 0.9259999999999999,
+          "high": 1.058
+        }
+      },
+      "component_counts": {
+        "cpu_w": 10,
+        "gpu_w": 10,
+        "npu_w": 10
+      },
+      "combined_n": 10,
+      "combined_W": {
+        "low": 57.752,
+        "mean": 69.114,
+        "median": 68.989,
+        "high": 83.63000000000001
+      }
+    },
+    "log_lines": [
+      "01-01 12:10:29 basalt generate: elastic KV: 4096 cells backed per session, the other 13.71 GiB of KV are the expert cache's last 7145 slots until a request needs them",
+      "01-01 12:10:29 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:10:44 basalt serve: elastic KV: 16552 cells backed (+174 MiB), the expert cache 24576 -> 24576 slots, in 10.2 ms",
+      "01-01 12:10:44 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:10:51 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 6769 ms",
+      "01-01 12:10:51 basalt serve: elastic KV: 16552 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 3.8 ms",
+      "01-01 12:10:51 basalt serve: elastic KV: 8532 cells backed (+60 MiB), the expert cache 24576 -> 24576 slots, in 6.0 ms",
+      "01-01 12:10:51 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:10:54 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3113 ms",
+      "01-01 12:10:54 basalt serve: elastic KV: 8532 -> 4096 cells backed, the expert cache 24576 -> 24576 slots, in 1.5 ms",
+      "01-01 12:10:54 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:10:54 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches the 652 slots a prompt chunk needs",
+      "01-01 12:10:54 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:10:55 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 260 ms",
+      "01-01 12:10:55 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 8.6 ms",
+      "01-01 12:10:56 basalt serve: elastic KV: 1024 cells backed (+130 MiB), the expert cache 24576 -> 24576 slots, in 9.6 ms",
+      "01-01 12:10:56 basalt serve: elastic KV: 16896 cells backed (+346 MiB), the expert cache 24576 -> 24576 slots, in 26.6 ms",
+      "01-01 12:10:56 basalt batch: a read keeps its buffers in 2.67 GiB of memory of its own and lends no cache slot",
+      "01-01 12:11:00 basalt prefill: direct RAM expert groups for 8192 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3267 ms",
+      "01-01 12:11:05 basalt prefill: direct RAM expert groups for 8192 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3111 ms",
+      "01-01 12:11:06 basalt prefill: direct RAM expert groups for 281 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 321 ms",
+      "01-01 12:11:08 basalt serve: prompt 16672 tokens = 0 reused + 16672 read in 10123 ms (1646.9 tok/s), 32 generated in 1315 ms (24.3 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:11:28 basalt serve: prompt 98 tokens = 0 reused + 98 read in 318 ms (308.4 tok/s), 768 generated in 33344 ms (23.0 tok/s), drafts accepted 0 of 0, 1 checkpoints",
+      "01-01 12:11:29 basalt serve: prompt 98 tokens = 91 reused + 7 read in 153 ms (45.8 tok/s), 768 generated in 33315 ms (23.1 tok/s), drafts accepted 0 of 0, 2 checkpoints",
+      "01-01 12:11:29 basalt serve: prompt 98 tokens = 97 reused + 1 read in 15 ms (68.1 tok/s), 768 generated in 33177 ms (23.1 tok/s), drafts accepted 0 of 0, 2 checkpoints"
+    ]
+  }
+]

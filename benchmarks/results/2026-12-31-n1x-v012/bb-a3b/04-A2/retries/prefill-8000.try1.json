@@ -1,0 +1,136 @@
+{
+ "schema": 2,
+ "betterbench_version": "0.6.1",
+ "corpus_version": "1.0",
+ "config": {
+  "temperature": 0.7,
+  "top_p": 0.95,
+  "top_k": 20,
+  "seed": null,
+  "greedy": false,
+  "warmup": 3,
+  "runs_per_category": 20,
+  "unique_nonce": true,
+  "run_single_stream": false,
+  "concurrency_levels": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "concurrency_requests": 48,
+  "run_concurrency": false,
+  "run_prefill": true,
+  "prefill_depths": [
+   8000
+  ],
+  "prefill_runs": 8,
+  "prefill_warmup": 2,
+  "prefill_max_tokens": 16,
+  "prefill_ctx_margin": 256,
+  "max_model_len": 262144,
+  "weights": {
+   "code": 0.3,
+   "reasoning": 0.2,
+   "prose": 0.15,
+   "json": 0.15,
+   "file_edit": 0.1,
+   "summarization": 0.1
+  },
+  "conf": 0.95,
+  "target_mde_pct": 1.0,
+  "ab_max_pairs": 200,
+  "ab_min_pairs": 12,
+  "timeout_s": 600.0
+ },
+ "env": {
+  "timestamp": "2027-01-01T10:46:38-0800",
+  "os": "Windows-11-10.0.28000-SP0",
+  "python": "3.13.18",
+  "model": "qwen4-a3b",
+  "gpu": {
+   "vendor": "nvidia",
+   "nvidia_smi": [
+    "NVIDIA RTX Spark N1X (6144-core Blackwell RTX GPU), 621.24, 526 MHz, 49.71, 1.05 W",
+    "NVIDIA NPU, 621.24, [N/A], 52.40, 0.00 W"
+   ]
+  },
+  "categories": [],
+  "notes": {
+   "arm": "A",
+   "split": "80/48",
+   "revision": "v0.8.0",
+   "piece": "prefill-8000 try=1"
+  },
+  "corpus_hash": "44136fa355b3678a",
+  "max_model_len": 262144
+ },
+ "prefill": [
+  {
+   "target_depth": 8000,
+   "prompt_tokens": [
+    5990,
+    5934,
+    5968,
+    5916,
+    5885,
+    5910,
+    5937,
+    5889
+   ],
+   "ttft_ms": [
+    840.3757000050973,
+    861.7138999979943,
+    832.0678000018233,
+    858.4594999992987,
+    803.7492999865208,
+    837.5374999886844,
+    853.0199999950128,
+    806.1420000012731
+   ],
+   "pp_tps": [
+    7127.764403425358,
+    6886.276291950045,
+    7172.4924338941155,
+    6891.414213489201,
+    7321.934837266663,
+    7056.400459776245,
+    6959.977491775939,
+    7305.164598781232
+   ],
+   "tokens_per_update": [
+    1.1818181818181819,
+    1.1818181818181819,
+    1.1818181818181819,
+    1.1818181818181819,
+    1.1818181818181819,
+    1.1818181818181819,
+    1.1818181818181819,
+    1.1818181818181819
+   ],
+   "cached_tokens": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "batched_runs": 0
+  }
+ ],
+ "sample_gate": {
+  "rule": "n * min(pct, 100-pct) / 100 >= 5",
+  "under_sampled": [
+   {
+    "section": "prefill",
+    "key": 8000,
+    "metric": "pp_p99",
+    "n": 8,
+    "need": 500
+   }
+  ]
+ }
+}

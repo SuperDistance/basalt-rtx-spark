@@ -1,0 +1,742 @@
+[
+  {
+    "arm": "01-P1",
+    "revision": "f83d4316ac35b5911e470bb840f8027ff348af99",
+    "engine": {
+      "version": "v0.12.0 (f83d4316ac)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "dca8e54b58de8f0a441979ce49c5afae88c15b700d5e7e5b3f2142fcb8c0f256",
+      "bench_sha256": "e91decfe31ef26d422fbdb2fd88745b9dda93aabb681cdd1d01a78a06296c7ab"
+    },
+    "mode": "yield",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--scenario",
+      "short-during-prefill",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:37:15.358-08:00",
+    "finished": "2027-01-01T12:38:25.969-08:00",
+    "wall_s": 70.611,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 12:37:15.314",
+      "P8",
+      "533",
+      "1.01",
+      "[N/A]",
+      "43.39",
+      "3",
+      "0x0000000000000400",
+      "751"
+    ],
+    "ac": {
+      "samples": 71,
+      "on_ac": 71,
+      "battery_start_pct": 99,
+      "battery_end_pct": 98,
+      "battery_low_pct": 98,
+      "battery_high_pct": 100
+    },
+    "busy": {
+      "busy_n": 44,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 97.73,
+      "power_W": {
+        "low": 4.09,
+        "mean": 58.978,
+        "median": 57.489999999999995,
+        "high": 72.71
+      },
+      "clock_MHz": {
+        "low": 591.0,
+        "mean": 2123.636,
+        "median": 2132.0,
+        "high": 2353.0
+      },
+      "temp_C": {
+        "low": 46.56,
+        "mean": 79.155,
+        "median": 81.275,
+        "high": 85.87
+      },
+      "gpu_peak_MiB": 65771.0,
+      "sensor_counts": {
+        "power_W": 44,
+        "clock_MHz": 44,
+        "temp_C": 44
+      },
+      "rails_n": 45,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.315,
+          "mean": 4.091,
+          "median": 2.324,
+          "high": 37.764
+        },
+        "gpu_w": {
+          "low": 16.97,
+          "mean": 60.26,
+          "median": 57.918,
+          "high": 73.283
+        },
+        "npu_w": {
+          "low": 0.388,
+          "mean": 0.926,
+          "median": 0.97,
+          "high": 1.852
+        }
+      },
+      "component_counts": {
+        "cpu_w": 45,
+        "gpu_w": 45,
+        "npu_w": 45
+      },
+      "combined_n": 45,
+      "combined_W": {
+        "low": 19.971999999999998,
+        "mean": 65.277,
+        "median": 60.938,
+        "high": 108.48800000000001
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "dca8e54b58de8f0a441979ce49c5afae88c15b700d5e7e5b3f2142fcb8c0f256",
+      "scenario": "short-during-prefill",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 83260,
+      "read_at_arrival": 16384,
+      "short_ttft_s": 20.77652909999597,
+      "long_ttft_s": 35.704463399990345,
+      "short_output_tokens": 16,
+      "long_output_tokens": 16,
+      "short_sha256": "3e4dc2c92c99d56d99a873b307bc5fe0750123db0eccc494a44888b19eb6ee9a",
+      "long_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+      "short_finished_before_long_ttft": true,
+      "yield_at": 65536,
+      "initial_read_cold": true,
+      "resumed_from_yield": true,
+      "passed": true
+    },
+    "log_lines": [
+      "01-01 12:37:20 basalt generate: elastic KV: 4096 cells backed per session, the other 14.46 GiB of KV are the expert cache's last 7532 slots until a request needs them",
+      "01-01 12:37:20 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:37:35 basalt serve: elastic KV: 16552 cells backed (+204 MiB), the expert cache 24576 -> 24576 slots, in 22.4 ms",
+      "01-01 12:37:35 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:37:42 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 7091 ms",
+      "01-01 12:37:42 basalt serve: elastic KV: 16552 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 35.2 ms",
+      "01-01 12:37:42 basalt serve: elastic KV: 8704 cells backed (+144 MiB), the expert cache 24576 -> 24576 slots, in 22.6 ms",
+      "01-01 12:37:42 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:37:45 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3447 ms",
+      "01-01 12:37:46 basalt serve: elastic KV: 8704 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 24.0 ms",
+      "01-01 12:37:46 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:37:46 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches its 652-slot floor",
+      "01-01 12:37:46 basalt serve: elastic KV: 83456 cells backed (+1258 MiB), the expert cache 24576 -> 24576 slots, in 208.7 ms",
+      "01-01 12:37:46 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:38:13 basalt prefill: direct RAM expert groups for 65536 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 98304 resident groups, 0 CPU experts, 4 chunks in 27007 ms",
+      "01-01 12:38:13 basalt serve: slot 0's read gives way at 65536 of 83260 tokens",
+      "01-01 12:38:13 basalt serve: prompt 83260 tokens = 0 reused + 65536 of 83260 read in 27076 ms (2420.5 tok/s), net read in 27075 ms (2420.6 tok/s), 0 generated in 0 ms (0.0 tok/s), drafts accepted 0 of 0, 0 checkpoints (cancelled)",
+      "01-01 12:38:13 basalt serve: elastic KV: 1024 cells backed (+132 MiB), the expert cache 24576 -> 24576 slots, in 22.9 ms",
+      "01-01 12:38:13 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:38:14 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 283 ms",
+      "01-01 12:38:14 basalt serve: prompt 98 tokens = 0 reused + 98 read in 434 ms (225.5 tok/s), net read in 411 ms (238.7 tok/s), 16 generated in 145 ms (110.6 tok/s), drafts accepted 15 of 15, 1 checkpoints",
+      "01-01 12:38:14 basalt batch: a read keeps its buffers in 2.84 GiB of memory of its own and lends no cache slot",
+      "01-01 12:38:21 basalt prefill: direct RAM expert groups for 17717 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 49152 resident groups, 0 CPU experts, 2 chunks in 7690 ms",
+      "01-01 12:38:22 basalt serve: prompt 83260 tokens = 65536 reused + 17724 read in 7905 ms (2242.1 tok/s), net read in 7904 ms (2242.4 tok/s), 16 generated in 205 ms (77.9 tok/s), drafts accepted 9 of 11, 1 checkpoints"
+    ]
+  },
+  {
+    "arm": "02-T1",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "engine": {
+      "version": "v0.12.0 (ef50968b33)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "bench_sha256": "14319dcedb1b14d4d835411a6c3bf3460710ba7b484a3cf86292732113e3c4b7"
+    },
+    "mode": "yield",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--scenario",
+      "short-during-prefill",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:40:27.789-08:00",
+    "finished": "2027-01-01T12:41:32.491-08:00",
+    "wall_s": 64.702,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 12:40:27.745",
+      "P8",
+      "520",
+      "1.08",
+      "[N/A]",
+      "41.21",
+      "4",
+      "0x0000000000000400",
+      "751"
+    ],
+    "ac": {
+      "samples": 65,
+      "on_ac": 65,
+      "battery_start_pct": 99,
+      "battery_end_pct": 99,
+      "battery_low_pct": 99,
+      "battery_high_pct": 100
+    },
+    "busy": {
+      "busy_n": 40,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 27.22,
+        "mean": 58.99,
+        "median": 56.325,
+        "high": 73.56
+      },
+      "clock_MHz": {
+        "low": 1404.0,
+        "mean": 2094.25,
+        "median": 2076.5,
+        "high": 2288.0
+      },
+      "temp_C": {
+        "low": 62.3,
+        "mean": 77.939,
+        "median": 79.07,
+        "high": 84.66
+      },
+      "gpu_peak_MiB": 65925.0,
+      "sensor_counts": {
+        "power_W": 40,
+        "clock_MHz": 40,
+        "temp_C": 40
+      },
+      "rails_n": 40,
+      "component_W": {
+        "cpu_w": {
+          "low": 0.966,
+          "mean": 5.431,
+          "median": 3.101,
+          "high": 52.745
+        },
+        "gpu_w": {
+          "low": 7.058,
+          "mean": 58.407,
+          "median": 57.266,
+          "high": 74.719
+        },
+        "npu_w": {
+          "low": 0.441,
+          "mean": 0.882,
+          "median": 0.882,
+          "high": 1.323
+        }
+      },
+      "component_counts": {
+        "cpu_w": 40,
+        "gpu_w": 40,
+        "npu_w": 40
+      },
+      "combined_n": 40,
+      "combined_W": {
+        "low": 9.564,
+        "mean": 64.72,
+        "median": 61.457499999999996,
+        "high": 123.032
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "scenario": "short-during-prefill",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 83260,
+      "read_at_arrival": 16384,
+      "short_ttft_s": 6.444996499994886,
+      "long_ttft_s": 32.14182580000488,
+      "short_output_tokens": 16,
+      "long_output_tokens": 16,
+      "short_sha256": "3e4dc2c92c99d56d99a873b307bc5fe0750123db0eccc494a44888b19eb6ee9a",
+      "long_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+      "short_finished_before_long_ttft": true,
+      "yield_at": 32768,
+      "initial_read_cold": true,
+      "resumed_from_yield": true,
+      "passed": true
+    },
+    "log_lines": [
+      "01-01 12:40:32 basalt generate: elastic KV: 4096 cells backed per session, the other 14.46 GiB of KV are the expert cache's last 7532 slots until a request needs them",
+      "01-01 12:40:32 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:40:46 basalt serve: elastic KV: 16552 cells backed (+204 MiB), the expert cache 24576 -> 24576 slots, in 17.6 ms",
+      "01-01 12:40:46 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:40:52 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 6397 ms",
+      "01-01 12:40:53 basalt serve: elastic KV: 16552 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 38.7 ms",
+      "01-01 12:40:53 basalt serve: elastic KV: 8704 cells backed (+144 MiB), the expert cache 24576 -> 24576 slots, in 27.2 ms",
+      "01-01 12:40:53 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:40:56 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3117 ms",
+      "01-01 12:40:56 basalt serve: elastic KV: 8704 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 18.6 ms",
+      "01-01 12:40:56 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:40:56 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches its 652-slot floor",
+      "01-01 12:40:56 basalt serve: elastic KV: 83456 cells backed (+1258 MiB), the expert cache 24576 -> 24576 slots, in 163.1 ms",
+      "01-01 12:40:56 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:41:02 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 6061 ms",
+      "01-01 12:41:08 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 5940 ms",
+      "01-01 12:41:08 basalt serve: slot 0's read gives way at 32768 of 83260 tokens",
+      "01-01 12:41:08 basalt serve: prompt 83260 tokens = 0 reused + 32768 of 83260 read in 12072 ms (2714.3 tok/s), net read in 12072 ms (2714.5 tok/s), 0 generated in 0 ms (0.0 tok/s), drafts accepted 0 of 0, 0 checkpoints (cancelled)",
+      "01-01 12:41:08 basalt serve: elastic KV: 1024 cells backed (+132 MiB), the expert cache 24576 -> 24576 slots, in 25.0 ms",
+      "01-01 12:41:08 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:41:09 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 267 ms",
+      "01-01 12:41:09 basalt serve: prompt 98 tokens = 0 reused + 98 read in 426 ms (230.1 tok/s), net read in 400 ms (245.2 tok/s), 16 generated in 142 ms (112.5 tok/s), drafts accepted 15 of 15, 1 checkpoints",
+      "01-01 12:41:09 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:41:21 basalt prefill: direct RAM expert groups for 32768 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 49152 resident groups, 0 CPU experts, 2 chunks in 12263 ms",
+      "01-01 12:41:28 basalt prefill: direct RAM expert groups for 17717 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 49152 resident groups, 0 CPU experts, 2 chunks in 6908 ms",
+      "01-01 12:41:28 basalt serve: prompt 83260 tokens = 32768 reused + 50492 read in 19412 ms (2601.1 tok/s), net read in 19411 ms (2601.2 tok/s), 16 generated in 210 ms (76.1 tok/s), drafts accepted 9 of 11, 1 checkpoints"
+    ]
+  },
+  {
+    "arm": "03-T2",
+    "revision": "ef50968b3306ff24115d130b65165751512e9d62",
+    "engine": {
+      "version": "v0.12.0 (ef50968b33)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "bench_sha256": "14319dcedb1b14d4d835411a6c3bf3460710ba7b484a3cf86292732113e3c4b7"
+    },
+    "mode": "yield",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--scenario",
+      "short-during-prefill",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:43:34.288-08:00",
+    "finished": "2027-01-01T12:44:38.836-08:00",
+    "wall_s": 64.548,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 12:43:34.236",
+      "P8",
+      "546",
+      "1.02",
+      "[N/A]",
+      "43.65",
+      "3",
+      "0x0000000000000400",
+      "750"
+    ],
+    "ac": {
+      "samples": 65,
+      "on_ac": 65,
+      "battery_start_pct": 99,
+      "battery_end_pct": 98,
+      "battery_low_pct": 98,
+      "battery_high_pct": 100
+    },
+    "busy": {
+      "busy_n": 39,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 31.66,
+        "mean": 59.34,
+        "median": 56.74,
+        "high": 72.38
+      },
+      "clock_MHz": {
+        "low": 1456.0,
+        "mean": 2056.974,
+        "median": 2041.0,
+        "high": 2255.0
+      },
+      "temp_C": {
+        "low": 67.66,
+        "mean": 81.427,
+        "median": 82.6,
+        "high": 88.48
+      },
+      "gpu_peak_MiB": 65925.0,
+      "sensor_counts": {
+        "power_W": 39,
+        "clock_MHz": 39,
+        "temp_C": 39
+      },
+      "rails_n": 40,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.182,
+          "mean": 5.702,
+          "median": 2.5075,
+          "high": 48.188
+        },
+        "gpu_w": {
+          "low": 8.35,
+          "mean": 58.853,
+          "median": 57.2495,
+          "high": 75.093
+        },
+        "npu_w": {
+          "low": 0.529,
+          "mean": 0.891,
+          "median": 0.882,
+          "high": 1.147
+        }
+      },
+      "component_counts": {
+        "cpu_w": 40,
+        "gpu_w": 40,
+        "npu_w": 40
+      },
+      "combined_n": 40,
+      "combined_W": {
+        "low": 19.274,
+        "mean": 65.446,
+        "median": 59.9775,
+        "high": 117.574
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "389d2c5b747a08868a62ca0ae0ea5d3572fc8b473b895baf0728d8fbebb71ed7",
+      "scenario": "short-during-prefill",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 83260,
+      "read_at_arrival": 16384,
+      "short_ttft_s": 6.454494399993564,
+      "long_ttft_s": 32.377195900000515,
+      "short_output_tokens": 16,
+      "long_output_tokens": 16,
+      "short_sha256": "3e4dc2c92c99d56d99a873b307bc5fe0750123db0eccc494a44888b19eb6ee9a",
+      "long_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+      "short_finished_before_long_ttft": true,
+      "yield_at": 32768,
+      "initial_read_cold": true,
+      "resumed_from_yield": true,
+      "passed": true
+    },
+    "log_lines": [
+      "01-01 12:43:38 basalt generate: elastic KV: 4096 cells backed per session, the other 14.46 GiB of KV are the expert cache's last 7532 slots until a request needs them",
+      "01-01 12:43:38 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:43:52 basalt serve: elastic KV: 16552 cells backed (+204 MiB), the expert cache 24576 -> 24576 slots, in 18.2 ms",
+      "01-01 12:43:52 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:43:58 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 6427 ms",
+      "01-01 12:43:58 basalt serve: elastic KV: 16552 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 35.1 ms",
+      "01-01 12:43:58 basalt serve: elastic KV: 8704 cells backed (+144 MiB), the expert cache 24576 -> 24576 slots, in 20.1 ms",
+      "01-01 12:43:58 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:44:02 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3104 ms",
+      "01-01 12:44:02 basalt serve: elastic KV: 8704 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 17.3 ms",
+      "01-01 12:44:02 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:44:02 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches its 652-slot floor",
+      "01-01 12:44:02 basalt serve: elastic KV: 83456 cells backed (+1258 MiB), the expert cache 24576 -> 24576 slots, in 177.8 ms",
+      "01-01 12:44:02 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:44:08 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 5965 ms",
+      "01-01 12:44:14 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 5944 ms",
+      "01-01 12:44:14 basalt serve: slot 0's read gives way at 32768 of 83260 tokens",
+      "01-01 12:44:14 basalt serve: prompt 83260 tokens = 0 reused + 32768 of 83260 read in 11983 ms (2734.5 tok/s), net read in 11983 ms (2734.6 tok/s), 0 generated in 0 ms (0.0 tok/s), drafts accepted 0 of 0, 0 checkpoints (cancelled)",
+      "01-01 12:44:14 basalt serve: elastic KV: 1024 cells backed (+132 MiB), the expert cache 24576 -> 24576 slots, in 23.3 ms",
+      "01-01 12:44:14 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:44:14 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 282 ms",
+      "01-01 12:44:15 basalt serve: prompt 98 tokens = 0 reused + 98 read in 435 ms (225.4 tok/s), net read in 410 ms (238.8 tok/s), 16 generated in 143 ms (111.5 tok/s), drafts accepted 15 of 15, 1 checkpoints",
+      "01-01 12:44:15 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:44:27 basalt prefill: direct RAM expert groups for 32768 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 49152 resident groups, 0 CPU experts, 2 chunks in 12438 ms",
+      "01-01 12:44:34 basalt prefill: direct RAM expert groups for 17717 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 49152 resident groups, 0 CPU experts, 2 chunks in 7043 ms",
+      "01-01 12:44:34 basalt serve: prompt 83260 tokens = 32768 reused + 50492 read in 19722 ms (2560.2 tok/s), net read in 19721 ms (2560.3 tok/s), 16 generated in 204 ms (78.5 tok/s), drafts accepted 9 of 11, 1 checkpoints"
+    ]
+  },
+  {
+    "arm": "04-P2",
+    "revision": "f83d4316ac35b5911e470bb840f8027ff348af99",
+    "engine": {
+      "version": "v0.12.0 (f83d4316ac)",
+      "binary": "<engine>\\bin\\basalt.exe",
+      "sha256": "dca8e54b58de8f0a441979ce49c5afae88c15b700d5e7e5b3f2142fcb8c0f256",
+      "bench_sha256": "e91decfe31ef26d422fbdb2fd88745b9dda93aabb681cdd1d01a78a06296c7ab"
+    },
+    "mode": "yield",
+    "model": "Qwen3.8-FN-UD-IQ3_XXS.basalt",
+    "command": [
+      "<python>\\python.exe",
+      "<repo>\\benchmarks\\cold_join.py",
+      "--engine",
+      "<engine>\\bin\\basalt.exe",
+      "--model",
+      "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+      "--out",
+      "<arm>\\native",
+      "--scenario",
+      "short-during-prefill",
+      "--",
+      "--expert-cache",
+      "24576",
+      "--resident-budget-gib",
+      "1",
+      "--ple-io",
+      "direct"
+    ],
+    "started": "2027-01-01T12:46:40.603-08:00",
+    "finished": "2027-01-01T12:47:48.607-08:00",
+    "wall_s": 68.004,
+    "exit": 0,
+    "initial_gpu": [
+      "2027/01/01 12:46:40.566",
+      "P8",
+      "546",
+      "1.04",
+      "[N/A]",
+      "41.15",
+      "3",
+      "0x0000000000000400",
+      "756"
+    ],
+    "ac": {
+      "samples": 68,
+      "on_ac": 68,
+      "battery_start_pct": 99,
+      "battery_end_pct": 98,
+      "battery_low_pct": 98,
+      "battery_high_pct": 100
+    },
+    "busy": {
+      "busy_n": 44,
+      "power_limits": [
+        "[N/A]"
+      ],
+      "p0_pct": 100.0,
+      "power_W": {
+        "low": 6.43,
+        "mean": 60.178,
+        "median": 58.629999999999995,
+        "high": 73.28
+      },
+      "clock_MHz": {
+        "low": 585.0,
+        "mean": 2164.068,
+        "median": 2161.0,
+        "high": 2353.0
+      },
+      "temp_C": {
+        "low": 49.62,
+        "mean": 75.399,
+        "median": 76.45,
+        "high": 82.93
+      },
+      "gpu_peak_MiB": 65771.0,
+      "sensor_counts": {
+        "power_W": 44,
+        "clock_MHz": 44,
+        "temp_C": 44
+      },
+      "rails_n": 46,
+      "component_W": {
+        "cpu_w": {
+          "low": 1.17,
+          "mean": 5.348,
+          "median": 2.4764999999999997,
+          "high": 56.858
+        },
+        "gpu_w": {
+          "low": 11.945,
+          "mean": 60.1,
+          "median": 59.028,
+          "high": 73.695
+        },
+        "npu_w": {
+          "low": 0.529,
+          "mean": 0.824,
+          "median": 0.882,
+          "high": 1.058
+        }
+      },
+      "component_counts": {
+        "cpu_w": 46,
+        "gpu_w": 46,
+        "npu_w": 46
+      },
+      "combined_n": 46,
+      "combined_W": {
+        "low": 22.827,
+        "mean": 66.272,
+        "median": 62.2595,
+        "high": 123.139
+      }
+    },
+    "client": {
+      "engine": "<engine>\\bin\\basalt.exe",
+      "sha256": "dca8e54b58de8f0a441979ce49c5afae88c15b700d5e7e5b3f2142fcb8c0f256",
+      "scenario": "short-during-prefill",
+      "args": [
+        "--model",
+        "<models>\\Qwen3.8-FN-UD-IQ3_XXS.basalt",
+        "--gpu",
+        "0",
+        "--max-running",
+        "4",
+        "--max-context",
+        "262144",
+        "--kv",
+        "int8",
+        "--spec",
+        "8",
+        "--expert-cache",
+        "24576",
+        "--resident-budget-gib",
+        "1",
+        "--ple-io",
+        "direct"
+      ]
+    },
+    "result": {
+      "prompt_tokens": 83260,
+      "read_at_arrival": 16384,
+      "short_ttft_s": 20.44662970000354,
+      "long_ttft_s": 35.15048789999855,
+      "short_output_tokens": 16,
+      "long_output_tokens": 16,
+      "short_sha256": "3e4dc2c92c99d56d99a873b307bc5fe0750123db0eccc494a44888b19eb6ee9a",
+      "long_sha256": "af729eeabacefd2300c89546b0930dfecd471d58f67247314a0085541cd5999a",
+      "short_finished_before_long_ttft": true,
+      "yield_at": 65536,
+      "initial_read_cold": true,
+      "resumed_from_yield": true,
+      "passed": true
+    },
+    "log_lines": [
+      "01-01 12:46:45 basalt generate: elastic KV: 4096 cells backed per session, the other 14.46 GiB of KV are the expert cache's last 7532 slots until a request needs them",
+      "01-01 12:46:45 basalt generate: pre-filled 24576 of 24576 slots from the profile (50292 MB, read in the start's pass; slot 0 verified after it)",
+      "01-01 12:46:58 basalt serve: elastic KV: 16552 cells backed (+204 MiB), the expert cache 24576 -> 24576 slots, in 16.3 ms",
+      "01-01 12:46:58 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:47:05 basalt prefill: direct RAM expert groups for 16384 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 7032 ms",
+      "01-01 12:47:05 basalt serve: elastic KV: 16552 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 42.0 ms",
+      "01-01 12:47:05 basalt serve: elastic KV: 8704 cells backed (+144 MiB), the expert cache 24576 -> 24576 slots, in 26.5 ms",
+      "01-01 12:47:05 basalt batch: a read keeps its buffers in 2.73 GiB of memory of its own and lends no cache slot",
+      "01-01 12:47:09 basalt prefill: direct RAM expert groups for 8448 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 3465 ms",
+      "01-01 12:47:09 basalt serve: elastic KV: 8704 -> 0 cells backed, the expert cache 24576 -> 24576 slots, in 16.4 ms",
+      "01-01 12:47:09 basalt serve: checkpoint pool: 24 checkpoints of 112.7 MiB and one for a save, 2816 MiB page-locked",
+      "01-01 12:47:09 basalt serve: elastic KV: about 1048576 cells fit in the 4 sessions (1048576 at full context) before the expert cache reaches its 652-slot floor",
+      "01-01 12:47:09 basalt serve: elastic KV: 83456 cells backed (+1258 MiB), the expert cache 24576 -> 24576 slots, in 193.2 ms",
+      "01-01 12:47:09 basalt batch: a read keeps its buffers in 4.45 GiB of memory of its own and lends no cache slot",
+      "01-01 12:47:36 basalt prefill: direct RAM expert groups for 65536 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 98304 resident groups, 0 CPU experts, 4 chunks in 26547 ms",
+      "01-01 12:47:36 basalt serve: slot 0's read gives way at 65536 of 83260 tokens",
+      "01-01 12:47:36 basalt serve: prompt 83260 tokens = 0 reused + 65536 of 83260 read in 26609 ms (2462.9 tok/s), net read in 26609 ms (2462.9 tok/s), 0 generated in 0 ms (0.0 tok/s), drafts accepted 0 of 0, 0 checkpoints (cancelled)",
+      "01-01 12:47:36 basalt serve: elastic KV: 1024 cells backed (+132 MiB), the expert cache 24576 -> 24576 slots, in 23.2 ms",
+      "01-01 12:47:36 basalt batch: a read keeps its buffers in 1.03 GiB of memory of its own and lends no cache slot",
+      "01-01 12:47:36 basalt prefill: direct RAM expert groups for 91 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 24576 resident groups, 0 CPU experts, 1 chunks in 267 ms",
+      "01-01 12:47:36 basalt serve: prompt 98 tokens = 0 reused + 98 read in 400 ms (245.1 tok/s), net read in 376 ms (260.9 tok/s), 16 generated in 140 ms (114.2 tok/s), drafts accepted 15 of 15, 1 checkpoints",
+      "01-01 12:47:36 basalt batch: a read keeps its buffers in 2.84 GiB of memory of its own and lends no cache slot",
+      "01-01 12:47:44 basalt prefill: direct RAM expert groups for 17717 prompt rows: 0; staged 0 blobs (0 by DMA) in 0.0 ms of host time, 49152 resident groups, 0 CPU experts, 2 chunks in 7669 ms",
+      "01-01 12:47:44 basalt serve: prompt 83260 tokens = 65536 reused + 17724 read in 7884 ms (2248.1 tok/s), net read in 7883 ms (2248.3 tok/s), 16 generated in 206 ms (77.8 tok/s), drafts accepted 9 of 11, 1 checkpoints"
+    ]
+  }
+]

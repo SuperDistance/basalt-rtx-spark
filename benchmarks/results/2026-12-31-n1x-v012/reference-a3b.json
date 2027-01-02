@@ -1,0 +1,37 @@
+{
+  "dates": "2026-12-06 to 2026-12-08",
+  "host": "RTX Spark N1X 128 GB, 64 GiB GPU allocation",
+  "method": "Historical BetterBench phase summaries. The chat scenario measures one request at a time. Concurrency 4 measures mixed requests. Rates match ../2026-12-16-n1x-v080/a3b_chart.py. GPU draw and concurrent latency are from the corresponding saved console summaries. No raw traces or configured power limits are available for these rows.",
+  "rows": [
+    {
+      "engine": "TensorFold c05d9ff3 + A3B commits",
+      "format": "RadixArk NVFP4",
+      "chat_tps": 67.8,
+      "concurrency_4_tps": 162.9,
+      "prefill_target_16000_tps": 3670,
+      "chat_busy_gpu_W": 39.9,
+      "concurrency_4_busy_gpu_W": 45.3,
+      "concurrency_4_median_ttft_ms": 155
+    },
+    {
+      "engine": "llama.cpp b13043",
+      "format": "UD-IQ3_XXS",
+      "chat_tps": 66.4,
+      "concurrency_4_tps": 142.0,
+      "prefill_target_16000_tps": 1970,
+      "chat_busy_gpu_W": 52.6,
+      "concurrency_4_busy_gpu_W": 52.8,
+      "concurrency_4_median_ttft_ms": 464
+    },
+    {
+      "engine": "llama.cpp b13043",
+      "format": "UD-Q4_K_XL",
+      "chat_tps": 62.4,
+      "concurrency_4_tps": 102.8,
+      "prefill_target_16000_tps": 2038,
+      "chat_busy_gpu_W": 50.5,
+      "concurrency_4_busy_gpu_W": 44.8,
+      "concurrency_4_median_ttft_ms": 481
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="746" height="325" viewBox="0 0 746 325" role="img" aria-labelledby="title desc" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="title">Qwen4-35B-A3B · decode, four streams and cold prefill</title>
+<desc id="desc">Decode · 1 stream: Basalt RTX Spark v0.12.0 (NVFP4 · 80 GiB) 156.66 tok/s, TensorFold c05d9ff3 + A3B (RadixArk NVFP4 · 64 GiB) 67.80 tok/s, llama.cpp b13043 (UD-IQ3_XXS · 64 GiB) 66.40 tok/s, llama.cpp b13043 (UD-Q4_K_XL · 64 GiB) 62.40 tok/s. Decode · 4 streams: Basalt RTX Spark v0.12.0 (NVFP4 · 80 GiB) 280.1 tok/s, TensorFold c05d9ff3 + A3B (RadixArk NVFP4 · 64 GiB) 162.9 tok/s, llama.cpp b13043 (UD-IQ3_XXS · 64 GiB) 142.0 tok/s, llama.cpp b13043 (UD-Q4_K_XL · 64 GiB) 102.8 tok/s. Cold prefill: Basalt RTX Spark v0.12.0 (NVFP4 · 80 GiB) 7,785 tok/s, TensorFold c05d9ff3 + A3B (RadixArk NVFP4 · 64 GiB) 3,670 tok/s, llama.cpp b13043 (UD-IQ3_XXS · 64 GiB) 1,970 tok/s, llama.cpp b13043 (UD-Q4_K_XL · 64 GiB) 2,038 tok/s</desc>
+<rect width="746" height="325" rx="12" fill="#101e26"/>
+<text x="22" y="32" font-size="23" font-weight="700" fill="#f0f6f5">Qwen4-35B-A3B · decode, four streams and cold prefill</text>
+<rect x="10" y="84" width="726" height="63" rx="7" fill="#1b382f"/>
+<rect x="10" y="84" width="4" height="63" rx="2" fill="#9bd568"/>
+<text x="23" y="105" font-size="14" font-weight="700" fill="#b9ee92">THIS PROJECT · BASALT RTX SPARK V0.12.0</text>
+<text x="23" y="177" font-size="14" font-weight="700" fill="#bfccd1">REFERENCE ENGINES</text>
+<text x="236" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Decode · 1 stream</text>
+<text x="236" y="76" font-size="12" fill="#b7c9d0">chat scenario · tok/s</text>
+<text x="236" y="130" font-size="21" font-weight="700" fill="#a6ed60">156.66</text>
+<rect x="236" y="136" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="236" y="136" width="147.00" height="6" rx="3" fill="#a6ed60"/>
+<text x="236" y="203" font-size="21" font-weight="700" fill="#a8c1d0">67.80</text>
+<rect x="236" y="209" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="236" y="209" width="63.62" height="6" rx="3" fill="#a8c1d0"/>
+<text x="236" y="250" font-size="21" font-weight="700" fill="#a8c1d0">66.40</text>
+<rect x="236" y="256" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="236" y="256" width="62.31" height="6" rx="3" fill="#a8c1d0"/>
+<text x="236" y="297" font-size="21" font-weight="700" fill="#a8c1d0">62.40</text>
+<rect x="236" y="303" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="236" y="303" width="58.55" height="6" rx="3" fill="#a8c1d0"/>
+<text x="402" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Decode · 4 streams</text>
+<text x="402" y="76" font-size="12" fill="#b7c9d0">4 chats, sampled · tok/s</text>
+<text x="402" y="130" font-size="21" font-weight="700" fill="#a6ed60">280.1</text>
+<rect x="402" y="136" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="402" y="136" width="147.00" height="6" rx="3" fill="#a6ed60"/>
+<text x="402" y="203" font-size="21" font-weight="700" fill="#a8c1d0">162.9</text>
+<rect x="402" y="209" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="402" y="209" width="85.49" height="6" rx="3" fill="#a8c1d0"/>
+<text x="402" y="250" font-size="21" font-weight="700" fill="#a8c1d0">142.0</text>
+<rect x="402" y="256" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="402" y="256" width="74.52" height="6" rx="3" fill="#a8c1d0"/>
+<text x="402" y="297" font-size="21" font-weight="700" fill="#a8c1d0">102.8</text>
+<rect x="402" y="303" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="402" y="303" width="53.95" height="6" rx="3" fill="#a8c1d0"/>
+<text x="568" y="59" font-size="16" font-weight="600" fill="#f0f6f5">Cold prefill</text>
+<text x="568" y="76" font-size="12" fill="#b7c9d0">input tok/s · 16K target</text>
+<text x="568" y="130" font-size="21" font-weight="700" fill="#a6ed60">7,785</text>
+<rect x="568" y="136" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="568" y="136" width="147.00" height="6" rx="3" fill="#a6ed60"/>
+<text x="568" y="203" font-size="21" font-weight="700" fill="#a8c1d0">3,670</text>
+<rect x="568" y="209" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="568" y="209" width="69.30" height="6" rx="3" fill="#a8c1d0"/>
+<text x="568" y="250" font-size="21" font-weight="700" fill="#a8c1d0">1,970</text>
+<rect x="568" y="256" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="568" y="256" width="37.20" height="6" rx="3" fill="#a8c1d0"/>
+<text x="568" y="297" font-size="21" font-weight="700" fill="#a8c1d0">2,038</text>
+<rect x="568" y="303" width="147" height="6" rx="3" fill="#293b46"/>
+<rect x="568" y="303" width="38.48" height="6" rx="3" fill="#a8c1d0"/>
+<text x="28" y="131" font-size="18" font-weight="600" fill="#f0f6f5">NVFP4 · 80 GiB</text>
+<text x="22" y="201" font-size="16" font-weight="600" fill="#f0f6f5">TensorFold c05d9ff3 + A3B</text>
+<text x="22" y="218" font-size="13" fill="#b7c9d0">RadixArk NVFP4 · 64 GiB</text>
+<text x="22" y="248" font-size="16" font-weight="600" fill="#f0f6f5">llama.cpp b13043</text>
+<text x="22" y="265" font-size="13" fill="#b7c9d0">UD-IQ3_XXS · 64 GiB</text>
+<text x="22" y="295" font-size="16" font-weight="600" fill="#f0f6f5">llama.cpp b13043</text>
+<text x="22" y="312" font-size="13" fill="#b7c9d0">UD-Q4_K_XL · 64 GiB</text>
+</svg>
